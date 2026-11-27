@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const out = join(root, '..', '..', 'docs', 'private', 'p1-assets');
+const out = process.env.OUT ?? join(root, '..', '..', 'docs', 'private', 'p1-assets');
 mkdirSync(out, { recursive: true });
 const manifest = JSON.parse(readFileSync(join(root, 'assets', 'manifest.json'), 'utf8')) as Record<string, { kind: string }>;
 const base = process.env.VIEWER ?? 'http://localhost:5190/viewer/';

@@ -113,6 +113,6 @@ export function buildMarketHall() {
     [20, -21],
     [40, -20],
   ] as P2[])
-    treeRound(b, x, z, { h: 8.5, detail: 1, seed: Math.round(x + z) });
+    treeRound(b, x, z, { h: 5.8, detail: 1, seed: Math.round(x + z) });
   return b.build('market-hall');
 }

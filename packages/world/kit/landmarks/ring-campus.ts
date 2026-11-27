@@ -195,10 +195,10 @@ export function buildRingCampus() {
       const x = cx + Math.cos(a) * r,
         z = cz + Math.sin(a) * r;
       if (Math.hypot(x, z) > R_IN - 6 || onPath(x, z) || inPond(x, z)) continue;
-      if (placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 5.6)) continue;
+      if (placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 4.8)) continue;
       placed.push([x, z]);
       n++;
-      treeRound(b, x, z, { h: 7 + rand() * 4, detail: 1, seed: placed.length });
+      treeRound(b, x, z, { h: 4.6 + rand() * 1.8, detail: 1, seed: placed.length });
     }
   }
   for (const [x, z, ry] of [
@@ -230,7 +230,7 @@ export function buildRingCampus() {
   b.add('white', cyl(2.2, 2.2, 7, 24), T(PX, 0, PZ)); // core
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2;
-    treeRound(b, PX + Math.cos(a) * 22.5, PZ + Math.sin(a) * 22.5, { h: 7, detail: 1, seed: i + 300 });
+    treeRound(b, PX + Math.cos(a) * 22.5, PZ + Math.sin(a) * 22.5, { h: 5, detail: 1, seed: i + 300 });
   }
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + 0.3;
@@ -245,7 +245,7 @@ export function buildRingCampus() {
       z = Math.sin(a) * rr;
     if (Math.hypot(x - PX, z - PZ) < 34) continue;
     if (Math.abs(a - 0.9) < 0.06) continue;
-    treeRound(b, x, z, { h: 7 + rand2() * 3, detail: 1, seed: i + 100 });
+    treeRound(b, x, z, { h: 4.8 + rand2() * 1.4, detail: 1, seed: i + 100 });
   }
   return b.build('ring-campus');
 }
