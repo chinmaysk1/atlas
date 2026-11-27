@@ -6,8 +6,9 @@ This file is public (the repo is public). Host details live in `docs/private/HOS
 
 ## Where things stand
 - **Phase:** P1 Look slice (build). P0 is DONE and pushed (2026-11-27 ~11:00).
-- **Live:** the site is up on the VM over valid HTTPS (Let's Encrypt IP certificate, "shortlived" profile, auto-renewed by Caddy). The URL is in `docs/private/HOST.md`.
-- **User account:** the user has the setup code (given in the terminal 11-27). Once they create the account, setup closes for good.
+- **Live:** the site is up on the VM over valid HTTPS (Let's Encrypt IP certificate, "shortlived" profile, auto-renewed by Caddy), on **its own port 3002** (the user's choice, 11-27, like their other services). Port 80 stays with Atlas for ACME + redirect; 443 is no longer used. The URL is in `docs/private/HOST.md`.
+- **User account:** CREATED (setup is closed, confirmed 11-27 ~12:00).
+- **Port change is on `main` (75748a1), not on the P1 branches.** Merge `main` into `p1-world` before any P1 deploy, and deploy with `SITE_PORT=3002` (already in `docs/private/deploy.env`).
 - **GitHub:** public repo `chinmaysk1/atlas`, branches `main` and `p0-setup`. Every commit uses the user's Gmail (repo-local `user.email`). NEVER the Cal Poly email.
 - **Decisions:** all locked decisions are in PLAN.md §1. Don't re-ask them.
 - **Plan page (Lavish):** `~/.lavish/brain-map/atlas-plan.html`, http://127.0.0.1:4387/session/cf2c8d99521898b4. Progress + "Needs from you" sit at the top; keep them current.
@@ -30,8 +31,9 @@ P1 is split into two Opus-high agents running in parallel (the ≤2 limit), in s
 - **Integration:** when P1-assets reports, the overseer checks its screenshots, then tells P1-world (SendMessage) to merge `p1-assets` and swap the placeholders. Then: screenshot set at 1440×900 + 390×844, real-GPU perf numbers, deploy, and a Lavish review page for the user's P1 gate.
 
 ## Next steps
-1. P1-world and P1-assets are running (spawned ~11:10). Wait for their reports.
-2. On the P1-assets report: review the viewer screenshots against `docs/design/references/`. If below the bar, send it back with specific notes; if good, tell P1-world to merge.
+0. **Limit hit 12:05, reset 14:10.** P1-world and the polish agent both stopped mid-task (work saved). The automatic new-chat handoff failed (agent name collision, now fixed in `~/.lavish/limit-handoff.py`), so overseer eceaf0d1 continued. At 15:10 both agents were resumed with SendMessage.
+1. P1-world is running (spawned ~11:10, resumed 15:10). It has merged `main` (port 3002).
+2. DONE ~12:55: P1-assets reported. 5 landmarks + Spotter scene, all under budget, contract at `packages/world/CONTRACT.md`. Overseer review: good, clearly above boxes. Weak spots: trees (big saturated "lollipops", toy-like) and blobby karts. P1-world was told to merge `p1-assets` now (with the near-plane, MeshoptDecoder, three-dedupe, `drape` and Night notes) and to merge `main` (port 3002) before its final screenshots. A **polish agent** (Opus medium) is running on `p1-assets` for trees + karts only, with no name or contract changes. When it reports, check the before/after shots in `atlas-p1-assets/docs/private/p1-assets/polish/`, then tell P1-world to re-merge `p1-assets`.
 3. On the P1-world report: verify the screenshots yourself, run the perf smoke test, push `p1-world` after the secret scan, deploy, and build the Lavish P1 review page (with feedback buttons, per the user's review-page rule). Email the user if they're away.
 4. If this chat dies mid-P1: check `git -C ~/atlas log p1-world`, `git -C ~/atlas-p1-assets log p1-assets`, and each agent's `docs/P1-*-NOTES.md` progress log, then respawn the unfinished agent with a resume note.
 
