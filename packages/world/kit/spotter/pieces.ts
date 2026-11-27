@@ -1,48 +1,108 @@
 // Spotter scene pieces: kart, pit garage, sim rig, tire wall, grandstand, start gantry.
 // All face +Z (front) unless noted.
+import * as THREE from 'three';
 import { MeshBuilder, T, TR } from '../lib/builder';
-import { box, cbox, cyl, revolve, sphere, sweep, type P2 } from '../lib/geom';
+import { box, cbox, cyl, revolve, sweep, type P2 } from '../lib/geom';
 import type { MatName } from '../lib/materials';
 
 const HALF_PI = Math.PI / 2;
 
 // ---------------- kart ----------------
-/** Stylized kart, ~1.25x real size so it reads from the place camera. Travels toward +Z. */
+/** Slick racing tire: rounded shoulders, flat tread, recessed rim. Axis along X. */
+function slick(b: MeshBuilder, x: number, z: number, r: number, w: number, side: number) {
+  const hw = w / 2,
+    sh = Math.min(0.06, r * 0.22);
+  const prof: P2[] = [
+    [r * 0.62, -hw],
+    [r - sh, -hw],
+    [r, -hw + sh],
+    [r, hw - sh],
+    [r - sh, hw],
+    [r * 0.62, hw],
+  ];
+  // revolve builds around Y; tip it onto X
+  b.add('rubber', revolve(prof, 16, { crease: 50 }), TR(x, r, z, 0, 0, HALF_PI));
+  // rim fills the hub, set slightly back from both faces
+  const rl = w * 0.86;
+  void side;
+  b.add('metal', cyl(r * 0.62, r * 0.62, rl, 14), TR(x + rl / 2, r, z, 0, 0, HALF_PI));
+}
+
+/** Kart, ~1.25x real size so it reads from the place camera. Travels toward +Z.
+ *  Low flat chassis, side pods, nose fairing, slick tires, visible steering wheel,
+ *  seated driver with a helmet. `body` = bodywork color, `trim` = helmet + number plate. */
 export function buildKart(name: string, body: MatName, trim: MatName = 'white') {
   const b = new MeshBuilder();
-  b.ao = { base: 0, range: 0.6, min: 0.75 };
-  // chassis tray and bumpers
-  b.add('metal', box(1.0, 0.07, 1.9, 0.03, 1), T(0, 0.13, 0));
-  b.add('metal', box(1.5, 0.08, 0.08, 0.03, 1), T(0, 0.22, -1.22));
-  // tires: fat rears, narrower fronts
-  const tire = (x: number, z: number, r: number, w: number) => {
-    b.add('rubber', cyl(r, r, w, 16), TR(x, r, z, 0, 0, HALF_PI));
-    b.add('metal', cyl(r * 0.55, r * 0.55, w + 0.02, 12), TR(x, r, z, 0, 0, HALF_PI));
-  };
-  tire(-0.7, -0.78, 0.29, 0.34);
-  tire(0.7, -0.78, 0.29, 0.34);
-  tire(-0.66, 0.8, 0.25, 0.24);
-  tire(0.66, 0.8, 0.25, 0.24);
-  // nose cone + front fairing
-  b.add(body, box(1.3, 0.24, 0.42, 0.11, 2), T(0, 0.16, 1.18));
-  b.add(body, box(0.62, 0.3, 0.75, 0.13, 2), T(0, 0.2, 0.7));
-  // sidepods
-  for (const sx of [-0.56, 0.56]) b.add(body, box(0.3, 0.26, 0.95, 0.11, 2), T(sx, 0.17, -0.02));
-  // number panel on the nose
-  b.add(trim, box(0.42, 0.2, 0.06, 0.03, 1), TR(0, 0.36, 1.0, -0.6, 0, 0));
-  // seat
-  b.add('rubber', box(0.5, 0.42, 0.55, 0.15, 2), T(0, 0.2, -0.35));
-  // steering column + wheel
-  b.add('metal', cbox(0.04, 0.04, 0.5), TR(0, 0.48, 0.28, -0.9, 0, 0));
-  b.add('rubber', cbox(0.34, 0.2, 0.05, 0.02, 1), TR(0, 0.62, 0.12, -0.5, 0, 0));
-  // driver: suit, arms, helmet with visor
-  b.add('rubber', box(0.46, 0.5, 0.36, 0.16, 2), TR(0, 0.42, -0.36, -0.25, 0, 0));
-  for (const sx of [-0.2, 0.2]) b.add('rubber', cbox(0.11, 0.11, 0.48, 0.05, 1), TR(sx, 0.72, -0.08, -0.25, sx * -0.4, 0));
-  b.add(trim, sphere(0.19, 2), T(0, 1.05, -0.42));
-  b.add('rubber', box(0.32, 0.1, 0.14, 0.05, 1), T(0, 1.0, -0.3)); // visor
-  // rear engine block
-  b.add('metal', box(0.32, 0.28, 0.3, 0.08, 1), T(0.38, 0.2, -0.95));
+  b.ao = { base: 0, range: 0.6, min: 0.78 };
+  const FLOOR = 0.1;
+  // chassis: thin floor tray, side rails, rear axle and bumper tube
+  b.add('metal', box(0.8, 0.035, 1.75), T(0, FLOOR, -0.05));
+  for (const sx of [-0.42, 0.42]) b.add('metal', limb([sx, FLOOR + 0.03, -0.95], [sx, FLOOR + 0.03, 0.95], 0.025, false));
+  b.add('metal', limb([-0.72, 0.25, -0.78], [0.72, 0.25, -0.78], 0.025, false)); // rear axle
+  b.add('metal', limb([-0.58, 0.2, -1.18], [0.58, 0.2, -1.18], 0.028, false)); // rear bumper
+  for (const sx of [-0.42, 0.42]) b.add('metal', limb([sx, FLOOR + 0.03, -0.9], [sx * 1.3, 0.2, -1.18], 0.028, false));
+  // slick tires: wide rears, narrower fronts
+  slick(b, -0.7, -0.78, 0.25, 0.32, -1);
+  slick(b, 0.7, -0.78, 0.25, 0.32, 1);
+  slick(b, -0.64, 0.78, 0.2, 0.2, -1);
+  slick(b, 0.64, 0.78, 0.2, 0.2, 1);
+  // nose fairing: low wedge across the front, with a front panel (number plate) above the driver's feet
+  b.add(body, box(1.16, 0.12, 0.34, 0.05, 1), T(0, 0.08, 1.12));
+  b.add(body, box(0.5, 0.1, 0.5, 0.04, 1), TR(0, 0.12, 0.85, -0.12, 0, 0));
+  b.add(body, box(0.52, 0.3, 0.05, 0.02, 1), TR(0, 0.18, 0.62, -0.45, 0, 0));
+  b.add(trim, box(0.32, 0.18, 0.02), TR(0, 0.24, 0.66, -0.45, 0, 0)); // number disc
+  // side pods: low flat panels between the wheels
+  for (const sx of [-1, 1]) {
+    b.add(body, box(0.2, 0.13, 0.82, 0.05, 1), T(sx * 0.6, 0.08, 0.0));
+    b.add(trim, box(0.205, 0.035, 0.6), T(sx * 0.6, 0.15, 0.0)); // pinstripe
+  }
+  // seat: low bucket behind the center
+  b.add('rubber', box(0.42, 0.12, 0.42, 0.05, 1), T(0, FLOOR + 0.03, -0.32));
+  b.add('rubber', box(0.44, 0.42, 0.08, 0.04, 1), TR(0, FLOOR + 0.08, -0.55, -0.32, 0, 0));
+  // engine on the left rear with exhaust
+  b.add('metal', box(0.26, 0.26, 0.3, 0.05, 1), T(0.36, FLOOR + 0.03, -0.82));
+  b.add('metal', limb([0.36, 0.36, -0.86], [0.36, 0.4, -1.08], 0.045, false));
+  // steering column + round wheel facing the driver
+  b.add('metal', limb([0, FLOOR + 0.04, 0.52], [0, 0.6, 0.2], 0.02, false));
+  const wheel = new THREE.TorusGeometry(0.15, 0.025, 5, 16);
+  b.add('rubber', wheel, TR(0, 0.6, 0.18, -0.55, 0, 0));
+  b.add('rubber', box(0.24, 0.03, 0.03), TR(0, 0.585, 0.18, -0.55, 0, 0));
+  // driver: legs forward to the pedals, torso leaning back, arms reaching the wheel, helmet with visor
+  const suit: MatName = 'rubber';
+  for (const sx of [-0.11, 0.11]) b.add(suit, limb([sx, 0.26, -0.22], [sx, 0.2, 0.5], 0.065));
+  b.add(suit, limb([0, 0.3, -0.3], [0, 0.66, -0.42], 0.165)); // torso
+  for (const sx of [-1, 1]) {
+    // upper arm from the shoulder down to the elbow, forearm up to the wheel rim
+    const sh: V3 = [sx * 0.2, 0.7, -0.4],
+      el: V3 = [sx * 0.22, 0.53, -0.12],
+      hand: V3 = [sx * 0.13, 0.62, 0.15];
+    b.add(suit, limb(sh, el, 0.052));
+    b.add(suit, limb(el, hand, 0.045));
+  }
+  b.add(body, cyl(0.13, 0.15, 0.08, 14), T(0, 0.74, -0.42)); // collar / neck brace in team color
+  b.add(trim, new THREE.SphereGeometry(0.17, 14, 10), T(0, 0.95, -0.42));
+  b.add('rubber', helmetVisor(), T(0, 0.95, -0.42));
+  b.add(body, new THREE.TorusGeometry(0.17, 0.02, 4, 14, Math.PI), TR(0, 0.95, -0.42, 0, HALF_PI, 0)); // helmet stripe
   return b.build(name);
+}
+
+type V3 = [number, number, number];
+/** Capsule (or plain rod) running from a to b. */
+function limb(a: V3, c: V3, r: number, round = true) {
+  const va = new THREE.Vector3(...a),
+    vc = new THREE.Vector3(...c);
+  const dir = vc.clone().sub(va);
+  const len = dir.length();
+  const g = round ? new THREE.CapsuleGeometry(r, Math.max(0.001, len), 2, 7) : new THREE.CylinderGeometry(r, r, len, 6, 1);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
+  g.translate((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (a[2] + c[2]) / 2);
+  return g;
+}
+
+/** Visor band on the front of a 0.17 m helmet: a thin spherical strip facing +Z. */
+function helmetVisor() {
+  const g = new THREE.SphereGeometry(0.172, 14, 4, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.4, Math.PI * 0.17);
+  return g;
 }
 
 // ---------------- sim rig ----------------

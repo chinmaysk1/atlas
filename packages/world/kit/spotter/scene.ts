@@ -52,19 +52,28 @@ export function buildSpotterRecipe(): SceneRecipe {
 
   // trees: a few framing the pad, kept clear of the track
   const clear = (x: number, z: number, d: number) => path.every(([px, pz]) => Math.hypot(px - x, pz - z) > d);
+  // rows and clumps the way Apple/Mapbox plant them: an allée on the west edge, clumps in the corners and infield
   const trees: [string, number, number, number][] = [
-    ['tree-oak', -62, -40, 1.1],
-    ['tree-round', -56, -44, 0.9],
+    ['tree-oak', -62, -40, 0.95],
+    ['tree-round', -55, -44, 0.85],
+    ['tree-round', -67, -45, 0.8],
     ['tree-cone', 44, -44, 1.0],
     ['tree-cone', 49, -42, 0.85],
-    ['tree-oak', 66, 22, 1.0],
-    ['tree-round', 62, 38, 0.9],
-    ['tree-oak', -66, 36, 1.0],
-    ['tree-round', -26, 4, 1.0],
-    ['tree-round', -32, 12, 0.85],
-    ['tree-oak', 32, -4, 1.05],
-    ['tree-round', 8, 40, 0.95],
+    ['tree-cone', 54, -44, 0.95],
+    ['tree-oak', 66, 22, 0.95],
+    ['tree-round', 61, 30, 0.85],
+    ['tree-round', 68, 33, 0.9],
+    ['tree-oak', -66, 36, 0.9],
+    ['tree-round', -26, 4, 0.95],
+    ['tree-round', -32, 11, 0.85],
+    ['tree-round', -30, -3, 0.8],
+    ['tree-oak', 32, -4, 0.95],
+    ['tree-round', 37, 2, 0.8],
+    ['tree-round', 8, 40, 0.9],
+    ['tree-round', 14, 43, 0.8],
+    ['tree-oak', -20, 42, 0.9],
   ];
+  for (let z = -28; z <= 26; z += 9) trees.push(['tree-round', -69, z, 0.85 + ((z + 28) % 3) * 0.05]);
   for (const [t, x, z, s] of trees) if (clear(x, z, TRACK_W / 2 + 5)) add(t, x, 0, z, (x * 13 + z * 7) % 6.28, s);
   for (const x of [-48, -14, 34]) add('lamp', x, 0, -35.5);
   add('race-control', -10, 0, -33.5);

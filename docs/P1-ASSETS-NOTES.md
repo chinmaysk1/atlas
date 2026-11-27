@@ -25,8 +25,13 @@ Branch `p1-assets`, worktree `~/atlas-p1-assets`. Contract: `packages/world/CONT
 6. Stadium v1: turf poked through the bowl → squircle turf; garish endzones and stripes removed; roof blade slimmed.
 7. Market hall: arcade glass hidden inside the body → moved forward; arcade + clock faces glow at night.
 
+## Polish pass (trees + karts)
+- Trees: lollipops replaced by small, soft clustered canopies (`canopy()` in `kit/lib/props.ts`: low-poly sphere + smooth lobes), short mostly-hidden trunks, ~30–40 % smaller canopies, cooler leaf (#72ab78) with per-tree shade variation (`AddOpts.shade`). Variants: round street tree, two-clump park oak, slim rounded cypress/poplar, two-clump bush. Spotter now plants a west allée plus corner/infield clumps (73 items). Rules in STYLE.md §4.
+- Karts: low flat chassis with tube rails, bumper and axle, side pods with pinstripe, nose fairing + number panel, slick tires with rims, round steering wheel on a column, seated driver (legs, torso, two-part arms to the wheel, collar, helmet with visor and stripe). Same `accent`/`secondary`/`white` variants.
+- New tris: ring-campus 59.7k (close to the 60k cap: add trees there only by removing others), calpoly 40.7k, stadium 16.5k, market-hall 14.4k, kart 3.27k (was 3.09k), tree-round 406, tree-oak 802, tree-cone 262, bush 540; Spotter scene 95.7k / 18 calls.
+- `shots.ts` takes `OUT=<dir>`; before/after sets in `docs/private/p1-assets/polish/{before,after}/` (same filenames).
+
 ## Could still improve
-- Karts are simple; driver arms read blobby up close.
 - Night in the viewer is fairly dark; the engine's night grading may want more fill.
 - Cal Poly halls are generic stand-ins (no specific real buildings beyond the library feel).
 

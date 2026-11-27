@@ -16,11 +16,11 @@
     "glb": "assets/bush.glb",
     "kind": "kit",
     "footprint": [
-      4,
+      3.4,
       2.8
     ],
-    "height": 1.7,
-    "tris": 1320,
+    "height": 1.6,
+    "tris": 540,
     "drawCalls": 1,
     "preview": null,
     "drape": false
@@ -29,11 +29,11 @@
     "glb": "assets/calpoly-campus.glb",
     "kind": "landmark",
     "footprint": [
-      259.7,
-      181.1
+      257.8,
+      178.9
     ],
     "height": 24.6,
-    "tris": 41390,
+    "tris": 40654,
     "drawCalls": 13,
     "preview": "previews/calpoly-campus.jpg",
     "drape": false
@@ -55,11 +55,11 @@
     "glb": "assets/kart-accent.glb",
     "kind": "kit",
     "footprint": [
-      1.8,
-      2.6
+      1.7,
+      2.5
     ],
-    "height": 1.2,
-    "tris": 3084,
+    "height": 1.1,
+    "tris": 3266,
     "drawCalls": 4,
     "preview": null,
     "drape": false
@@ -68,11 +68,11 @@
     "glb": "assets/kart-secondary.glb",
     "kind": "kit",
     "footprint": [
-      1.8,
-      2.6
+      1.7,
+      2.5
     ],
-    "height": 1.2,
-    "tris": 3084,
+    "height": 1.1,
+    "tris": 3266,
     "drawCalls": 4,
     "preview": null,
     "drape": false
@@ -94,11 +94,11 @@
     "glb": "assets/kart-white.glb",
     "kind": "kit",
     "footprint": [
-      1.8,
-      2.6
+      1.7,
+      2.5
     ],
-    "height": 1.2,
-    "tris": 3084,
+    "height": 1.1,
+    "tris": 3266,
     "drawCalls": 4,
     "preview": null,
     "drape": false
@@ -120,11 +120,11 @@
     "glb": "assets/market-hall.glb",
     "kind": "landmark",
     "footprint": [
-      133.9,
-      65
+      132.4,
+      64.3
     ],
     "height": 51.5,
-    "tris": 14276,
+    "tris": 14436,
     "drawCalls": 13,
     "preview": "previews/market-hall.jpg",
     "drape": false
@@ -172,11 +172,11 @@
     "glb": "assets/ring-campus.glb",
     "kind": "landmark",
     "footprint": [
-      255.9,
-      272.4
+      254.4,
+      271.3
     ],
     "height": 19.6,
-    "tris": 57834,
+    "tris": 59696,
     "drawCalls": 12,
     "preview": "previews/ring-campus.jpg",
     "drape": false
@@ -198,11 +198,11 @@
     "glb": "assets/stadium-bowl.glb",
     "kind": "landmark",
     "footprint": [
-      149.1,
-      207.9
+      147.7,
+      206.4
     ],
     "height": 35.2,
-    "tris": 16202,
+    "tris": 16462,
     "drawCalls": 11,
     "preview": "previews/stadium-bowl.jpg",
     "drape": false
@@ -250,11 +250,11 @@
     "glb": "assets/tree-cone.glb",
     "kind": "kit",
     "footprint": [
-      3.5,
-      3.5
+      2.2,
+      2.2
     ],
-    "height": 12,
-    "tris": 304,
+    "height": 9,
+    "tris": 262,
     "drawCalls": 2,
     "preview": null,
     "drape": false
@@ -263,11 +263,11 @@
     "glb": "assets/tree-oak.glb",
     "kind": "kit",
     "footprint": [
-      10.6,
-      8.4
+      8.1,
+      6.9
     ],
-    "height": 10.9,
-    "tris": 1344,
+    "height": 7,
+    "tris": 802,
     "drawCalls": 2,
     "preview": null,
     "drape": false
@@ -276,11 +276,11 @@
     "glb": "assets/tree-round.glb",
     "kind": "kit",
     "footprint": [
-      6.4,
-      6.4
+      4.7,
+      4
     ],
-    "height": 9.7,
-    "tris": 464,
+    "height": 5.6,
+    "tris": 406,
     "drawCalls": 2,
     "preview": null,
     "drape": false
