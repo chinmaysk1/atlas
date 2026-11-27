@@ -1,0 +1,19 @@
+{
+ "width": 874,
+ "height": 714,
+ "min": -5.0,
+ "max": 846.90234375,
+ "widthMeters": 27248.99297865588,
+ "heightMeters": 22114.800000000316,
+ "bbox": {
+  "south": 35.22,
+  "north": 35.42,
+  "west": -120.9,
+  "east": -120.6
+ },
+ "format": "uint16 LE row-major, row 0 = north; meters = value/10 + offset",
+ "scale": 0.1,
+ "offset": -100.0,
+ "source": "AWS Terrain Tiles terrarium z12",
+ "note": "water cleaned: sea pixels set to -5 m; tiny offshore artifacts removed"
+}

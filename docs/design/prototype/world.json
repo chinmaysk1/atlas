@@ -1,0 +1,202 @@
+{
+ "region": {
+  "name": "San Luis Obispo",
+  "bbox": {
+   "south": 35.22,
+   "north": 35.42,
+   "west": -120.9,
+   "east": -120.6
+  }
+ },
+ "places": [
+  {
+   "id": "projects",
+   "label": "Projects",
+   "level": "area",
+   "landmark": "ring-campus",
+   "lat": 35.3592,
+   "lon": -120.821
+  },
+  {
+   "id": "academics",
+   "label": "Academics",
+   "level": "area",
+   "landmark": "cal-poly",
+   "lat": 35.2995,
+   "lon": -120.6642,
+   "parts": {
+    "lawn": [
+     35.3006,
+     -120.6633
+    ],
+    "stadium": [
+     35.2984,
+     -120.665
+    ],
+    "p": [
+     35.3085,
+     -120.653
+    ]
+   }
+  },
+  {
+   "id": "personal",
+   "label": "Personal",
+   "level": "area",
+   "landmark": "market-hall",
+   "lat": 35.2797,
+   "lon": -120.6627,
+   "subtitle": "Life outside work and school",
+   "notes": [
+    {
+     "title": "Farmers market Thursday",
+     "body": "Higuera St, 6 to 9 PM."
+    },
+    {
+     "title": "Spotter voice notes",
+     "body": "Calmer tone for the clear call; fewer repeats."
+    }
+   ],
+   "tasks": [
+    {
+     "title": "Pick up dry cleaning",
+     "done": false
+    }
+   ],
+   "connected": []
+  },
+  {
+   "id": "tech",
+   "label": "Tech district",
+   "level": "district",
+   "parent": "projects",
+   "lat": 35.3592,
+   "lon": -120.821,
+   "subtitle": "Projects district",
+   "notes": [
+    {
+     "title": "Portfolio site ideas",
+     "body": "One page per project, short clips instead of screenshots."
+    }
+   ],
+   "tasks": []
+  },
+  {
+   "id": "calpoly",
+   "label": "Cal Poly",
+   "level": "district",
+   "parent": "academics",
+   "lat": 35.2995,
+   "lon": -120.6642,
+   "subtitle": "Classes and coursework",
+   "notes": [
+    {
+     "title": "UI/UX case study: Spotter settings",
+     "body": "Use the Spotter settings redesign as the course case study."
+    },
+    {
+     "title": "Lecture notes: voice interfaces",
+     "body": "Turn-taking, latency budgets, confirmation earcons."
+    }
+   ],
+   "tasks": [
+    {
+     "title": "CSC 365 homework 6",
+     "done": false
+    },
+    {
+     "title": "UI/UX quiz 3 review",
+     "done": true
+    }
+   ],
+   "connected": []
+  },
+  {
+   "id": "downtown",
+   "label": "Downtown SLO",
+   "level": "district",
+   "parent": "personal",
+   "lat": 35.2797,
+   "lon": -120.6627,
+   "subtitle": "Errands and places in town",
+   "notes": [
+    {
+     "title": "Coffee spots to try",
+     "body": "Kreuzberg, Scout, Linnaea's."
+    }
+   ],
+   "tasks": [
+    {
+     "title": "Return library books",
+     "done": false
+    }
+   ],
+   "connected": []
+  },
+  {
+   "id": "spotter",
+   "label": "Spotter",
+   "level": "place",
+   "parent": "tech",
+   "landmark": "kart-track",
+   "lat": 35.3592,
+   "lon": -120.8144,
+   "subtitle": "Sim-racing voice spotter",
+   "notes": [
+    {
+     "title": "Voice callout test",
+     "body": "Try left and right callouts with two cars alongside. Check whether the clear call arrives at the right moment."
+    },
+    {
+     "title": "Release checklist",
+     "body": "Build, smoke test on the sim PC, then send the friend a short note with the link."
+    }
+   ],
+   "tasks": [
+    {
+     "title": "Blind-test the new voice clips",
+     "done": false
+    },
+    {
+     "title": "Ship next build to friend's PC",
+     "done": false
+    },
+    {
+     "title": "Fix 'car left' timing",
+     "done": true
+    }
+   ],
+   "connected": [
+    {
+     "to": "academics",
+     "label": "UI/UX course project",
+     "why": "Spotter's settings redesign is your UI/UX case study"
+    }
+   ]
+  }
+ ],
+ "geo": [
+  {
+   "text": "Morro Rock",
+   "lat": 35.3695,
+   "lon": -120.8684
+  },
+  {
+   "text": "Morro Bay",
+   "lat": 35.35,
+   "lon": -120.849,
+   "water": true
+  },
+  {
+   "text": "Los Osos",
+   "lat": 35.3108,
+   "lon": -120.8325
+  },
+  {
+   "text": "Bishop Peak",
+   "lat": 35.3025,
+   "lon": -120.6965
+  }
+ ],
+ "notes_on_coords": "Projects moved ~600 m WSW of the brief's start onto the flat Chorro Valley floor; Spotter kart track 600 m east of the ring."
+}

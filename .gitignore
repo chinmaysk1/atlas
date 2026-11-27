@@ -1,0 +1,11 @@
+node_modules
+dist
+.env*
+!.env.example
+infra/.env
+docs/private/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.DS_Store
+coverage/

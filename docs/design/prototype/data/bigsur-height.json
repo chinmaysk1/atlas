@@ -1,0 +1,18 @@
+{
+ "width": 1165,
+ "height": 1156,
+ "min": -5.140625,
+ "max": 1270.015625,
+ "widthMeters": 17943.18727598121,
+ "heightMeters": 17691.840000000408,
+ "metersPerPixelX": 15.401877490112627,
+ "metersPerPixelY": 15.304359861592047,
+ "bbox": {
+  "south": 36.22,
+  "north": 36.38,
+  "west": -121.95,
+  "east": -121.75
+ },
+ "format": "float32 LE row-major, row 0 = north",
+ "source": "AWS Terrain Tiles terrarium z13"
+}

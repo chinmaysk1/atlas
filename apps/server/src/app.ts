@@ -1,0 +1,252 @@
+import { and, eq, gt, sql as dsql } from 'drizzle-orm';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { secureHeaders } from 'hono/secure-headers';
+import { loginInput, sessions, setupInput, users, type MeResponse } from '@atlas/core';
+import type { Config } from './config';
+import { hashPassword, randomToken, safeEqual, sha256, verifyPassword } from './crypto';
+import type { Db } from './db';
+import { SetupCode } from './setup-code';
+import { clearFailures, lockedFor, LIMITS, RateLimiter, recordFailure } from './throttle';
+import { staticHandler } from './static';
+
+const YEAR_S = 365 * 24 * 3600;
+const REFRESH_AFTER_MS = 60 * 60 * 1000; // sliding: re-extend at most once an hour
+const SETUP_LOCK_ID = 7_266_001;
+
+interface SessionInfo {
+  id: string;
+  csrfToken: string;
+  user: { id: string; username: string };
+}
+type Env = { Variables: { session: SessionInfo | null } };
+
+export interface AppDeps {
+  db: Db;
+  config: Config;
+  setupCode: SetupCode;
+}
+
+export function createApp({ db, config, setupCode }: AppDeps) {
+  const app = new Hono<Env>();
+  const cookieName = config.cookieSecure ? '__Host-atlas' : 'atlas';
+  const limiter = new RateLimiter(config.rateLimitPerMinute);
+
+  const clientIp = (c: Context): string => {
+    if (config.trustProxy) {
+      const xff = c.req.header('x-forwarded-for');
+      const last = xff?.split(',').pop()?.trim();
+      if (last) return last;
+    }
+    const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
+    return env?.incoming?.socket?.remoteAddress ?? 'unknown';
+  };
+
+  const hasUser = async () => (await db.select({ id: users.id }).from(users).limit(1)).length > 0;
+
+  const setSessionCookie = (c: Context, token: string) =>
+    setCookie(c, cookieName, token, {
+      httpOnly: true,
+      secure: config.cookieSecure,
+      sameSite: 'Lax',
+      path: '/',
+      maxAge: YEAR_S,
+    });
+
+  const issueSession = async (c: Context, userId: string) => {
+    const token = randomToken();
+    await db.insert(sessions).values({
+      id: sha256(token),
+      userId,
+      csrfToken: randomToken(24),
+      userAgent: c.req.header('user-agent')?.slice(0, 300) ?? null,
+      expiresAt: new Date(Date.now() + YEAR_S * 1000),
+    });
+    setSessionCookie(c, token);
+  };
+
+  app.use(
+    '*',
+    secureHeaders({
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:'],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        connectSrc: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+      referrerPolicy: 'same-origin',
+      xFrameOptions: 'DENY',
+    }),
+  );
+
+  // Load the session (and slide its expiry) for every API request.
+  const loadSession: MiddlewareHandler<Env> = async (c, next) => {
+    c.set('session', null);
+    const token = getCookie(c, cookieName);
+    if (token) {
+      const id = sha256(token);
+      const rows = await db
+        .select({
+          id: sessions.id,
+          csrf: sessions.csrfToken,
+          lastSeen: sessions.lastSeenAt,
+          userId: users.id,
+          username: users.username,
+        })
+        .from(sessions)
+        .innerJoin(users, eq(users.id, sessions.userId))
+        .where(and(eq(sessions.id, id), gt(sessions.expiresAt, dsql`now()`)))
+        .limit(1);
+      const row = rows[0];
+      if (row) {
+        c.set('session', {
+          id: row.id,
+          csrfToken: row.csrf,
+          user: { id: row.userId, username: row.username },
+        });
+        if (Date.now() - row.lastSeen.getTime() > REFRESH_AFTER_MS) {
+          await db
+            .update(sessions)
+            .set({ lastSeenAt: new Date(), expiresAt: new Date(Date.now() + YEAR_S * 1000) })
+            .where(eq(sessions.id, id));
+          setSessionCookie(c, token); // restart the browser-side 1-year clock too
+        }
+      } else {
+        deleteCookie(c, cookieName, { path: '/', secure: config.cookieSecure });
+      }
+    }
+    await next();
+  };
+
+  // CSRF: mutating requests must come from our own origin; authenticated ones also carry the token.
+  const csrf =
+    (opts: { token: boolean }): MiddlewareHandler<Env> =>
+    async (c, next) => {
+      const origin = c.req.header('origin');
+      const allowedHost = config.publicOrigin
+        ? new URL(config.publicOrigin).host
+        : c.req.header('host');
+      let originHost: string | null = null;
+      try {
+        originHost = origin ? new URL(origin).host : null;
+      } catch {
+        /* invalid origin */
+      }
+      if (!originHost || originHost !== allowedHost) return c.json({ error: 'bad_origin' }, 403);
+      if (opts.token) {
+        const s = c.get('session');
+        const sent = c.req.header('x-csrf-token');
+        if (!s || !sent || !safeEqual(sent, s.csrfToken)) return c.json({ error: 'bad_csrf' }, 403);
+      }
+      await next();
+    };
+
+  const api = new Hono<Env>();
+  api.use('*', async (c, next) => {
+    await next();
+    c.header('Cache-Control', 'no-store');
+  });
+  api.use('*', loadSession);
+
+  api.get('/health', async (c) => {
+    try {
+      await db.execute(dsql`select 1`);
+      return c.json({ ok: true });
+    } catch {
+      return c.json({ ok: false }, 503);
+    }
+  });
+
+  api.get('/me', async (c) => {
+    const s = c.get('session');
+    const body: MeResponse = {
+      setupRequired: s ? false : !(await hasUser()),
+      user: s?.user ?? null,
+      csrfToken: s?.csrfToken ?? null,
+    };
+    return c.json(body);
+  });
+
+  api.post('/setup', csrf({ token: false }), async (c) => {
+    const ip = clientIp(c);
+    if (!limiter.allow(`setup:${ip}`)) return c.json({ error: 'rate_limited' }, 429);
+    if (await hasUser()) return c.json({ error: 'setup_closed' }, 403);
+    const wait = await lockedFor(db, [`setup:${ip}`]);
+    if (wait) return tooMany(c, wait);
+
+    const parsed = setupInput.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'invalid', fields: parsed.error.flatten().fieldErrors }, 400);
+    }
+    const { setupCode: given, username, password } = parsed.data;
+    const expected = await setupCode.read();
+    if (!expected || !safeEqual(given.toUpperCase(), expected.toUpperCase())) {
+      await recordFailure(db, `setup:${ip}`, LIMITS.setup);
+      return c.json({ error: 'invalid_code' }, 403);
+    }
+
+    const passwordHash = await hashPassword(password);
+    const userId = await db.transaction(async (tx) => {
+      await tx.execute(dsql`SELECT pg_advisory_xact_lock(${SETUP_LOCK_ID})`);
+      const existing = await tx.select({ id: users.id }).from(users).limit(1);
+      if (existing.length) return null;
+      const [u] = await tx
+        .insert(users)
+        .values({ username, passwordHash })
+        .returning({ id: users.id });
+      return u?.id ?? null;
+    });
+    if (!userId) return c.json({ error: 'setup_closed' }, 403);
+    await setupCode.clear();
+    await clearFailures(db, `setup:${ip}`);
+    await issueSession(c, userId);
+    return c.json({ ok: true }, 201);
+  });
+
+  api.post('/login', csrf({ token: false }), async (c) => {
+    const ip = clientIp(c);
+    if (!limiter.allow(`login:${ip}`)) return c.json({ error: 'rate_limited' }, 429);
+    const parsed = loginInput.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'invalid' }, 400);
+    const { username, password } = parsed.data;
+    const userKey = `user:${username.toLowerCase()}`;
+    const ipKey = `ip:${ip}`;
+
+    const wait = await lockedFor(db, [userKey, ipKey]);
+    if (wait) return tooMany(c, wait);
+
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(dsql`lower(${users.username})`, username.toLowerCase()))
+      .limit(1);
+    const ok = await verifyPassword(user?.passwordHash ?? null, password);
+    if (!ok || !user) {
+      await recordFailure(db, userKey, LIMITS.user);
+      await recordFailure(db, ipKey, LIMITS.ip);
+      return c.json({ error: 'invalid_credentials' }, 401);
+    }
+    await clearFailures(db, userKey);
+    await issueSession(c, user.id);
+    return c.json({ ok: true });
+  });
+
+  api.post('/logout', csrf({ token: true }), async (c) => {
+    const s = c.get('session');
+    if (s) await db.delete(sessions).where(eq(sessions.id, s.id));
+    deleteCookie(c, cookieName, { path: '/', secure: config.cookieSecure });
+    return c.json({ ok: true });
+  });
+
+  api.notFound((c) => c.json({ error: 'not_found' }, 404));
+  app.route('/api', api);
+
+  if (config.webDist) app.get('*', staticHandler(config.webDist));
+  return app;
+}
+
+function tooMany(c: Context, seconds: number) {
+  c.header('Retry-After', String(seconds));
+  return c.json({ error: 'locked', retryAfter: seconds }, 429);
+}

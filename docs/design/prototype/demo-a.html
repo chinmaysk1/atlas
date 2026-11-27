@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Brain Map: Real Earth</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cesium.com/downloads/cesiumjs/releases/1.147/Build/Cesium/Cesium.js"></script>
+<link href="https://cesium.com/downloads/cesiumjs/releases/1.147/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+<style>
+:root{--text:#1d1d1f;--sec:#6e6e73;--accent:#0a84ff;--hair:rgba(60,60,67,.18)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#cfd8e3;font-family:Inter,-apple-system,system-ui,sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
+#map{position:absolute;inset:0}
+.glass{background:rgba(255,255,255,.62);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border:.5px solid rgba(255,255,255,.7);box-shadow:0 6px 24px rgba(0,0,0,.14),inset 0 .5px 0 rgba(255,255,255,.8);border-radius:12px}
+/* credits: keep, but quiet */
+.cesium-viewer-bottom{left:8px!important;bottom:4px!important;font-size:10px;opacity:.85}
+.cesium-credit-textContainer,.cesium-credit-textContainer *{font-size:10px!important;color:#fff!important;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.cesium-viewer-toolbar,.cesium-viewer-animationContainer,.cesium-viewer-timelineContainer{display:none!important}
+/* search */
+#search{position:absolute;top:16px;left:16px;width:300px;height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;z-index:5}
+#search svg{flex:none;color:var(--sec)}
+#search input{flex:1;border:0;background:transparent;outline:0;font:400 13px Inter,-apple-system,system-ui,sans-serif;color:var(--text);min-width:0}
+#search input::placeholder{color:var(--sec)}
+/* back chip */
+#back{position:absolute;top:60px;left:16px;height:26px;padding:0 10px 0 8px;font:500 12px Inter,-apple-system,system-ui,sans-serif;color:var(--text);display:none;align-items:center;gap:3px;cursor:pointer;border-radius:13px;z-index:5;user-select:none}
+#back.show{display:flex}
+#back:hover{background:rgba(255,255,255,.78)}
+#back span{color:var(--accent);font-size:15px;line-height:1;margin-top:-1px}
+/* zoom + compass */
+#ctrls{position:absolute;right:16px;bottom:16px;display:flex;flex-direction:column;align-items:center;gap:8px;z-index:5}
+#compass{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer}
+#compass svg{transition:transform .08s linear}
+#zoom{width:32px;border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+#zoom button{all:unset;width:32px;height:32px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#3a3a3c}
+#zoom button:hover{background:rgba(255,255,255,.5)}
+#zoom .div{height:.5px;background:var(--hair);margin:0 7px}
+/* labels */
+#labels{position:absolute;inset:0;pointer-events:none;z-index:3}
+.lbl{position:absolute;left:0;top:0;transform:translate(-50%,-50%);white-space:nowrap;color:#fff;font-weight:600;
+ text-shadow:0 1px 2px rgba(0,0,0,.55),0 0 8px rgba(0,0,0,.25);pointer-events:auto;cursor:pointer;padding:4px 10px;border-radius:999px;
+ display:none;align-items:center;gap:6px;transition:background .15s,box-shadow .15s,opacity .25s;border:.5px solid transparent;will-change:transform}
+.lbl.on{display:flex}
+.lbl.area{font-size:15px;letter-spacing:-.01em}
+.lbl.district{font-size:13px}
+.lbl.place{font-size:12px}
+.lbl.place::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px #fff,0 1px 3px rgba(0,0,0,.35);flex:none}
+.lbl:hover{background:rgba(255,255,255,.22);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);border-color:rgba(255,255,255,.35);box-shadow:0 4px 14px rgba(0,0,0,.18)}
+/* sheet */
+#sheet{position:absolute;top:64px;left:16px;width:340px;max-height:calc(100vh - 96px);border-radius:14px;background:rgba(250,250,252,.82);
+ backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border:.5px solid rgba(255,255,255,.7);
+ box-shadow:0 10px 32px rgba(0,0,0,.16),inset 0 .5px 0 rgba(255,255,255,.8);z-index:6;display:flex;flex-direction:column;overflow:hidden;
+ opacity:0;transform:translateY(-6px) scale(.985);pointer-events:none;transition:opacity .22s ease,transform .22s ease}
+#sheet.open{opacity:1;transform:none;pointer-events:auto}
+body.sheet-open #back{display:none}
+.grab{display:none}
+.hd{padding:16px 16px 12px;position:relative}
+.hd h1{margin:0;font-size:20px;font-weight:600;letter-spacing:-.015em;line-height:1.2}
+.hd p{margin:3px 0 0;font-size:13px;color:var(--sec)}
+.x{position:absolute;top:14px;right:14px;width:24px;height:24px;border-radius:50%;background:rgba(118,118,128,.14);display:flex;align-items:center;justify-content:center;cursor:pointer;color:#6e6e73}
+.x:hover{background:rgba(118,118,128,.22)}
+.seg{margin:0 16px 10px;height:28px;background:rgba(118,118,128,.12);border-radius:8px;display:flex;padding:2px;position:relative}
+.seg button{all:unset;flex:1;text-align:center;font-size:12px;font-weight:500;color:var(--text);border-radius:6px;cursor:pointer;position:relative;z-index:1;line-height:24px}
+.seg .thumb{position:absolute;top:2px;bottom:2px;left:2px;width:calc((100% - 4px)/3);background:#fff;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.04);transition:transform .22s cubic-bezier(.3,.7,.3,1)}
+.body{overflow:auto;padding:0 0 10px}
+.list{margin:0 16px}
+.row{height:40px;display:flex;align-items:center;font-size:13px;border-bottom:.5px solid var(--hair);cursor:pointer;gap:10px}
+.row:last-child{border-bottom:0}
+.row .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .chev{color:#c7c7cc}
+.row:hover .t{color:#000}
+.task{cursor:pointer}
+.cb{width:18px;height:18px;border-radius:50%;border:1.5px solid #c7c7cc;flex:none;display:flex;align-items:center;justify-content:center}
+.task.done .cb{background:var(--accent);border-color:var(--accent)}
+.task.done .t{color:#8e8e93;text-decoration:line-through}
+.cb svg{display:none}.task.done .cb svg{display:block}
+.conn{cursor:default;height:auto;padding:10px 0;align-items:flex-start}
+.conn .t{white-space:normal}
+.conn small{display:block;color:var(--sec);font-size:12px;margin-top:2px}
+.ico{width:28px;height:28px;border-radius:7px;background:rgba(10,132,255,.12);color:var(--accent);display:flex;align-items:center;justify-content:center;flex:none}
+.notebar{display:flex;align-items:center;justify-content:space-between;margin:0 16px 8px;font-size:13px}
+.notebar a{color:var(--accent);cursor:pointer;text-decoration:none;font-size:13px}
+.notebar .edit{font-size:12px}
+.note h2{margin:4px 16px 6px;font-size:15px;font-weight:600;letter-spacing:-.01em}
+.note p{margin:0 16px;font-size:13px;line-height:1.5;color:#3a3a3c}
+@media (max-width:699px){
+ #search{width:calc(100% - 32px)}
+ #sheet{top:auto;left:0;right:0;bottom:0;width:auto;height:45vh;max-height:45vh;border-radius:14px 14px 0 0;transform:translateY(20px)}
+ #sheet.open{transform:none}
+ .grab{display:block;width:36px;height:5px;border-radius:3px;background:rgba(60,60,67,.3);margin:6px auto 0}
+ .hd{padding-top:8px}
+ body.sheet-open #ctrls{display:none}
+ body.sheet-open .cesium-viewer-bottom{display:none}
+}
+</style></head>
+<body>
+<div id="map"></div>
+<div id="labels"></div>
+
+<div id="search" class="glass">
+ <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.7"/><path d="M11 11l3.2 3.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+ <input placeholder="Search or add a thought" aria-label="Search">
+</div>
+<div id="back" class="glass"><span>‹</span><b style="font-weight:500" id="backTxt">Region</b></div>
+
+<div id="ctrls">
+ <div id="compass" class="glass" title="Reset to north"><svg id="needle" width="14" height="20" viewBox="0 0 14 20"><path d="M7 1l4 9H3z" fill="#ff3b30"/><path d="M7 19l4-9H3z" fill="#8e8e93"/></svg></div>
+ <div id="zoom" class="glass"><button id="zin" aria-label="Zoom in"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button><div class="div"></div><button id="zout" aria-label="Zoom out"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
+</div>
+
+<div id="sheet">
+ <div class="grab"></div>
+ <div class="hd"><h1 id="sTitle">Spotter</h1><p id="sSub"></p>
+  <div class="x" id="sClose"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div></div>
+ <div class="seg" id="seg"><div class="thumb" id="thumb"></div><button data-t="0">Notes</button><button data-t="1">Tasks</button><button data-t="2">Connected</button></div>
+ <div class="body" id="sBody"></div>
+</div>
+
+<script>
+const Q=new URLSearchParams(location.search);
+const KART_MODE=Q.get('scene')==='kart';
+const CHEV='<svg class="chev" width="7" height="12" viewBox="0 0 7 12"><path d="M1 1l5 5-5 5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CHECK='<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5.2l2 2 4-4.4" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// World (from world.json; inlined so the file works from file:// too, refreshed by fetch when served)
+let WORLD={"places":[
+{"id":"projects","label":"Projects","level":"area","landmark":"ring-campus","lat":36.33,"lon":-121.885},
+{"id":"academics","label":"Academics","level":"area","landmark":"domed-quad","lat":36.284,"lon":-121.846},
+{"id":"personal","label":"Personal","level":"area","landmark":"market-hall","lat":36.31,"lon":-121.865},
+{"id":"tech","label":"Tech district","level":"district","parent":"projects","lat":36.33,"lon":-121.885},
+{"id":"spotter","label":"Spotter","level":"place","parent":"tech","landmark":"kart-track","lat":36.3255,"lon":-121.879,"subtitle":"Sim-racing voice spotter",
+"notes":[{"title":"Voice callout test","body":"Try left and right callouts with two cars alongside. Check whether the clear call arrives at the right moment."},{"title":"Release checklist","body":"Build, smoke test on the sim PC, then send the friend a short note with the link."}],
+"tasks":[{"title":"Blind-test the new voice clips","done":false},{"title":"Ship next build to friend's PC","done":false},{"title":"Fix 'car left' timing","done":true}],
+"connected":[{"to":"academics","label":"UI/UX course project","why":"Spotter's settings redesign is your UI/UX case study"}]}]};
+const P=id=>WORLD.places.find(p=>p.id===id);
+const KART={lat:38.1550,lon:-122.4515,name:'Sonoma Raceway Karting Center'};
+
+const viewer=new Cesium.Viewer('map',{animation:false,timeline:false,baseLayerPicker:false,geocoder:false,homeButton:false,sceneModePicker:false,
+ navigationHelpButton:false,fullscreenButton:false,infoBox:false,selectionIndicator:false,globe:false,requestRenderMode:false,
+ contextOptions:{webgl:{preserveDrawingBuffer:true}}});
+const scene=viewer.scene, camera=viewer.camera;
+scene.skyAtmosphere.show=true;
+scene.skyBox.show=true;
+viewer.cesiumWidget.screenSpaceEventHandler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
+const ctl=scene.screenSpaceCameraController;
+ctl.zoomEventTypes=[Cesium.CameraEventType.WHEEL,Cesium.CameraEventType.PINCH];
+ctl.tiltEventTypes=[Cesium.CameraEventType.RIGHT_DRAG,Cesium.CameraEventType.MIDDLE_DRAG,Cesium.CameraEventType.PINCH,{eventType:Cesium.CameraEventType.LEFT_DRAG,modifier:Cesium.KeyboardEventModifier.CTRL}];
+ctl.minimumZoomDistance=40;
+ctl.inertiaZoom=.8;
+
+const C=Cesium.Cartesian3, D=Cesium.Math.toRadians;
+const EASE=Cesium.EasingFunction.CUBIC_IN_OUT;
+let tileset;
+const ground={}; // id -> height
+
+// local ENU helpers (meters)
+function off(lat,lon,e,n){const mlat=111320, mlon=111320*Math.cos(D(lat));return [lon+e/mlon,lat+n/mlat];}
+function ring(lat,lon,r,seg=72){const a=[];for(let i=0;i<seg;i++){const t=i/seg*Math.PI*2;a.push(...off(lat,lon,Math.cos(t)*r,Math.sin(t)*r));}return C.fromDegreesArray(a);}
+function rect(lat,lon,cx,cy,w,h,rot=0){const pts=[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]],c=Math.cos(rot),s=Math.sin(rot);
+ return C.fromDegreesArray(pts.flatMap(([x,y])=>off(lat,lon,cx+x*c-y*s,cy+x*s+y*c)));}
+const col=(h,a=1)=>Cesium.Color.fromCssColorString(h).withAlpha(a);
+
+function tag(ent,id){ent.placeId=id;return ent;}
+function addPoly(id,hier,h0,h1,color,extra={}){return tag(viewer.entities.add({polygon:Object.assign({hierarchy:hier,height:h0,extrudedHeight:h1,material:color,outline:false},extra)}),id);}
+
+function buildRing(p,g){const {lat,lon}=p;
+ const holes=(r1,r2)=>new Cesium.PolygonHierarchy(ring(lat,lon,r1),[new Cesium.PolygonHierarchy(ring(lat,lon,r2))]);
+ addPoly(p.id,holes(110,70),g-40,g+10,col('#f2f3f5'));
+ addPoly(p.id,holes(109.4,70.6),g+10,g+14.5,col('#9fd0f3',.85));
+ addPoly(p.id,holes(110,70),g+14.5,g+18,col('#e9ebee'));
+}
+function buildQuad(p,g){const {lat,lon}=p,H=16,c=col('#eeeae3');
+ addPoly(p.id,rect(lat,lon,0,60,180,20),g-40,g+H,c);
+ addPoly(p.id,rect(lat,lon,0,-60,180,20),g-40,g+H,c);
+ addPoly(p.id,rect(lat,lon,-80,0,20,100),g-40,g+H,c);
+ addPoly(p.id,rect(lat,lon,80,0,20,100),g-40,g+H,c);
+ const ctr=C.fromDegrees(lon,lat,g+7);
+ tag(viewer.entities.add({position:C.fromDegrees(lon,lat,g+4),cylinder:{length:24,topRadius:18,bottomRadius:18,material:col('#f4f1ea')}}),p.id);
+ tag(viewer.entities.add({position:C.fromDegrees(lon,lat,g+16),ellipsoid:{radii:new C(17,17,15),maximumCone:Math.PI/2,material:col('#c9d6e2')}}),p.id);
+}
+function buildHall(p,g){const {lat,lon}=p,c=col('#efe9df');
+ addPoly(p.id,rect(lat,lon,0,0,90,30),g-40,g+12,c);
+ // gabled roof: two sloped planes + gable ends (perPositionHeight)
+ const P3=(pts)=>pts.map(([x,y,z])=>{const [lo,la]=off(lat,lon,x,y);return C.fromDegrees(lo,la,g+z);});
+ const roof=col('#8b6f5c');
+ const R=[[[-46,-16,12],[46,-16,12],[46,0,20],[-46,0,20]],[[-46,16,12],[46,16,12],[46,0,20],[-46,0,20]]];
+ R.forEach(r=>tag(viewer.entities.add({polygon:{hierarchy:P3(r),perPositionHeight:true,material:roof}}),p.id));
+ [[[-45,-15,12],[-45,15,12],[-45,0,20]],[[45,-15,12],[45,15,12],[45,0,20]]].forEach(r=>tag(viewer.entities.add({polygon:{hierarchy:P3(r),perPositionHeight:true,material:c}}),p.id));
+ addPoly(p.id,rect(lat,lon,54,0,8,8),g-40,g+30,col('#e6dfd3'));
+ addPoly(p.id,rect(lat,lon,54,0,9,9),g+24,g+26,col('#2c2c2e'));
+}
+function trackLine(){const a=[];const N=160;
+ for(let i=0;i<N;i++){const t=i/N*Math.PI*2;
+  const x=92*Math.cos(t)+12*Math.sin(2*t);
+  const y=44*Math.sin(t)-12*Math.sin(3*t)+5*Math.cos(2*t);
+  a.push([x,y]);}
+ return a;}
+function offsetLine(pts,d){return pts.map((p,i)=>{const a=pts[(i-1+pts.length)%pts.length],b=pts[(i+1)%pts.length];
+ let dx=b[0]-a[0],dy=b[1]-a[1];const L=Math.hypot(dx,dy);return [p[0]-dy/L*d,p[1]+dx/L*d];});}
+function buildKart(p,g){const {lat,lon}=p,pts=trackLine();
+ const toC=arr=>C.fromDegreesArray(arr.flatMap(([x,y])=>off(lat,lon,x,y)));
+ const closed=pts.concat([pts[0]]);
+ tag(viewer.entities.add({corridor:{positions:toC(closed),width:8,material:col('#3b3d42'),classificationType:Cesium.ClassificationType.CESIUM_3D_TILE,cornerType:Cesium.CornerType.ROUNDED}}),p.id);
+ [-4.4,4.4].forEach(d=>{const o=offsetLine(pts,d);
+  for(let i=0;i<o.length;i+=4){const seg=[o[i],o[(i+1)%o.length],o[(i+2)%o.length],o[(i+3)%o.length],o[(i+4)%o.length]];
+   tag(viewer.entities.add({corridor:{positions:toC(seg),width:1.2,classificationType:Cesium.ClassificationType.CESIUM_3D_TILE,zIndex:1,material:(i/4)%2?col('#ffffff'):col('#e0312b')}}),p.id);}});
+ const gp=ground.pit??g;addPoly(p.id,rect(lat,lon,0,0,26,10),gp-20,gp+5,col('#fbfbfb'));
+ addPoly(p.id,rect(lat,lon,0,0,28,12),gp+5,gp+5.6,col('#d9dadd'));
+}
+
+// ---------- labels ----------
+const LB={};const labelsEl=document.getElementById('labels');
+function mkLabel(id,text,kind){const d=document.createElement('div');d.className='lbl '+kind;d.textContent=text;labelsEl.appendChild(d);
+ d.addEventListener('click',e=>{e.stopPropagation();onPick(id);});LB[id]={el:d,pos:null};}
+const w2w=(Cesium.SceneTransforms.worldToWindowCoordinates||Cesium.SceneTransforms.wgs84ToWindowCoordinates).bind(Cesium.SceneTransforms);
+const tmp=new Cesium.Cartesian2();
+const VIS={region:['projects','academics','personal'],district:['projects','academics','personal','tech','spotter'],place:['spotter']};
+scene.postRender.addEventListener(()=>{
+ const vis=new Set(state.level==='district'&&state.focus!=='projects'?['projects','academics','personal']:(VIS[state.level]||[]));
+ if(state.level==='district'&&state.focus==='projects')vis.delete('projects');
+ const cp=camera.positionWC;
+ for(const id in LB){const L=LB[id];let show=vis.has(id)&&L.pos&&!KART_MODE;
+  if(show){
+   // hide labels behind the camera / too far
+   const v=C.subtract(L.pos,cp,new C());if(C.dot(v,camera.directionWC)<0)show=false;
+   if(show){const s=w2w(scene,L.pos,tmp);if(!s)show=false;else{L.el.style.transform=`translate(${s.x}px,${s.y}px) translate(-50%,-50%)`;}}
+  }
+  L.el.classList.toggle('on',!!show);}
+ const h=camera.heading;document.getElementById('needle').style.transform=`rotate(${-Cesium.Math.toDegrees(h)}deg)`;
+});
+
+// ---------- levels ----------
+const state={level:'region',focus:null,busy:false};
+function sphereAt(lat,lon,h,r){return new Cesium.BoundingSphere(C.fromDegrees(lon,lat,h),r);}
+function fly(lat,lon,h,heading,pitch,range,instant){
+ const o={offset:new Cesium.HeadingPitchRange(D(heading),D(pitch),range),duration:instant?0:1.6,easingFunction:EASE};
+ state.busy=true;o.complete=()=>{state.busy=false;};o.cancel=()=>{state.busy=false;};
+ camera.flyToBoundingSphere(sphereAt(lat,lon,h,1),o);}
+const REGION={lat:36.307,lon:-121.866};
+function avgG(){const v=['projects','academics','personal'].map(i=>ground[i]).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b)/v.length:300;}
+function goRegion(instant){state.level='region';state.focus=null;closeSheet();arc(false);ui();fly(REGION.lat,REGION.lon,avgG(),-12,-32,9000,instant);}
+function goDistrict(id,instant){state.level='district';state.focus=id;closeSheet();arc(false);ui();
+ if(id==='projects'){const t=P('tech'),s=P('spotter');const lat=(t.lat+s.lat)/2,lon=(t.lon+s.lon)/2;fly(lat,lon,ground.projects??300,-20,-34,1700,instant);}
+ else{const p=P(id);fly(p.lat,p.lon,ground[id]??300,-20,-34,1100,instant);} }
+function goPlace(instant){state.level='place';state.focus='spotter';ui();const s=P('spotter');
+ fly(s.lat,s.lon,(ground.spotter??300),-15,-30,240,instant);openSheet(s);arc(true);}
+function up(){if(KART_MODE)return;if(state.level==='place')goDistrict('projects');else if(state.level==='district')goRegion();}
+function onPick(id){if(KART_MODE)return;
+ if(id==='spotter'){goPlace();return;}
+ if(id==='tech'){goDistrict('projects');return;}
+ if(['projects','academics','personal'].includes(id)){
+  if(state.level==='district'&&state.focus==='projects'&&id==='projects')return;
+  goDistrict(id);}}
+function ui(){const b=document.getElementById('back');
+ b.classList.toggle('show',!KART_MODE&&state.level!=='region');
+ document.getElementById('backTxt').textContent=state.level==='place'?'Projects':'Region';}
+document.getElementById('back').onclick=up;
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(noteOpen!=null){noteOpen=null;renderBody();return;}up();}});
+
+// pick landmarks
+viewer.screenSpaceEventHandler.setInputAction(m=>{const o=scene.pick(m.position);if(o&&o.id&&o.id.placeId)onPick(o.id.placeId==='spotter'?'spotter':o.id.placeId);},Cesium.ScreenSpaceEventType.LEFT_CLICK);
+viewer.screenSpaceEventHandler.setInputAction(m=>{const o=scene.pick(m.endPosition);viewer.container.style.cursor=(o&&o.id&&o.id.placeId)?'pointer':'';},Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+
+// zoom-in near Spotter -> place scene; zoom out far -> up
+camera.percentageChanged=.05;
+camera.changed.addEventListener(()=>{if(state.busy||KART_MODE||!ground.spotter)return;
+ const s=C.fromDegrees(P('spotter').lon,P('spotter').lat,ground.spotter);const d=C.distance(camera.positionWC,s);
+ if(state.level==='district'&&state.focus==='projects'&&d<420)goPlace();
+ else if(state.level==='region'){const pr=C.fromDegrees(P('projects').lon,P('projects').lat,ground.projects);if(C.distance(camera.positionWC,pr)<2200)goDistrict('projects');}
+});
+
+// zoom + compass
+function zoomBy(f){const pt=scene.pickPosition(new Cesium.Cartesian2(innerWidth/2,innerHeight/2));
+ const d=pt?C.distance(camera.positionWC,pt):camera.positionCartographic.height;
+ camera.flyTo({destination:C.add(camera.positionWC,C.multiplyByScalar(camera.directionWC,d*f,new C()),new C()),orientation:{heading:camera.heading,pitch:camera.pitch,roll:0},duration:.35,easingFunction:EASE});}
+document.getElementById('zin').onclick=()=>zoomBy(.45);
+document.getElementById('zout').onclick=()=>zoomBy(-.8);
+document.getElementById('compass').onclick=()=>{const pt=scene.pickPosition(new Cesium.Cartesian2(innerWidth/2,innerHeight/2));if(!pt)return;
+ const d=C.distance(camera.positionWC,pt);camera.flyToBoundingSphere(new Cesium.BoundingSphere(pt,1),{offset:new Cesium.HeadingPitchRange(0,camera.pitch,d),duration:.6,easingFunction:EASE});};
+
+// ---------- arc ----------
+let arcEnt=null;
+function arc(on){if(arcEnt){arcEnt.show=on;return;}if(!on||ground.spotter==null)return;
+ const a=P('spotter'),b=P('academics'),ga=ground.spotter,gb=ground.academics??ga,N=96,pts=[];
+ for(let i=0;i<=N;i++){const t=i/N;const lat=a.lat+(b.lat-a.lat)*t,lon=a.lon+(b.lon-a.lon)*t;
+  pts.push(C.fromDegrees(lon,lat,ga+(gb-ga)*t+30+Math.sin(Math.PI*t)*650));}
+ arcEnt=viewer.entities.add({polyline:{positions:pts,width:7,arcType:Cesium.ArcType.NONE,
+  material:new Cesium.PolylineGlowMaterialProperty({glowPower:.25,taperPower:1,color:col('#0a84ff',.6)})}});}
+
+// ---------- sheet ----------
+const sheet=document.getElementById('sheet');let cur=null,tab=0,noteOpen=null;
+function openSheet(p){cur=p;tab=0;noteOpen=null;document.getElementById('sTitle').textContent=p.label;document.getElementById('sSub').textContent=p.subtitle||'';
+ renderBody();sheet.classList.add('open');document.body.classList.add('sheet-open');}
+function closeSheet(){sheet.classList.remove('open');document.body.classList.remove('sheet-open');}
+document.getElementById('sClose').onclick=()=>{closeSheet();if(state.level==='place'&&!KART_MODE)goDistrict('projects');};
+document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>{tab=+b.dataset.t;noteOpen=null;renderBody();});
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function renderBody(){const B=document.getElementById('sBody'),seg=document.getElementById('seg');
+ document.getElementById('thumb').style.transform=`translateX(${tab*100}%)`;
+ seg.style.display=noteOpen!=null?'none':'flex';
+ if(noteOpen!=null){const n=cur.notes[noteOpen];
+  B.innerHTML=`<div class="notebar"><a id="nBack">‹ Notes</a><a class="edit">Edit</a></div><div class="note"><h2>${esc(n.title)}</h2><p>${esc(n.body)}</p></div>`;
+  document.getElementById('nBack').onclick=()=>{noteOpen=null;renderBody();};return;}
+ if(tab===0){B.innerHTML='<div class="list">'+cur.notes.map((n,i)=>`<div class="row" data-i="${i}"><span class="t">${esc(n.title)}</span>${CHEV}</div>`).join('')+'</div>';
+  B.querySelectorAll('.row').forEach(r=>r.onclick=()=>{noteOpen=+r.dataset.i;renderBody();});}
+ else if(tab===1){B.innerHTML='<div class="list">'+cur.tasks.map((t,i)=>`<div class="row task${t.done?' done':''}" data-i="${i}"><span class="cb">${CHECK}</span><span class="t">${esc(t.title)}</span></div>`).join('')+'</div>';
+  B.querySelectorAll('.task').forEach(r=>r.onclick=()=>{const t=cur.tasks[+r.dataset.i];t.done=!t.done;renderBody();});}
+ else{B.innerHTML='<div class="list">'+cur.connected.map(c=>`<div class="row conn"><span class="ico"><svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 014 4l-1 1M9 11.5l-1 1a2.8 2.8 0 01-4-4l1-1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><span class="t">${esc(c.label)} · ${esc(P(c.to).label)}<small>${esc(c.why)}</small></span></div>`).join('')+'</div>';}
+}
+
+// ---------- boot ----------
+window.app={state,goRegion,goDistrict,goPlace,up,openNote:i=>{noteOpen=i;renderBody();},ready:false,get tileset(){return tileset;}};
+(async()=>{
+ try{const r=await fetch('world.json');if(r.ok){const w=await r.json();if(w.places)WORLD=w;}}catch(e){}
+ tileset=await Cesium.createGooglePhotorealistic3DTileset({onlyUsingWithGoogleGeocoder:true});
+ scene.primitives.add(tileset);
+ if(KART_MODE){
+  const s=P('spotter');openSheet(s);
+  camera.setView({destination:C.fromDegrees(KART.lon,KART.lat,1500)});
+  let g=30;try{const [c]=await scene.clampToHeightMostDetailed([C.fromDegrees(KART.lon,KART.lat,500)]);if(c)g=Cesium.Cartographic.fromCartesian(c).height;}catch(e){}
+  fly(KART.lat,KART.lon,g,-35,-30,175,true);app.ready=true;return;}
+ ['projects','academics','personal','tech','spotter'].forEach(id=>{const p=P(id);mkLabel(id,p.label,p.level);});
+ camera.setView({destination:C.fromDegrees(REGION.lon,REGION.lat-0.09,6000),orientation:{heading:D(-12),pitch:D(-32)}});
+ const ids=['projects','academics','personal','spotter'];
+ const sp=P('spotter'),[plo,pla]=off(sp.lat,sp.lon,0,0);
+ let hs=[];try{hs=await scene.clampToHeightMostDetailed(ids.map(id=>C.fromDegrees(P(id).lon,P(id).lat,3000)).concat([C.fromDegrees(plo,pla,3000)]));}catch(e){}
+ if(hs[4])ground.pit=Cesium.Cartographic.fromCartesian(hs[4]).height;
+ ids.forEach((id,i)=>{ground[id]=hs[i]?Cesium.Cartographic.fromCartesian(hs[i]).height:300;});
+ ground.tech=ground.projects;
+ buildRing(P('projects'),ground.projects);buildQuad(P('academics'),ground.academics);buildHall(P('personal'),ground.personal);buildKart(P('spotter'),ground.spotter);
+ const lift={area:70,district:150,place:28};
+ for(const id in LB){const p=P(id);let lat=p.lat,lon=p.lon;if(id==='tech'){[lon,lat]=off(p.lat,p.lon,0,190);} LB[id].pos=C.fromDegrees(lon,lat,ground[id]+lift[p.level]);}
+ const start=Q.get('level');
+ if(start==='district')goDistrict('projects',true);else if(start==='place')goPlace(true);else goRegion(true);
+ app.ready=true;
+})().catch(e=>{console.error(e);});
+</script>
+</body></html>
