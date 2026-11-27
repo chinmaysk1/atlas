@@ -250,10 +250,10 @@
     "glb": "assets/tree-cone.glb",
     "kind": "kit",
     "footprint": [
-      2.4,
-      2.4
+      2.2,
+      2.2
     ],
-    "height": 10,
+    "height": 9,
     "tris": 262,
     "drawCalls": 2,
     "preview": null,
@@ -263,10 +263,10 @@
     "glb": "assets/tree-oak.glb",
     "kind": "kit",
     "footprint": [
-      8.9,
-      7.6
+      8.1,
+      6.9
     ],
-    "height": 7.8,
+    "height": 7,
     "tris": 802,
     "drawCalls": 2,
     "preview": null,
@@ -276,10 +276,10 @@
     "glb": "assets/tree-round.glb",
     "kind": "kit",
     "footprint": [
-      5.2,
-      4.4
+      4.7,
+      4
     ],
-    "height": 6.2,
+    "height": 5.6,
     "tris": 406,
     "drawCalls": 2,
     "preview": null,

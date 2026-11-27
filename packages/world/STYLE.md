@@ -21,7 +21,7 @@ The file format and material names are fixed by `CONTRACT.md`. Build with the he
 | `grass` | #b6d99e | Lawns, pads |
 | `turf` | #7cc46a | Sports fields only |
 | `water` | #8fcbe8 | Ponds, fountains |
-| `tree-leaf` / `tree-trunk` | #7db866 / #9a8070 | Trees and shrubs |
+| `tree-leaf` / `tree-trunk` | #72ab78 / #8e8078 | Trees and shrubs |
 | `metal` | #b4b9c0 | Poles, frames, rails |
 | `rubber` | #33373d | Tires, seats, bezels, small dark details |
 | `wood` | #c49a6c | Benches, tables, tool boards |
@@ -46,9 +46,14 @@ Rules: 80 %+ of a building's visible surface is `white`/`offwhite`/`glass`/`roof
 - Glass is opaque; never use transparency.
 
 ## 4. Trees and planting
-- Trees: smooth round canopies on a visible trunk (`treeRound`), cluster oaks (`treeOak`), columnar cypress (`treeCone`), low shrubs (`bush`). No pointy low-poly cones, no facets.
-- Group trees in rows (allées along paths) or groves with open lawn between them. Never a uniform random scatter. Leave the hero building unobstructed from the default camera.
-- Use `detail: 1` for trees inside landmarks (≈130 tris), `detail: 2` for close-up scene trees (≈260–400 tris).
+Target the small, calm trees of Apple Maps / Mapbox Standard, not "lollipops".
+- **Small:** a street tree is 4.5–6.5 m tall with a canopy 3.5–5 m wide; park oaks 6.5–9 m; cypress/poplar 9–13 m. A 4-storey building must clearly dominate the trees next to it.
+- **Short trunks:** the canopy starts at ~17–20 % of the height, so only a short stub of trunk shows. Trunks are thin, 5-sided, open-ended.
+- **Soft clustered shapes:** canopies come from `canopy()` (a low-poly sphere pushed out by a few smooth lobes), never a perfect sphere, a faceted icosphere or a pointy cone.
+- **Variants:** `treeRound` (round street tree, rows and allées), `treeOak` (clustered park tree, two clumps, for lawns and corners), `treeCone` (slim cypress/poplar with a rounded top, accents in twos and threes), `bush` (low two-clump shrub).
+- **Color and shading:** `tree-leaf` is a calm, slightly cool green (#72ab78 Day). Each tree gets a per-tree `shade` (0.88–1.0) for subtle variation, plus the soft top-lit `ao: 'tree'` gradient. No strong toon darkening.
+- **Placement:** rows along paths and edges, clumps of 2–5 with open lawn between them. Never a uniform random scatter. Leave the hero building unobstructed from the default camera.
+- **Budgets:** `detail: 1` inside landmarks (≈150 tris per round tree, ≈290 per oak, ≈180 per cypress); `detail: 2` for kit/close-up trees (≈400 round, ≈800 oak). Trees are two materials (leaf + trunk), so they merge or instance cleanly.
 
 ## 5. Ground pieces
 - Ground decals are separate flat layers spaced ≥ 0.08 m apart to avoid depth fighting at district distance: base hardscape 0.08, lawn/asphalt 0.1–0.16, paths on lawns 0.24, lines/markings 0.18–0.32. Ground pieces use `ao: 'flat'`.
@@ -69,7 +74,7 @@ Render it in the viewer (`?asset=<name>`, district and close views, Day and Nigh
 3. Are all visible edges softened? No faceted spheres or jagged curves?
 4. Is it mostly white/offwhite/glass/roof, with at most one accent?
 5. Does glass read as bands, with some lit bays at Night?
-6. Are trees grouped (rows or groves), not scattered evenly?
+6. Are trees small, short-trunked and grouped (rows or clumps), not lollipops scattered evenly?
 7. No z-fighting stripes on the ground, no floating or sunken parts, no inside-out faces (dark patches)?
 8. Triangle and draw-call counts within budget (export prints them)?
 9. Front faces +Z, origin centered on the ground, material names only from the contract?

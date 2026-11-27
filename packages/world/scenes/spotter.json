@@ -395,17 +395,27 @@
         -40
       ],
       "rotY": -5.84,
-      "scale": 1.1
+      "scale": 0.95
     },
     {
       "asset": "tree-round",
       "pos": [
-        -56,
+        -55,
         0,
         -44
       ],
-      "rotY": -6.08,
-      "scale": 0.9
+      "rotY": -5.64,
+      "scale": 0.85
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        -67,
+        0,
+        -45
+      ],
+      "rotY": -5.36,
+      "scale": 0.8
     },
     {
       "asset": "tree-cone",
@@ -428,6 +438,16 @@
       "scale": 0.85
     },
     {
+      "asset": "tree-cone",
+      "pos": [
+        54,
+        0,
+        -44
+      ],
+      "rotY": 4.64,
+      "scale": 0.95
+    },
+    {
       "asset": "tree-oak",
       "pos": [
         66,
@@ -435,16 +455,26 @@
         22
       ],
       "rotY": 0.92,
-      "scale": 1
+      "scale": 0.95
     },
     {
       "asset": "tree-round",
       "pos": [
-        62,
+        61,
         0,
-        38
+        30
       ],
-      "rotY": 4.4,
+      "rotY": 4.48,
+      "scale": 0.85
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        68,
+        0,
+        33
+      ],
+      "rotY": 3.44,
       "scale": 0.9
     },
     {
@@ -455,7 +485,7 @@
         36
       ],
       "rotY": -3.12,
-      "scale": 1
+      "scale": 0.9
     },
     {
       "asset": "tree-round",
@@ -465,17 +495,27 @@
         4
       ],
       "rotY": -2.28,
-      "scale": 1
+      "scale": 0.95
     },
     {
       "asset": "tree-round",
       "pos": [
         -32,
         0,
-        12
+        11
       ],
-      "rotY": -5.44,
+      "rotY": -6.16,
       "scale": 0.85
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        -30,
+        0,
+        -3
+      ],
+      "rotY": -2.8,
+      "scale": 0.8
     },
     {
       "asset": "tree-oak",
@@ -485,7 +525,17 @@
         -4
       ],
       "rotY": 4.92,
-      "scale": 1.05
+      "scale": 0.95
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        37,
+        0,
+        2
+      ],
+      "rotY": 5.16,
+      "scale": 0.8
     },
     {
       "asset": "tree-round",
@@ -495,7 +545,97 @@
         40
       ],
       "rotY": 0.92,
-      "scale": 0.95
+      "scale": 0.9
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        14,
+        0,
+        43
+      ],
+      "rotY": 5.72,
+      "scale": 0.8
+    },
+    {
+      "asset": "tree-oak",
+      "pos": [
+        -20,
+        0,
+        42
+      ],
+      "rotY": 2.6,
+      "scale": 0.9
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        -69,
+        0,
+        -28
+      ],
+      "rotY": -0.28,
+      "scale": 0.85
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        -69,
+        0,
+        -19
+      ],
+      "rotY": -0.08,
+      "scale": 0.85
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        -69,
+        0,
+        -10
+      ],
+      "rotY": -6.16,
+      "scale": 0.85
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        -69,
+        0,
+        -1
+      ],
+      "rotY": -5.96,
+      "scale": 0.85
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        -69,
+        0,
+        8
+      ],
+      "rotY": -5.76,
+      "scale": 0.85
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        -69,
+        0,
+        17
+      ],
+      "rotY": -5.56,
+      "scale": 0.85
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        -69,
+        0,
+        26
+      ],
+      "rotY": -5.36,
+      "scale": 0.85
     },
     {
       "asset": "lamp",

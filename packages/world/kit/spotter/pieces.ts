@@ -2,7 +2,7 @@
 // All face +Z (front) unless noted.
 import * as THREE from 'three';
 import { MeshBuilder, T, TR } from '../lib/builder';
-import { box, cbox, cyl, revolve, sphere, sweep, type P2 } from '../lib/geom';
+import { box, cbox, cyl, revolve, sweep, type P2 } from '../lib/geom';
 import type { MatName } from '../lib/materials';
 
 const HALF_PI = Math.PI / 2;
