@@ -42,9 +42,9 @@ export const ASSETS: Record<string, AssetDef> = {
   'kart-secondary': { kind: 'kit', build: () => buildKart('kart-secondary', 'secondary') },
   'kart-white': { kind: 'kit', build: () => buildKart('kart-white', 'white', 'accent') },
   // shared kit (close-up detail)
-  'tree-round': { kind: 'kit', build: single('tree-round', (b) => treeRound(b, 0, 0, { h: 9, detail: 2, seed: 3 })) },
-  'tree-oak': { kind: 'kit', build: single('tree-oak', (b) => treeOak(b, 0, 0, { h: 10, detail: 2, seed: 2 })) },
-  'tree-cone': { kind: 'kit', build: single('tree-cone', (b) => treeCone(b, 0, 0, { h: 12, detail: 2 })) },
+  'tree-round': { kind: 'kit', build: single('tree-round', (b) => treeRound(b, 0, 0, { h: 6, detail: 2, seed: 3 })) },
+  'tree-oak': { kind: 'kit', build: single('tree-oak', (b) => treeOak(b, 0, 0, { h: 7.5, detail: 2, seed: 2 })) },
+  'tree-cone': { kind: 'kit', build: single('tree-cone', (b) => treeCone(b, 0, 0, { h: 10, detail: 2, seed: 4 })) },
   bush: { kind: 'kit', build: single('bush', (b) => bush(b, 0, 0)) },
   bench: { kind: 'kit', build: single('bench', (b) => bench(b, 0, 0)) },
   lamp: { kind: 'kit', build: single('lamp', (b) => lamp(b, 0, 0)) },

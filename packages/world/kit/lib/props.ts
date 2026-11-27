@@ -2,66 +2,106 @@
 // Each takes a builder and draws at the builder's current transform.
 import * as THREE from 'three';
 import { MeshBuilder, T } from './builder';
-import { box, cyl, revolve, sphere, type P2 } from './geom';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { box, cyl, revolve, rng, type P2 } from './geom';
 
 export interface TreeOpts {
   h?: number; // total height
   r?: number; // canopy radius
-  detail?: number; // icosphere detail (1 district, 2 close-up)
+  detail?: number; // 1 = district (~130 tris per canopy), 2 = close-up (~300)
   seed?: number;
 }
 
-/** Round "lollipop" tree (Apple Maps style). */
-export function treeRound(b: MeshBuilder, x: number, z: number, o: TreeOpts = {}) {
-  const h = o.h ?? 9,
-    r = o.r ?? h * 0.36,
-    det = o.detail ?? 1;
-  const trunkH = h - r * 1.7;
-  b.add('tree-trunk', cyl(r * 0.09, r * 0.13, trunkH + r * 0.4, 6), T(x, 0, z));
-  const s = sphere(1, det);
-  const sq = 0.92 + ((o.seed ?? 0) % 7) * 0.012;
-  b.add('tree-leaf', s, T(x, trunkH + r * 0.95, z, (o.seed ?? 0) * 0.7, [r, r * sq, r]), { ao: 'tree' });
-}
-
-/** Cluster tree: three soft blobs, reads as a broad oak. */
-export function treeOak(b: MeshBuilder, x: number, z: number, o: TreeOpts = {}) {
-  const h = o.h ?? 10,
-    r = o.r ?? h * 0.42,
-    det = o.detail ?? 1;
-  const seed = o.seed ?? 1;
-  const trunkH = h - r * 1.5;
-  b.add('tree-trunk', cyl(r * 0.08, r * 0.12, trunkH + r * 0.5, 6), T(x, 0, z));
-  const blobs: [number, number, number, number][] = [
-    [0, trunkH + r * 0.85, 0, 1],
-    [r * 0.55, trunkH + r * 0.6, r * 0.2, 0.72],
-    [-r * 0.45, trunkH + r * 0.65, -r * 0.3, 0.7],
-  ];
-  const rot = seed * 1.3;
-  const c = Math.cos(rot),
-    sn = Math.sin(rot);
-  for (const [bx, by, bz, k] of blobs) {
-    const px = bx * c - bz * sn,
-      pz = bx * sn + bz * c;
-    b.add('tree-leaf', sphere(1, det), T(x + px, by, z + pz, 0, [r * k, r * k * 0.86, r * k]), { ao: 'tree' });
+/**
+ * Soft clustered canopy: a low-poly sphere pushed out by a few smooth lobes so the
+ * silhouette reads as a clump of leaf masses, not one perfect ball. Unit-ish size,
+ * scaled by rx (width) and ry (height). Smooth normals, no facets.
+ */
+export function canopy(rx: number, ry: number, seed: number, detail = 1, lobes = 5, amp = detail >= 2 ? 0.3 : 0.2) {
+  const src = detail >= 2 ? new THREE.SphereGeometry(1, 18, 12) : new THREE.SphereGeometry(1, 12, 7);
+  src.deleteAttribute('uv');
+  src.deleteAttribute('normal');
+  const g = mergeVertices(src, 1e-4);
+  const rand = rng(seed * 7919 + 17);
+  const dirs: THREE.Vector3[] = [];
+  const a0 = rand() * Math.PI * 2;
+  for (let i = 0; i < lobes; i++) {
+    const a = a0 + (i / lobes) * Math.PI * 2 + (rand() - 0.5) * 0.9;
+    const y = i === 0 ? 0.85 : -0.15 + rand() * 0.75; // one lobe on top, the rest around the sides
+    const c = Math.sqrt(1 - y * y);
+    dirs.push(new THREE.Vector3(Math.cos(a) * c, y, Math.sin(a) * c));
   }
+  const pos = g.attributes.position!;
+  const v = new THREE.Vector3();
+  const pw = detail >= 2 ? 4 : 3; // close-up canopies can show more distinct leaf clumps
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).normalize();
+    let bump = 0;
+    for (const d of dirs) bump += Math.pow(Math.max(0, v.dot(d)), pw);
+    let r = 1 - amp * 0.5 + amp * Math.min(1.1, bump);
+    if (v.y < 0) r *= 1 + v.y * 0.05; // slightly fuller top, softer underside
+    pos.setXYZ(i, v.x * r * rx, v.y * r * ry, v.z * r * rx);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
-/** Columnar cypress / Italian pine silhouette. */
+const shadeOf = (seed: number) => 0.88 + ((Math.abs(seed) * 37) % 13) / 100; // 0.88..1.0, per-tree variation
+
+/** Short trunk, mostly hidden by the canopy. Open-ended (no caps) to save tris. */
+function trunk(b: MeshBuilder, x: number, z: number, top: number, r: number) {
+  b.add('tree-trunk', cyl(r * 0.7, r, top, 5, true), T(x, 0, z), { ao: { base: 0, range: 1.2, min: 0.8 } });
+}
+
+/** Round street tree: one soft clustered canopy on a short trunk (Apple Maps style). */
+export function treeRound(b: MeshBuilder, x: number, z: number, o: TreeOpts = {}) {
+  const h = o.h ?? 5.6,
+    r = o.r ?? h * 0.38,
+    det = o.detail ?? 1,
+    seed = o.seed ?? 0;
+  const bottom = h * 0.17; // only a short stub of trunk shows
+  const ry = (h - bottom) / 2,
+    cy = bottom + ry;
+  trunk(b, x, z, cy, Math.max(0.12, r * 0.08));
+  b.add('tree-leaf', canopy(r, ry, seed, det), T(x, cy, z, seed * 0.7), { ao: 'tree', shade: shadeOf(seed) });
+}
+
+/** Clustered park tree: a broad main canopy with a smaller side clump, reads as an oak. */
+export function treeOak(b: MeshBuilder, x: number, z: number, o: TreeOpts = {}) {
+  const h = o.h ?? 7,
+    r = o.r ?? h * 0.46,
+    det = o.detail ?? 1,
+    seed = o.seed ?? 1;
+  const bottom = h * 0.2;
+  const ry = (h - bottom) / 2,
+    cy = bottom + ry;
+  const rot = seed * 1.3;
+  const sx = Math.cos(rot) * r * 0.72,
+    sz = Math.sin(rot) * r * 0.72;
+  trunk(b, x, z, cy, Math.max(0.14, r * 0.08));
+  const shade = shadeOf(seed);
+  b.add('tree-leaf', canopy(r, ry, seed, det, 6, 0.24), T(x - sx * 0.25, cy, z - sz * 0.25, rot), { ao: 'tree', shade });
+  b.add('tree-leaf', canopy(r * 0.66, ry * 0.68, seed + 11, det, 4), T(x + sx, bottom + ry * 0.72, z + sz, -rot), { ao: 'tree', shade: shade * 0.97 });
+}
+
+/** Slim cypress / poplar: a soft column with a rounded top (never a pointy cone). */
 export function treeCone(b: MeshBuilder, x: number, z: number, o: TreeOpts = {}) {
-  const h = o.h ?? 12,
-    r = o.r ?? h * 0.17;
-  const segs = (o.detail ?? 1) >= 2 ? 14 : 10;
-  b.add('tree-trunk', cyl(r * 0.15, r * 0.2, h * 0.2, 6), T(x, 0, z));
+  const h = o.h ?? 9,
+    r = o.r ?? h * 0.14,
+    seed = o.seed ?? Math.round(x * 3 + z * 7);
+  const segs = (o.detail ?? 1) >= 2 ? 14 : 9;
+  trunk(b, x, z, h * 0.2, Math.max(0.1, r * 0.12));
   const prof: P2[] = [];
-  const n = 9;
+  const y0 = h * 0.08;
+  const n = 8;
   for (let i = 0; i <= n; i++) {
     const t = i / n; // 0 bottom .. 1 top
-    const y = h * 0.12 + t * h * 0.88;
-    const rr = r * Math.pow(Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.95)), 0.8) * (1 - t * 0.35);
-    prof.push([Math.max(0.0, rr), y]);
+    // fat lower third, gentle taper, rounded cap
+    const rr = r * Math.pow(Math.sin(Math.PI * Math.min(1, 0.06 + t * 0.94)), 0.55) * (1 - t * 0.3);
+    prof.push([Math.max(0, i === n ? 0 : rr), y0 + Math.pow(t, 0.92) * (h - y0)]);
   }
-  prof.unshift([0, h * 0.12]);
-  b.add('tree-leaf', revolve(prof, segs, { crease: 80 }), T(x, 0, z), { ao: 'tree' });
+  prof.unshift([0, y0]);
+  b.add('tree-leaf', revolve(prof, segs, { crease: 80 }), T(x, 0, z, seed), { ao: 'tree', shade: shadeOf(seed) });
 }
 
 /** Park bench, 1.8 m, facing +Z. */
@@ -84,7 +124,7 @@ export function lamp(b: MeshBuilder, x: number, z: number, h = 4.5) {
 export function planterTree(b: MeshBuilder, x: number, z: number, detail = 1) {
   b.add('concrete', cyl(1.1, 1.0, 0.5, 18), T(x, 0, z));
   b.add('grass', cyl(1.0, 1.0, 0.04, 18), T(x, 0.5, z), { ao: 'flat' });
-  treeRound(b, x, z, { h: 5.5, r: 1.6, detail });
+  treeRound(b, x, z, { h: 4.4, detail, seed: Math.round(x * 3 + z) });
 }
 
 /** Market umbrella / parasol. */
@@ -126,12 +166,9 @@ export function stall(b: MeshBuilder, x: number, z: number, rotY = 0, mat: 'offw
   });
 }
 
-/** Low shrub cluster (three squashed blobs). */
+/** Low shrub clump: two soft clustered blobs. */
 export function bush(b: MeshBuilder, x: number, z: number, detail = 2) {
-  for (const [dx, dz, r] of [
-    [0, 0, 1.3],
-    [1.2, 0.4, 0.95],
-    [-1.0, 0.6, 0.85],
-  ] as [number, number, number][])
-    b.add('tree-leaf', sphere(1, detail), T(x + dx, r * 0.55, z + dz, 0, [r, r * 0.75, r]), { ao: 'tree' });
+  const seed = Math.round(x * 5 + z * 3);
+  b.add('tree-leaf', canopy(1.3, 0.85, seed, detail, 5, 0.3), T(x, 0.7, z), { ao: 'tree', shade: shadeOf(seed) });
+  b.add('tree-leaf', canopy(0.9, 0.6, seed + 3, 1, 4, 0.3), T(x + 1.2, 0.5, z + 0.4), { ao: 'tree', shade: shadeOf(seed) * 0.96 });
 }

@@ -116,7 +116,7 @@ export function buildStadiumBowl() {
     const x = p[0] + (p[0] / len) * 9,
       z = p[1] + (p[1] / len) * 9;
     if (x < -(FW / 2 + 20) && Math.abs(z) < 44) continue; // main stand side
-    treeRound(b, x, z, { h: 8 + (i % 3), detail: 1, seed: i });
+    treeRound(b, x, z, { h: 5.2 + (i % 3) * 0.6, detail: 1, seed: i });
   }
   void TR;
   return b.build('stadium-bowl');

@@ -68,8 +68,8 @@ export function buildCalPolyCampus() {
   const rand = rng(5);
   // allées along the long sides of the lawn
   for (let z = -LD / 2 + 2; z <= LD / 2 - 2; z += 9.5) {
-    treeRound(b, -LW / 2 - 4.5, z, { h: 9 + rand() * 1.5, detail: 1, seed: Math.round(z) + 50 });
-    treeRound(b, LW / 2 + 4.5, z, { h: 9 + rand() * 1.5, detail: 1, seed: Math.round(z) + 90 });
+    treeRound(b, -LW / 2 - 4.5, z, { h: 5.6 + rand() * 0.8, detail: 1, seed: Math.round(z) + 50 });
+    treeRound(b, LW / 2 + 4.5, z, { h: 5.6 + rand() * 0.8, detail: 1, seed: Math.round(z) + 90 });
   }
   // shade oaks on the lawn corners
   for (const [x, z] of [
@@ -80,7 +80,7 @@ export function buildCalPolyCampus() {
     [-14, 16],
     [16, -16],
   ] as P2[])
-    treeOak(b, x, z, { h: 11 + rand() * 2, detail: 1, seed: Math.round(x * z) });
+    treeOak(b, x, z, { h: 7.5 + rand() * 1.5, detail: 1, seed: Math.round(x * z) });
   // tall eucalyptus/cypress accents around the library and halls
   for (const [x, z] of [
     [-50, -56],
@@ -94,14 +94,14 @@ export function buildCalPolyCampus() {
     [114, -38],
     [114, 34],
   ] as P2[])
-    treeCone(b, x, z, { h: 15 + rand() * 4, detail: 1 });
+    treeCone(b, x, z, { h: 10 + rand() * 3, detail: 1 });
   // loose perimeter trees
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * Math.PI * 2;
     const x = Math.cos(a) * 128,
       z = Math.sin(a) * 104;
     if (Math.abs(x) < 70 && Math.abs(z) > 80) continue;
-    treeRound(b, x + (rand() - 0.5) * 6, z + (rand() - 0.5) * 6, { h: 8 + rand() * 3, detail: 1, seed: i + 200 });
+    treeRound(b, x + (rand() - 0.5) * 6, z + (rand() - 0.5) * 6, { h: 5 + rand() * 1.8, detail: 1, seed: i + 200 });
   }
   for (const [x, z] of [
     [-20, -40],

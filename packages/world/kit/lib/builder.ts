@@ -12,6 +12,8 @@ export type AoMode =
 
 export interface AddOpts {
   ao?: AoMode;
+  /** Extra brightness multiplier baked into the AO term (per-tree variation). */
+  shade?: number;
 }
 
 const tmpN = new THREE.Vector3();
@@ -21,7 +23,7 @@ function smooth(e0: number, e1: number, x: number) {
   return t * t * (3 - 2 * t);
 }
 
-function prep(geom: THREE.BufferGeometry, m: THREE.Matrix4 | null, ao: AoMode) {
+function prep(geom: THREE.BufferGeometry, m: THREE.Matrix4 | null, ao: AoMode, shade = 1) {
   let g = geom.index ? geom : geom; // keep as-is; index handled below
   g = g.clone();
   for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
@@ -54,13 +56,14 @@ function prep(geom: THREE.BufferGeometry, m: THREE.Matrix4 | null, ao: AoMode) {
       if (tmpN.y < -0.5) a *= 0.82;
     } else if (ao === 'tree') {
       const t = (y - minY) / Math.max(0.001, maxY - minY);
-      a = 0.62 + 0.38 * smooth(0.0, 0.85, t);
+      a = 0.74 + 0.26 * smooth(0.0, 0.9, t);
       a *= 0.9 + 0.1 * Math.max(0, tmpN.y);
     } else if (typeof ao === 'object') {
       const min = ao.min ?? 0.72;
       a = min + (1 - min) * smooth(ao.base, ao.base + ao.range, y);
       if (tmpN.y < -0.5) a *= 0.85;
     }
+    a = Math.min(1, a * shade);
     col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = a;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -98,7 +101,7 @@ export class MeshBuilder {
     const top = this.stack[this.stack.length - 1];
     let mm: THREE.Matrix4 | null = m ?? null;
     if (top) mm = mm ? top.clone().multiply(mm) : top;
-    const g = prep(geom, mm, opts.ao ?? this.ao);
+    const g = prep(geom, mm, opts.ao ?? this.ao, opts.shade ?? 1);
     let list = this.parts.get(mat);
     if (!list) this.parts.set(mat, (list = []));
     list.push(g);
