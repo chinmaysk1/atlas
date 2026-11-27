@@ -23,7 +23,7 @@ Every material is a `MeshStandardMaterial`-style glTF PBR material whose **name 
 
 `white`, `offwhite`, `glass`, `roof`, `concrete`, `asphalt`, `paint-white`, `curb-red`, `grass`, `turf`, `tree-leaf`, `tree-trunk`, `metal`, `rubber`, `wood`, `sand`, `accent` (user's Primary color), `secondary` (user's Secondary color), `screen` and `window-lit` (both emissive at Night).
 
-Added by P1-assets beyond the brief: `secondary` (so karts and flags can use the user's Secondary accent).
+Added by P1-assets beyond the brief: `secondary` (karts and flags can use the user's Secondary accent), `tile` (muted clay roof tiles for the older Cal Poly halls) and `water` (ponds and fountains inside landmarks).
 
 - `accent` / `secondary`: the engine replaces the color with the user's Primary / Secondary.
 - Vertex colors: meshes may carry `COLOR_0` as a grayscale ambient-occlusion multiplier (1 = no darkening). GLTFLoader turns on `vertexColors` automatically; keep it on when you swap materials (`material.vertexColors = mesh.geometry.hasAttribute('color')`).

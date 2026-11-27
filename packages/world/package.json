@@ -1,0 +1,28 @@
+{
+  "name": "@atlas/world",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./compose": "./kit/compose.ts",
+    "./materials.json": "./materials.json",
+    "./assets/manifest.json": "./assets/manifest.json"
+  },
+  "scripts": {
+    "viewer": "vite viewer --port 5190",
+    "build:assets": "node scripts/export.mjs",
+    "shots": "node scripts/shots.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@types/three": "0.170.0",
+    "meshoptimizer": "^1.3.0",
+    "vite": "^6.4.6"
+  }
+}
