@@ -20,8 +20,7 @@ export function buildMarketHall() {
   // front arcade facade (arched openings) + glass recessed behind
   const nA = 15;
   b.add('offwhite', archWall(L, H1, 0.9, nA, 3.6, 5.2, 0.35), T(0, 0, zf - 0.45));
-  b.add('glass', box(L - 1, 5.4, 0.1), T(0, 0.3, zf - 1.6));
-  b.add('window-lit', box(L * 0.3, 2.6, 0.12), T(-L * 0.18, 0.4, zf - 1.55));
+  b.add('window-lit', box(L - 1, 5.4, 0.1), T(0, 0.3, zf - 1.6)); // market interior glows at night
   b.add('concrete', box(L, 0.35, 2.2), T(0, 0, zf - 1.0), { ao: 'flat' });
   // arch keystones/trim: thin white band at springing + cornices
   b.add('white', box(L + 0.3, 0.45, 1.1, 0.12, 1), T(0, H1, zf - 0.45));
@@ -75,7 +74,7 @@ export function buildMarketHall() {
     const ry = (k * Math.PI) / 2;
     b.at(TX, 33, TZ, ry, () => {
       const zz = (TW + 1.2) / 2 + 0.05;
-      b.add('paint-white', cyl(2.1, 2.1, 0.12, 32), TR(0, 0, zz, Math.PI / 2, 0, 0));
+      b.add('window-lit', cyl(2.1, 2.1, 0.12, 32), TR(0, 0, zz, Math.PI / 2, 0, 0));
       b.add('metal', new THREE.TorusGeometry(2.15, 0.12, 6, 32), T(0, 0, zz + 0.06));
       b.add('rubber', cbox(0.16, 1.5, 0.06), TR(0.35, 0.55, zz + 0.12, 0, 0, -0.6));
       b.add('rubber', cbox(0.14, 1.0, 0.06), TR(-0.4, 0.2, zz + 0.12, 0, 0, 1.1));

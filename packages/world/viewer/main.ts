@@ -32,7 +32,7 @@ const PAL_ENV: Record<PaletteName, { bg: string; ground: string; sky: string; gn
   day: { bg: '#e8ecef', ground: '#e6e7e2', sky: '#f2f6fb', gnd: '#d9d4c8', hemi: 1.0, sun: '#fffaf2', sunI: 2.6, sunDir: [-0.65, 1, -0.25], env: 0.5, exp: 0.82 },
   golden: { bg: '#f1e4d6', ground: '#eadfcf', sky: '#fbeedd', gnd: '#d9c6b0', hemi: 1.0, sun: '#ffcf9a', sunI: 2.8, sunDir: [-0.9, 0.5, -0.1], env: 0.45, exp: 0.85 },
   dusk: { bg: '#bdb8d2', ground: '#c3bfd2', sky: '#d6d1ea', gnd: '#9f97b5', hemi: 0.9, sun: '#d9c2ff', sunI: 1.1, sunDir: [0.8, 0.45, -0.2], env: 0.35, exp: 1.0 },
-  night: { bg: '#141a24', ground: '#1d232e', sky: '#6a7fa8', gnd: '#1a1f2a', hemi: 1.6, sun: '#a9bcff', sunI: 0.7, sunDir: [0.5, 1, 0.3], env: 0.25, exp: 1.15 },
+  night: { bg: '#141a24', ground: '#1d232e', sky: '#6a7fa8', gnd: '#1a1f2a', hemi: 1.9, sun: '#a9bcff', sunI: 0.8, sunDir: [0.5, 1, 0.3], env: 0.3, exp: 1.25 },
 };
 
 // ---------- renderer / scene ----------
