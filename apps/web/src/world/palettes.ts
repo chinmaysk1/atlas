@@ -127,7 +127,7 @@ export const PALETTES: Record<PaletteId, Palette> = {
     beach: '#3a4246',
     shore: '#1d4266',
     deep: '#132f4d',
-    haze: '#121a20',
+    haze: '#0b1014',
     fogAmt: 0.75,
     shade: 0.85,
     hemi: ['#6a7fa8', '#2a3240', 1.9],
