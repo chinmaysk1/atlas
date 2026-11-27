@@ -137,7 +137,7 @@ log(`coastline: ${coastSegs} segments`);
     const segs = el.type === 'way' ? [el.geometry] : (el.members || []).filter((m) => m.geometry).map((m) => m.geometry);
     const rs = segs.map((g) => g.map((p) => toM(p.lat, p.lon)));
     const outerArea = el.type === 'way' ? area(rs[0]) : rs.reduce((a, r) => a + area(r), 0);
-    if (outerArea < 20000) continue;
+    if (outerArea < 60000) continue;
     rings.push(rs);
   }
   let filled = 0;

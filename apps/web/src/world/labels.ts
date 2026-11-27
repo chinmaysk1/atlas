@@ -1,0 +1,141 @@
+// HTML label overlay: zoom-level rules, priority, and collision avoidance.
+import * as THREE from 'three';
+import type { ZoomLevel } from './types';
+
+export type LabelKind = 'area' | 'district' | 'place' | 'geo';
+
+export interface LabelDef {
+  id: string;
+  kind: LabelKind;
+  text: string;
+  x: number;
+  z: number;
+  lift: number;
+  water?: boolean;
+  clickable: boolean;
+  /** Area the label belongs to (for district/place rules). */
+  area?: string;
+}
+
+interface Label extends LabelDef {
+  el: HTMLDivElement;
+  pos: THREE.Vector3;
+  w: number;
+  h: number;
+  shown: boolean;
+}
+
+const PRI: Record<LabelKind, number> = { place: 3, district: 2, area: 2.5, geo: 1 };
+
+export class Labels {
+  private list: Label[] = [];
+  private v = new THREE.Vector3();
+  selected: string | null = null;
+  hovered: string | null = null;
+  onClick: ((id: string) => void) | null = null;
+  onHover: ((id: string | null) => void) | null = null;
+
+  constructor(private root: HTMLElement) {}
+
+  set(defs: LabelDef[]) {
+    for (const l of this.list) l.el.remove();
+    this.list = defs.map((d) => {
+      const el = document.createElement('div');
+      el.className = `lbl ${d.kind}${d.water ? ' water' : ''} hide`;
+      el.dataset.id = d.id;
+      if (d.kind === 'place') {
+        const dot = document.createElement('i');
+        el.appendChild(dot);
+      }
+      el.appendChild(document.createTextNode(d.text));
+      if (d.clickable) {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.onClick?.(d.id);
+        });
+        el.addEventListener('pointerenter', () => this.onHover?.(d.id));
+        el.addEventListener('pointerleave', () => this.onHover?.(null));
+      }
+      this.root.appendChild(el);
+      return { ...d, el, pos: new THREE.Vector3(d.x, d.lift, d.z), w: 0, h: 0, shown: false };
+    });
+    requestAnimationFrame(() => this.measure());
+  }
+
+  measure() {
+    for (const l of this.list) {
+      l.w = l.el.offsetWidth;
+      l.h = l.el.offsetHeight;
+    }
+  }
+
+  /** Re-reads ground heights (as terrain detail streams in). */
+  ground(fn: (x: number, z: number) => number) {
+    for (const l of this.list) l.pos.y = fn(l.x, l.z) + l.lift;
+  }
+
+  private rule(l: Label, level: ZoomLevel, dist: number, focusArea: string | null): boolean {
+    switch (l.kind) {
+      case 'area':
+        return level === 'region';
+      case 'district':
+        return level === 'district';
+      case 'place':
+        return level === 'district' ? !focusArea || l.area === focusArea || dist < 6000 : level === 'place' && l.id === this.selected;
+      case 'geo':
+        return level === 'region' || (level === 'district' && dist > 2200);
+    }
+  }
+
+  update(camera: THREE.PerspectiveCamera, w: number, h: number, level: ZoomLevel, dist: number, focusArea: string | null) {
+    const cand: { l: Label; x: number; y: number; p: number }[] = [];
+    for (const l of this.list) {
+      let on = this.rule(l, level, dist, focusArea);
+      let sx = 0, sy = 0;
+      if (on) {
+        this.v.copy(l.pos).project(camera);
+        on = this.v.z < 1 && Math.abs(this.v.x) < 1.05 && Math.abs(this.v.y) < 1.05;
+        sx = ((this.v.x + 1) / 2) * w;
+        sy = ((1 - this.v.y) / 2) * h;
+      }
+      if (on) {
+        const p = PRI[l.kind] + (l.id === this.selected ? 10 : 0) + (l.id === this.hovered ? 5 : 0) + (l.shown ? 0.3 : 0);
+        cand.push({ l, x: sx, y: sy, p });
+      } else if (l.shown) {
+        l.shown = false;
+        l.el.classList.add('hide');
+      }
+    }
+    cand.sort((a, b) => b.p - a.p);
+    const placed: [number, number, number, number][] = [];
+    for (const c of cand) {
+      const l = c.l;
+      if (!l.w) l.w = l.el.offsetWidth;
+      if (!l.h) l.h = l.el.offsetHeight;
+      const x0 = l.kind === 'place' ? c.x - 7 : c.x - l.w / 2;
+      const y0 = l.kind === 'place' ? c.y - l.h / 2 : c.y - l.h;
+      const r: [number, number, number, number] = [x0 - 4, y0 - 2, x0 + l.w + 4, y0 + l.h + 2];
+      const hit = placed.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
+      if (hit) {
+        if (l.shown) {
+          l.shown = false;
+          l.el.classList.add('hide');
+        }
+        continue;
+      }
+      placed.push(r);
+      if (!l.shown) {
+        l.shown = true;
+        l.el.classList.remove('hide');
+      }
+      l.el.style.transform = `translate3d(${Math.round(x0)}px,${Math.round(y0)}px,0)`;
+      l.el.classList.toggle('sel', l.id === this.selected);
+      l.el.classList.toggle('hover', l.id === this.hovered);
+    }
+  }
+
+  dispose() {
+    for (const l of this.list) l.el.remove();
+    this.list = [];
+  }
+}

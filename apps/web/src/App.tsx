@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, getMe, login, logout, setup, type MeResponse } from './api';
+import { MapScreen } from './map/MapScreen';
 
 function Logo() {
   return (
@@ -198,25 +199,25 @@ function Login({ onDone }: { onDone: () => void }) {
 }
 
 function Home({ me, onSignedOut }: { me: MeResponse; onSignedOut: () => void }) {
-  const [busy, setBusy] = useState(false);
   const out = async () => {
-    setBusy(true);
     try {
       await logout();
     } finally {
       onSignedOut();
     }
   };
-  return (
-    <Card title="Atlas" subtitle={`Signed in as ${me.user?.username ?? ''}`}>
-      <button className="secondary" onClick={out} disabled={busy}>
-        Sign out
-      </button>
-    </Card>
-  );
+  return <MapScreen username={me.user?.username ?? ''} onSignOut={() => void out()} />;
 }
 
+/** Dev-only: `?dev` opens the map without a server, for local screenshots. Not in production builds. */
+const devBypass = import.meta.env.DEV && new URLSearchParams(location.search).has('dev');
+
 export function App() {
+  if (devBypass) return <MapScreen username="dev" onSignOut={() => location.assign('/')} />;
+  return <AuthedApp />;
+}
+
+function AuthedApp() {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [failed, setFailed] = useState(false);
 

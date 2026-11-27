@@ -1,0 +1,89 @@
+// Small line icons, drawn to sit on a 16 px grid.
+const P = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+
+export const Icon = {
+  search: () => (
+    <svg viewBox="0 0 16 16" {...P} strokeWidth={1.7}>
+      <circle cx="7" cy="7" r="5.2" />
+      <path d="M11 11l3.6 3.6" />
+    </svg>
+  ),
+  plus: () => (
+    <svg viewBox="0 0 12 12" {...P} strokeWidth={1.6}>
+      <path d="M6 1v10M1 6h10" />
+    </svg>
+  ),
+  minus: () => (
+    <svg viewBox="0 0 12 12" {...P} strokeWidth={1.6}>
+      <path d="M1 6h10" />
+    </svg>
+  ),
+  x: () => (
+    <svg viewBox="0 0 10 10" {...P} strokeWidth={1.8}>
+      <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
+    </svg>
+  ),
+  chev: () => (
+    <svg className="chev" viewBox="0 0 7 12" {...P} strokeWidth={1.6}>
+      <path d="M1 1l5 5-5 5" />
+    </svg>
+  ),
+  back: () => (
+    <svg viewBox="0 0 7 12" {...P} strokeWidth={1.8}>
+      <path d="M6 1L1 6l5 5" />
+    </svg>
+  ),
+  check: () => (
+    <svg viewBox="0 0 10 10" {...P} strokeWidth={1.8}>
+      <path d="M2 5.2l2 2 4-4.4" />
+    </svg>
+  ),
+  pin: () => (
+    <svg viewBox="0 0 16 16" {...P} strokeWidth={1.5}>
+      <path d="M8 14.6s4.6-4.2 4.6-8.1a4.6 4.6 0 0 0-9.2 0c0 3.9 4.6 8.1 4.6 8.1z" />
+      <circle cx="8" cy="6.5" r="1.7" />
+    </svg>
+  ),
+  note: () => (
+    <svg viewBox="0 0 16 16" {...P} strokeWidth={1.5}>
+      <path d="M4 1.8h5.2l3.3 3.3v9.1H4z" />
+      <path d="M9 2v3.3h3.3M6.3 8.4h3.9M6.3 11h3.9" />
+    </svg>
+  ),
+  task: () => (
+    <svg viewBox="0 0 16 16" {...P} strokeWidth={1.6}>
+      <circle cx="8" cy="8" r="6.1" />
+      <path d="M5.4 8.2l1.8 1.8 3.5-3.7" />
+    </svg>
+  ),
+  add: () => (
+    <svg viewBox="0 0 16 16" {...P} strokeWidth={1.7}>
+      <path d="M8 3.6v8.8M3.6 8h8.8" />
+    </svg>
+  ),
+  tray: () => (
+    <svg viewBox="0 0 20 20" {...P} strokeWidth={1.5}>
+      <path d="M3 11.4l2.1-6c.2-.5.6-.8 1.1-.8h7.6c.5 0 .9.3 1.1.8l2.1 6V15c0 .6-.4 1-1 1H4c-.6 0-1-.4-1-1z" />
+      <path d="M3 11.4h3.9l1 1.9h4.2l1-1.9H17" />
+    </svg>
+  ),
+  gear: () => (
+    <svg viewBox="0 0 20 20" {...P} strokeWidth={1.45}>
+      <path d="M8.6 2.6h2.8l.4 2a5.6 5.6 0 0 1 1.5.9l1.9-.7 1.4 2.4-1.5 1.3a5.6 5.6 0 0 1 0 1.8l1.5 1.3-1.4 2.4-1.9-.7a5.6 5.6 0 0 1-1.5.9l-.4 2H8.6l-.4-2a5.6 5.6 0 0 1-1.5-.9l-1.9.7-1.4-2.4 1.5-1.3a5.6 5.6 0 0 1 0-1.8L3.4 7.2l1.4-2.4 1.9.7a5.6 5.6 0 0 1 1.5-.9z" />
+      <circle cx="10" cy="10" r="2.3" />
+    </svg>
+  ),
+  compass: () => (
+    <svg viewBox="0 0 20 20">
+      <path d="M10 2.5l3 7.5h-6z" fill="#ff3b30" />
+      <path d="M10 17.5l3-7.5h-6z" fill="#aeaeb2" />
+    </svg>
+  ),
+  info: () => (
+    <svg viewBox="0 0 16 16" {...P} strokeWidth={1.4}>
+      <circle cx="8" cy="8" r="6.2" />
+      <path d="M8 7.3v3.9" />
+      <circle cx="8" cy="5" r=".4" fill="currentColor" />
+    </svg>
+  ),
+};
