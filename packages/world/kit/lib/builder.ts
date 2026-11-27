@@ -93,7 +93,8 @@ export class MeshBuilder {
     }
   }
 
-  add(mat: MatName, geom: THREE.BufferGeometry, m?: THREE.Matrix4 | null, opts: AddOpts = {}) {
+  add(mat: MatName, geom: THREE.BufferGeometry, m?: THREE.Matrix4 | null, opts: AddOpts | null = {}) {
+    opts = opts ?? {};
     const top = this.stack[this.stack.length - 1];
     let mm: THREE.Matrix4 | null = m ?? null;
     if (top) mm = mm ? top.clone().multiply(mm) : top;

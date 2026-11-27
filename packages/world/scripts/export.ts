@@ -10,6 +10,9 @@ import { meshopt, quantize, reorder } from '@gltf-transform/functions';
 import { MeshoptEncoder } from 'meshoptimizer';
 import { ASSETS } from '../kit/index';
 import { countTris } from '../kit/lib/builder';
+import { composeScene } from '../kit/compose';
+import { buildSpotterRecipe } from '../kit/spotter/scene';
+import { Logger } from '@gltf-transform/core';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'assets');
@@ -17,6 +20,7 @@ mkdirSync(outDir, { recursive: true });
 
 function toDocument(group: THREE.Group): Document {
   const doc = new Document();
+  doc.setLogger(new Logger(Logger.Verbosity.WARN));
   const buffer = doc.createBuffer();
   const scene = doc.createScene(group.name);
   const rootNode = doc.createNode(group.name);
@@ -102,6 +106,17 @@ async function main() {
       `${name.padEnd(16)} ${String(tris).padStart(7)} tris  ${String(calls).padStart(3)} calls  ${(bin.byteLength / 1024).toFixed(0).padStart(5)} KB  ${Date.now() - t0} ms`,
     );
   }
+  // place recipes + merged budget check
+  mkdirSync(join(root, 'scenes'), { recursive: true });
+  const recipe = buildSpotterRecipe();
+  writeFileSync(join(root, 'scenes', 'spotter.json'), JSON.stringify(recipe, null, 2) + '\n');
+  const built = new Map<string, THREE.Group>();
+  const { stats } = await composeScene(recipe, async (n) => {
+    if (!built.has(n)) built.set(n, ASSETS[n]!.build());
+    return built.get(n)!;
+  });
+  console.log(`scene spotter: ${stats.tris} tris, ${stats.drawCalls} draw calls (merged), ${recipe.items.length} items`);
+  if (stats.tris > 150000 || stats.drawCalls > 40) console.warn('  OVER BUDGET (150k tris / 40 calls)');
   const sorted = Object.fromEntries(Object.entries(manifest).sort(([a], [b]) => a.localeCompare(b)));
   writeFileSync(manifestPath, JSON.stringify(sorted, null, 2) + '\n');
 }

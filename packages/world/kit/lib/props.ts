@@ -125,3 +125,13 @@ export function stall(b: MeshBuilder, x: number, z: number, rotY = 0, mat: 'offw
     b.add('wood', box(2.3, 0.85, 0.06, 0, 1), T(0, 0, 1.1));
   });
 }
+
+/** Low shrub cluster (three squashed blobs). */
+export function bush(b: MeshBuilder, x: number, z: number, detail = 2) {
+  for (const [dx, dz, r] of [
+    [0, 0, 1.3],
+    [1.2, 0.4, 0.95],
+    [-1.0, 0.6, 0.85],
+  ] as [number, number, number][])
+    b.add('tree-leaf', sphere(1, detail), T(x + dx, r * 0.55, z + dz, 0, [r, r * 0.75, r]), { ao: 'tree' });
+}

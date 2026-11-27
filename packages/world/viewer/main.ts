@@ -191,6 +191,9 @@ function setView(v: string) {
     controls.target.set(...recipe.camera.flyIn.target);
     camera.lookAt(controls.target);
     controls.update();
+  } else if (v === 'close' && recipe) {
+    const pin = recipe.pins.find((p) => p.slot === 'sim-rig') ?? recipe.pins[0]!;
+    place(new THREE.Vector3(pin.pos[0] + 2, 1.5, pin.pos[2] + 3), 42, 18, 26);
   } else if (v === 'close') {
     const name = 'asset' in current ? current.asset : '';
     const c = CLOSE[name] ?? { t: [0, 0, 0.1], k: 0.45, az: 25, el: 30 };
