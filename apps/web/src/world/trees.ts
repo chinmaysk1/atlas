@@ -37,7 +37,7 @@ export class Trees {
   readonly group = new THREE.Group();
   private recs: TreeRec[] = [];
   private geo = treeGeometry();
-  private mat = fogify(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  private mat = fogify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
   private meshes: THREE.InstancedMesh[] = [];
   /** Max trees per clearing (lower on phones). */
   cap = 1400;

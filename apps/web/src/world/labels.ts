@@ -81,7 +81,7 @@ export class Labels {
       case 'district':
         return level === 'district';
       case 'place':
-        return level === 'district' ? !focusArea || l.area === focusArea || dist < 6000 : level === 'place' && l.id === this.selected;
+        return level === 'district' && (!focusArea || l.area === focusArea || dist < 6000);
       case 'geo':
         return level === 'region' || (level === 'district' && dist > 2200);
     }

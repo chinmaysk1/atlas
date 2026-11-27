@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Arcs } from './arcs';
-import { AssetLoader, MaterialLibrary, mergeByMaterial, type SceneRecipe } from './assets';
+import { AssetLoader, MaterialLibrary, mergeByMaterial, toFloat, type SceneRecipe } from './assets';
 import { CameraRig, type View } from './camera';
 import { Clearings, fogUniforms } from './fog';
 import { Labels, type LabelDef } from './labels';
@@ -49,6 +49,8 @@ export class World {
   private arcs = new Arcs();
   private hemi = new THREE.HemisphereLight();
   private sun = new THREE.DirectionalLight();
+  private sunDir = new THREE.Vector3(0, 1, 0);
+  private shadowSize = 0;
   private handlers = new Map<keyof WorldEvents, Set<Handler<never>>>();
   private data: WorldData = { entities: [], landmarks: [], geo: [], links: [], pins: [] };
   private placed = new Map<string, Placed>();
@@ -85,6 +87,9 @@ export class World {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.rig = new CameraRig(canvas);
     this.rig.ground = (x, z) => this.terrain.groundY(x, z);
     this.rig.onInput = () => {
@@ -98,13 +103,18 @@ export class World {
     this.pins.onClick = (pinId, placeId) => this.emit('pin', { pinId, placeId });
     this.terrain.lodK = this.phone ? 2.3 : 3.0;
     this.terrain.buildBudgetMs = this.phone ? 4 : 6;
-    this.trees.cap = this.phone ? 700 : 1400;
+    this.trees.cap = this.phone ? 600 : 1000;
 
     const pm = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     pm.dispose();
     this.scene.fog = new THREE.Fog('#eef3f7', 4000, 30000);
-    this.scene.add(this.hemi, this.sun, this.terrain.group, this.trees.group, this.arcs.group);
+    this.sun.shadow.mapSize.setScalar(this.phone ? 1024 : 2048);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.4;
+    this.sun.shadow.camera.near = 10;
+    this.sun.shadow.camera.far = 6000;
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.terrain.group, this.trees.group, this.arcs.group);
 
     canvas.addEventListener('pointermove', this.onMove);
     canvas.addEventListener('pointerdown', this.onDown);
@@ -190,14 +200,41 @@ export class World {
       if ((m as THREE.Mesh).isMesh) {
         m.userData.owner = l.owner;
         this.pickables.push(m);
-        if (m.userData.drape) this.drapes.push(m as THREE.Mesh);
+        if (m.userData.drape) {
+          const mesh = m as THREE.Mesh;
+          mesh.geometry = toFloat(mesh.geometry);
+          this.drapes.push(mesh);
+        }
       }
     });
     this.scene.add(o);
     o.updateMatrixWorld(true);
     this.drape();
-    if (!draped) this.addBlob(o);
+    if (!draped) {
+      this.castShadows(o);
+      this.addBlob(o);
+      this.addCatcher(o);
+    }
   }
+
+  private castShadows(o: THREE.Object3D) {
+    o.traverse((m) => {
+      if ((m as THREE.Mesh).isMesh) m.castShadow = m.receiveShadow = true;
+    });
+  }
+
+  /** A transparent plane that only shows shadows, over the flat pad under a model. */
+  private addCatcher(o: THREE.Object3D, size?: { w: number; d: number }) {
+    const box = new THREE.Box3().setFromObject(o);
+    const s = box.getSize(new THREE.Vector3());
+    const w = size?.w ?? s.x * 1.3, d = size?.d ?? s.z * 1.3;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), this.catcherMat);
+    m.position.set((box.min.x + box.max.x) / 2, box.min.y + 0.04, (box.min.z + box.max.z) / 2);
+    m.receiveShadow = true;
+    m.renderOrder = 3;
+    this.scene.add(m);
+  }
+  private catcherMat = new THREE.ShadowMaterial({ opacity: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 
   private addBlob(o: THREE.Object3D) {
     const box = (o.userData.box as THREE.Box3 | undefined) ?? new THREE.Box3().setFromObject(o);
@@ -252,6 +289,7 @@ export class World {
     const shadowOf = items.find((i) => i.it.asset === 'pit-garage')?.o;
     const shadowBox = shadowOf ? new THREE.Box3().setFromObject(shadowOf) : null;
     const merged = mergeByMaterial(raw);
+    this.castShadows(merged);
     g.add(merged);
     g.traverse((m) => {
       if ((m as THREE.Mesh).isMesh) {
@@ -263,6 +301,13 @@ export class World {
     g.updateMatrixWorld(true);
     for (const s of recipe.pins) p.pinSpots.set(s.slot, new THREE.Vector3(...s.pos).applyMatrix4(g.matrixWorld));
     p.scene = g;
+    {
+      const c = new THREE.Mesh(new THREE.PlaneGeometry(recipe.pad.w * 1.15, recipe.pad.d * 1.15).rotateX(-Math.PI / 2), this.catcherMat);
+      c.position.y = 0.04;
+      c.receiveShadow = true;
+      c.renderOrder = 3;
+      g.add(c);
+    }
     if (shadowBox) {
       const helper = new THREE.Object3D();
       shadowBox.applyMatrix4(g.matrixWorld);
@@ -335,7 +380,7 @@ export class World {
     const cx = pts.reduce((a, q) => a + q.x, 0) / pts.length, cz = pts.reduce((a, q) => a + q.z, 0) / pts.length;
     const spread = Math.max(400, ...pts.map((q) => Math.hypot(q.x - cx, q.z - cz)));
     const phoneK = this.size.w / this.size.h < 0.8 ? 1.5 : 1;
-    return { target: new THREE.Vector3(cx, this.terrain.groundY(cx, cz), cz), dist: Math.max(1700, spread * 2.5) * phoneK, polar: 0.9, az: AREA_AZ[id] ?? -0.62 };
+    return { target: new THREE.Vector3(cx, this.terrain.groundY(cx, cz), cz), dist: Math.max(1350, spread * 2.1) * phoneK, polar: 0.9, az: AREA_AZ[id] ?? -0.62 };
   }
 
   private placeView(id: string): View {
@@ -410,14 +455,17 @@ export class World {
     this.sun.intensity = si;
     this.sun.position.copy(dir).multiplyScalar(1000);
     this.scene.environmentIntensity = pal.envIntensity;
+    this.renderer.toneMappingExposure = pal.exposure;
+    this.sunDir.copy(dir);
+    this.catcherMat.opacity = pal.dark ? 0.35 : 0.2;
     fogUniforms.uHaze.value.set(pal.haze);
     fogUniforms.uFogAmt.value = pal.fogAmt;
-    this.trees.setColors(pal.treeLeaf, pal.treeTrunk);
+    this.trees.setColors(`#${this.lib.get('tree-leaf').color.getHexString()}`, `#${this.lib.get('tree-trunk').color.getHexString()}`);
     this.updatePads();
     for (const b of this.blobs) {
       const base = b.userData.base as THREE.Vector3, k = 0.06 * pal.shadow * Math.max(b.scale.x, b.scale.z) / 10;
       b.position.set(base.x - dir.x * k, base.y, base.z - dir.z * k);
-      (b.material as THREE.MeshBasicMaterial).opacity = pal.dark ? 0.75 : 1;
+      (b.material as THREE.MeshBasicMaterial).opacity = pal.dark ? 0.5 : 0.6;
     }
   }
 
@@ -590,7 +638,7 @@ export class World {
       const other = l.from === this.selected ? l.to : l.to === this.selected ? l.from : null;
       const b = other ? this.placed.get(other) : null;
       if (!b) continue;
-      pairs.push([new THREE.Vector3(a.x, a.y + 14, a.z), new THREE.Vector3(b.x, this.terrain.groundY(b.x, b.z) + 24, b.z)]);
+      pairs.push([new THREE.Vector3(a.x, a.y + 30, a.z), new THREE.Vector3(b.x, this.terrain.groundY(b.x, b.z) + 24, b.z)]);
     }
     this.arcs.show(pairs);
   }
@@ -633,6 +681,25 @@ export class World {
       }
     }
     return best;
+  }
+
+  /** Real shadows only near the ground: the light's box follows the focus. */
+  private updateShadow(dist: number) {
+    const on = dist < 2600;
+    this.sun.castShadow = on;
+    if (!on) return;
+    const t = this.rig.target;
+    const S = THREE.MathUtils.clamp(dist * 0.9, 140, 1400);
+    this.sun.target.position.copy(t);
+    this.sun.position.copy(t).addScaledVector(this.sunDir, 2500);
+    this.sun.target.updateMatrixWorld();
+    if (Math.abs(S - this.shadowSize) > this.shadowSize * 0.08) {
+      this.shadowSize = S;
+      const c = this.sun.shadow.camera;
+      c.left = c.bottom = -S;
+      c.right = c.top = S;
+      c.updateProjectionMatrix();
+    }
   }
 
   // ---------- frame ----------
@@ -684,6 +751,7 @@ export class World {
     fog.near = near;
     fog.far = far * 1.3;
     this.trees.group.visible = dist < 6500;
+    this.updateShadow(dist);
     // hover
     if (this.pointer?.dirty && !this.rig.flying) {
       this.pointer.dirty = false;

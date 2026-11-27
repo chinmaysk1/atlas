@@ -1,4 +1,4 @@
-import materials from './materials.json';
+import materials from '../../../../packages/world/materials.json';
 import type { PaletteId } from './types';
 
 /** Terrain, light and sky settings for one palette preset. Colors are sRGB hex. */
@@ -26,6 +26,8 @@ export interface Palette {
   hemi: [string, string, number];
   sun: [string, number, number, number]; // color, intensity, elevation deg, azimuth deg
   envIntensity: number;
+  /** Tone-mapping exposure for models (the terrain shader is not tone mapped). */
+  exposure: number;
   treeLeaf: string;
   treeTrunk: string;
   shadow: number;
@@ -50,9 +52,10 @@ export const PALETTES: Record<PaletteId, Palette> = {
     haze: '#f1f3f4',
     fogAmt: 0.9,
     shade: 0.8,
-    hemi: ['#ffffff', '#b9c4ad', 1.35],
-    sun: ['#fffaf2', 2.1, 42, -135],
-    envIntensity: 0.28,
+    hemi: ['#f2f6fb', '#d9d4c8', 1.0],
+    sun: ['#fffaf2', 2.6, 55, -111],
+    envIntensity: 0.5,
+    exposure: 0.82,
     treeLeaf: '#b3d896',
     treeTrunk: '#9a8070',
     shadow: 1,
@@ -75,9 +78,10 @@ export const PALETTES: Record<PaletteId, Palette> = {
     haze: '#f6ecdf',
     fogAmt: 0.8,
     shade: 0.85,
-    hemi: ['#fff1dc', '#c2b394', 1.45],
-    sun: ['#ffc58a', 2.4, 16, -105],
-    envIntensity: 0.26,
+    hemi: ['#fff1dc', '#d8c8a8', 1.0],
+    sun: ['#ffc58a', 2.7, 20, -104],
+    envIntensity: 0.45,
+    exposure: 0.85,
     treeLeaf: '#a4b867',
     treeTrunk: '#9c7a62',
     shadow: 2.4,
@@ -100,9 +104,10 @@ export const PALETTES: Record<PaletteId, Palette> = {
     haze: '#d2d0e4',
     fogAmt: 0.78,
     shade: 0.8,
-    hemi: ['#d6d4ff', '#8e8cae', 1.55],
-    sun: ['#ffa3b4', 1.2, 10, -95],
-    envIntensity: 0.22,
+    hemi: ['#d6d4ff', '#9a98b8', 1.3],
+    sun: ['#ffb0bf', 1.6, 14, -98],
+    envIntensity: 0.4,
+    exposure: 0.95,
     treeLeaf: '#7fa088',
     treeTrunk: '#7a6670',
     shadow: 2,
@@ -125,9 +130,10 @@ export const PALETTES: Record<PaletteId, Palette> = {
     haze: '#0b1014',
     fogAmt: 0.7,
     shade: 0.85,
-    hemi: ['#a9bddc', '#3a444e', 1.5],
-    sun: ['#c9d6ff', 1.6, 34, -135],
-    envIntensity: 0.25,
+    hemi: ['#6a7fa8', '#2a3240', 1.9],
+    sun: ['#c9d6ff', 0.8, 40, -111],
+    envIntensity: 0.3,
+    exposure: 1.25,
     treeLeaf: '#2c4a3a',
     treeTrunk: '#3a3434',
     shadow: 0.6,

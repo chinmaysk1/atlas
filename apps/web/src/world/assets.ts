@@ -385,6 +385,19 @@ const KIT_GLBS = import.meta.glob('../../../../packages/world/assets/*.glb', { q
 const KIT_MANIFEST = Object.values(import.meta.glob('../../../../packages/world/assets/manifest.json', { import: 'default', eager: true }))[0] as Record<string, AssetInfo> | undefined;
 const KIT_SCENES = import.meta.glob('../../../../packages/world/scenes/*.json', { import: 'default', eager: true }) as Record<string, SceneRecipe>;
 
+/** Copies a geometry with plain Float32 attributes (meshopt files use quantized, normalized ints). */
+export function toFloat(src: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(src.attributes)) {
+    const attr = a as THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+    const n = attr.count, size = attr.itemSize, out = new Float32Array(n * size);
+    for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) out[i * size + k] = attr.getComponent(i, k);
+    g.setAttribute(name, new THREE.BufferAttribute(out, size));
+  }
+  if (src.index) g.setIndex(src.index.clone());
+  return g;
+}
+
 /** Merges every mesh under `root` by material (world transforms baked in) to keep draw calls low. */
 export function mergeByMaterial(root: THREE.Object3D): THREE.Group {
   root.updateMatrixWorld(true);
@@ -393,7 +406,7 @@ export function mergeByMaterial(root: THREE.Object3D): THREE.Group {
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh || Array.isArray(m.material) || m.userData.drape) return;
-    let g = m.geometry.clone();
+    let g = toFloat(m.geometry);
     g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
     if (g.index) g = g.toNonIndexed();
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k);

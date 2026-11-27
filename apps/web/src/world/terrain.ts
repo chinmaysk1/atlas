@@ -187,7 +187,7 @@ export class Terrain {
     this.outer = new THREE.Mesh(new THREE.PlaneGeometry(240000, 240000).rotateX(-Math.PI / 2), outerMat);
     this.outer.position.y = -2.2;
     this.outer.frustumCulled = false;
-    this.outer.renderOrder = -1;
+    this.outer.renderOrder = 10; // after the terrain, so early depth test skips covered pixels
     this.group.add(this.outer);
   }
 

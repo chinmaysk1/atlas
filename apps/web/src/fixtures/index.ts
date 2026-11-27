@@ -67,8 +67,8 @@ export const world: WorldData = {
   pins: [
     { id: 'p1', placeId: 'spotter', slot: 'pit-garage', title: 'Ship next build', type: 'task' },
     { id: 'p2', placeId: 'spotter', slot: 'start-line', title: 'Blind-test the new voice clips', type: 'task' },
-    { id: 'p3', placeId: 'spotter', slot: 'grandstand', title: 'Voice callout test', type: 'note' },
-    { id: 'p4', placeId: 'spotter', slot: 'hairpin', title: 'Release checklist', type: 'note' },
+    { id: 'p3', placeId: 'spotter', slot: 'sim-rig', title: 'Voice callout test', type: 'note' },
+    { id: 'p4', placeId: 'spotter', slot: 'grandstand', title: 'Release checklist', type: 'note' },
     { id: 'p5', placeId: 'atlas', title: 'Approve the look slice', type: 'task' },
     { id: 'p6', placeId: 'uiux', title: 'Quiz 4 on Tuesday', type: 'task' },
     { id: 'p7', placeId: 'market', title: 'Buy eggs and milk', type: 'task' },

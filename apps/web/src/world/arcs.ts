@@ -26,6 +26,7 @@ export class Arcs {
         const g = new LineGeometry();
         g.setPositions(pts);
         const m = new LineMaterial({ color: this.color, linewidth: w, transparent: true, opacity: o, depthWrite: false, worldUnits: false });
+        m.toneMapped = false;
         m.resolution.set(innerWidth, innerHeight);
         const l = new Line2(g, m);
         l.renderOrder = 5;
