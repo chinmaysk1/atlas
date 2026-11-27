@@ -1,0 +1,242 @@
+:root {
+  --fg: #1d1d1f;
+  --mute: #6e6e73;
+  --accent: #0a84ff;
+  --accent-press: #0071e3;
+  --danger: #d70015;
+  --hair: rgba(60, 60, 67, 0.18);
+  --field: rgba(118, 118, 128, 0.12);
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-edge: rgba(255, 255, 255, 0.7);
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.14), 0 24px 64px rgba(0, 0, 0, 0.16);
+  --veil: rgba(30, 44, 58, 0.14);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #f5f5f7;
+    --mute: #98989d;
+    --hair: rgba(255, 255, 255, 0.14);
+    --field: rgba(118, 118, 128, 0.24);
+    --glass: rgba(28, 28, 30, 0.62);
+    --glass-edge: rgba(255, 255, 255, 0.1);
+    --shadow: 0 6px 24px rgba(0, 0, 0, 0.4), 0 24px 64px rgba(0, 0, 0, 0.4);
+    --veil: rgba(0, 0, 0, 0.55);
+    --danger: #ff6961;
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font: 13px/1.4 'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  color: var(--fg);
+  background: #e9eef0;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Blurred, dimmed map behind everything */
+.stage {
+  position: relative;
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  overflow: hidden;
+  isolation: isolate;
+}
+.stage::before {
+  content: '';
+  position: fixed;
+  inset: -40px;
+  z-index: -2;
+  background: #d8e2dc url('./assets/map-bg.webp') center / cover no-repeat;
+  filter: blur(10px) saturate(1.35) contrast(1.05);
+}
+.stage::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--veil);
+}
+
+.glass {
+  background: var(--glass);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 0.5px solid var(--glass-edge);
+  box-shadow: var(--shadow), inset 0 0.5px 0 rgba(255, 255, 255, 0.8);
+  border-radius: 18px;
+}
+@media (prefers-color-scheme: dark) {
+  .glass {
+    box-shadow: var(--shadow), inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+  }
+}
+
+.card {
+  width: 100%;
+  max-width: 340px;
+  padding: 28px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    animation: none;
+  }
+}
+
+.logo {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 14px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(180deg, #43a5ff, #0a84ff);
+  box-shadow: 0 2px 8px rgba(10, 132, 255, 0.35), inset 0 0.5px 0 rgba(255, 255, 255, 0.5);
+}
+.logo svg {
+  width: 24px;
+  height: 24px;
+}
+
+h1 {
+  margin: 0;
+  text-align: center;
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.sub {
+  margin: 4px 0 20px;
+  text-align: center;
+  color: var(--mute);
+  font-size: 13px;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+}
+
+.field {
+  display: block;
+  margin-bottom: 10px;
+}
+.field span {
+  display: block;
+  margin: 0 2px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--mute);
+}
+.field input {
+  display: block;
+  width: 100%;
+  height: 34px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 9px;
+  outline: none;
+  background: var(--field);
+  color: var(--fg);
+  font: 400 13px 'Inter Variable', Inter, -apple-system, system-ui, sans-serif;
+  transition: box-shadow 0.15s;
+}
+.field input:focus {
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.32);
+}
+.field input[aria-invalid] {
+  box-shadow: 0 0 0 1.5px var(--danger);
+}
+.field em {
+  display: block;
+  margin: 4px 2px 0;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.error {
+  margin: 0 0 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+button {
+  height: 36px;
+  border: 0;
+  border-radius: 9px;
+  font: 500 13px 'Inter Variable', Inter, -apple-system, system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s, transform 0.1s;
+}
+button:active:not(:disabled) {
+  transform: scale(0.99);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+button:focus-visible {
+  outline: 3px solid rgba(10, 132, 255, 0.4);
+  outline-offset: 1px;
+}
+.primary {
+  margin-top: 6px;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.3);
+}
+.primary:hover:not(:disabled) {
+  background: var(--accent-press);
+}
+.secondary {
+  background: var(--field);
+  color: var(--fg);
+}
+.secondary:hover:not(:disabled) {
+  background: rgba(118, 118, 128, 0.2);
+}
+
+/* Phone: 16px inputs stop iOS from zooming on focus */
+@media (max-width: 699px) {
+  .card {
+    padding: 26px 20px 20px;
+  }
+  .field input {
+    font-size: 16px;
+    height: 40px;
+  }
+  button {
+    height: 42px;
+    font-size: 15px;
+  }
+}
