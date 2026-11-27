@@ -37,7 +37,7 @@ const entities: WorldEntity[] = [
   { id: 'personal', kind: 'area', name: 'Personal', ...MARKET, revealRadius: 1150, labelY: 80 },
   // districts (labels float above their landmark)
   { id: 'tech', kind: 'district', name: 'Tech district', parent: 'projects', ...RING, labelY: 95 },
-  { id: 'calpoly', kind: 'district', name: 'Cal Poly', parent: 'academics', ...CAMPUS, labelY: 110 },
+  { id: 'calpoly', kind: 'district', name: 'Cal Poly', parent: 'academics', ...CAMPUS, labelY: 150 },
   { id: 'downtown', kind: 'district', name: 'Downtown SLO', parent: 'personal', ...MARKET, labelY: 95 },
   // places
   { id: 'spotter', kind: 'place', name: 'Spotter', parent: 'tech', lat: 35.3592, lon: -120.8144, scene: 'spotter' },

@@ -50,6 +50,8 @@ export class World {
   private lmBoxes: { owner: string; box: THREE.Box3 }[] = [];
   private glows: THREE.Sprite[] = [];
   private glowBase = 0;
+  /** District headings that face a hillside letter (the P) so it reads upright. */
+  private areaAz = new Map<string, number>();
   private hemi = new THREE.HemisphereLight();
   private sun = new THREE.DirectionalLight();
   private sunDir = new THREE.Vector3(0, 1, 0);
@@ -199,6 +201,7 @@ export class World {
       // face the letter's top (-Z) uphill
       const d = 30, gx = this.terrain.heightAt(x + d, z) - this.terrain.heightAt(x - d, z), gz = this.terrain.heightAt(x, z + d) - this.terrain.heightAt(x, z - d);
       o.rotation.y = Math.atan2(-gx, -gz);
+      this.areaAz.set(this.areaOf(l.owner), o.rotation.y);
       o.position.y = 0;
     }
     o.traverse((m) => {
@@ -437,7 +440,8 @@ export class World {
     }
     for (const q of this.placed.values()) if (q.e.kind === 'place' && kids.has(q.e.id)) pts.push(new THREE.Vector3(q.x, q.y + 40, q.z));
     const portrait = this.size.w / this.size.h < 0.8;
-    return this.fitView(pts, 0.9, AREA_AZ[id] ?? -0.62, portrait ? 0.84 : 0.76, 650);
+    const az = this.areaAz.get(id) ?? AREA_AZ[id] ?? -0.62;
+    return this.fitView(pts, this.areaAz.has(id) ? 0.78 : 0.9, az, portrait ? 0.84 : 0.78, 650);
   }
 
   private placeView(id: string): View {
@@ -560,6 +564,8 @@ export class World {
 
   setInsets(i: Insets) {
     this.rig.setOffset(i.left / 2, -i.bottom / 2);
+    // keep arc chips clear of the sheet, the search row and the zoom controls
+    this.arcs.bounds = { l: i.left + 40, t: 80, r: 72, b: i.bottom + 40 };
   }
 
   zoomIn() {

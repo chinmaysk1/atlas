@@ -62,18 +62,20 @@ export class Arcs {
     this.list = [];
   }
 
+  /** Screen box the chips and curves must stay inside (clear of the sheet and controls). */
+  bounds = { l: 34, t: 76, r: 34, b: 34 };
+
   update(camera: THREE.PerspectiveCamera, w: number, h: number, now: number) {
     if (!this.list.length) return;
+    const B = this.bounds;
     const k = 1 - Math.pow(1 - Math.min(1, (now - this.t0) / 900), 3);
-    const m = 34; // chip inset from the screen edge
-    const top = 76; // keep clear of the search bar row
     const toScreen = (p: THREE.Vector3): [number, number, boolean] => {
       this.v.copy(p).project(camera);
       const behind = this.v.z > 1;
       const x = this.v.x * (behind ? -1 : 1), y = this.v.y * (behind ? -1 : 1);
       return [((x + 1) / 2) * w, ((1 - y) / 2) * h, !behind];
     };
-    const onScreen = (x: number, y: number) => x >= m && x <= w - m && y >= top && y <= h - m;
+    const onScreen = (x: number, y: number) => x >= B.l && x <= w - B.r && y >= B.t && y <= h - B.b;
     for (const a of this.list) {
       const [sx, sy, sFront] = toScreen(a.pts[0]!);
       const [ex, ey, eFront] = toScreen(a.pts[N]!);
@@ -95,10 +97,10 @@ export class Arcs {
         dx /= len;
         dy /= len;
         let t = Infinity;
-        if (dx > 0) t = Math.min(t, (w - m - sx) / dx);
-        if (dx < 0) t = Math.min(t, (m - sx) / dx);
-        if (dy > 0) t = Math.min(t, (h - m - sy) / dy);
-        if (dy < 0) t = Math.min(t, (top - sy) / dy);
+        if (dx > 0) t = Math.min(t, (w - B.r - sx) / dx);
+        if (dx < 0) t = Math.min(t, (B.l - sx) / dx);
+        if (dy > 0) t = Math.min(t, (h - B.b - sy) / dy);
+        if (dy < 0) t = Math.min(t, (B.t - sy) / dy);
         if (!Number.isFinite(t) || t < 40) t = 40;
         const fx = sx + dx * t, fy = sy + dy * t;
         // bulge upward (screen) for an arc feel
@@ -118,8 +120,8 @@ export class Arcs {
       a.chip.classList.toggle('on', !!chip);
       if (chip) {
         const cw = a.chip.offsetWidth || 100, chH = 24;
-        const x = Math.min(w - cw / 2 - 12, Math.max(cw / 2 + 12, chip[0]));
-        const y = Math.min(h - chH / 2 - 12, Math.max(top - 10, chip[1]));
+        const x = Math.min(w - B.r - cw / 2 + 20, Math.max(B.l + cw / 2 - 20, chip[0]));
+        const y = Math.min(h - B.b - chH / 2 + 10, Math.max(B.t, chip[1]));
         a.chip.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translate(-50%,-50%)`;
       }
     }

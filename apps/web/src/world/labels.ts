@@ -25,7 +25,7 @@ interface Label extends LabelDef {
   shown: boolean;
 }
 
-const PRI: Record<LabelKind, number> = { place: 3, district: 2, area: 2.5, geo: 1 };
+const PRI: Record<LabelKind, number> = { place: 3, district: 3.5, area: 2.5, geo: 1 };
 
 export class Labels {
   private list: Label[] = [];
