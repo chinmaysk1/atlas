@@ -9,9 +9,9 @@
     "./assets/manifest.json": "./assets/manifest.json"
   },
   "scripts": {
-    "viewer": "vite viewer --port 5190",
-    "build:assets": "node scripts/export.mjs",
-    "shots": "node scripts/shots.mjs",
+    "viewer": "vite --config viewer/vite.config.ts",
+    "build:assets": "tsx scripts/export.ts",
+    "shots": "tsx scripts/shots.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -27,8 +27,9 @@ export function cyl(rTop: number, rBot: number, h: number, seg = 16, open = fals
   return g;
 }
 
+/** Smooth UV sphere. detail 1 = about 170 tris (district), 2 = about 400 (close-up). */
 export function sphere(r: number, detail = 1) {
-  return new THREE.IcosahedronGeometry(r, detail);
+  return detail >= 2 ? new THREE.SphereGeometry(r, 20, 12) : new THREE.SphereGeometry(r, 10, 7);
 }
 
 // ---------- 2D paths in the XZ plane ----------

@@ -1,0 +1,15 @@
+{
+  "ring-campus": {
+    "glb": "assets/ring-campus.glb",
+    "kind": "landmark",
+    "footprint": [
+      256.2,
+      272.5
+    ],
+    "height": 19.6,
+    "tris": 65706,
+    "drawCalls": 12,
+    "preview": null,
+    "drape": false
+  }
+}

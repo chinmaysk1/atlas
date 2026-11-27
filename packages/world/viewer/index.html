@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Atlas asset viewer</title>
+    <style>
+      :root { --bg: #eceef0; --fg: #1d1d1f; --muted: #6e6e73; --chip: rgba(255,255,255,.72); --line: rgba(0,0,0,.08); }
+      :root[data-pal='night'] { --bg: #151a22; --fg: #f2f2f7; --muted: #98989d; --chip: rgba(40,44,52,.72); --line: rgba(255,255,255,.1); }
+      html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden;
+        font: 13px/1.3 Inter, -apple-system, 'Segoe UI', system-ui, sans-serif; color: var(--fg); }
+      canvas { display: block; }
+      #ui { position: fixed; top: 16px; left: 16px; display: flex; flex-direction: column; gap: 8px; }
+      #ui.hidden { display: none; }
+      .row { display: flex; gap: 4px; flex-wrap: wrap; max-width: 560px; }
+      button { border: 0; background: var(--chip); color: var(--fg); padding: 6px 10px; border-radius: 8px;
+        font: inherit; cursor: pointer; backdrop-filter: blur(20px); box-shadow: 0 0 0 .5px var(--line); }
+      button.on { background: #0a84ff; color: #fff; }
+      #stats { color: var(--muted); padding-left: 2px; }
+    </style>
+  </head>
+  <body>
+    <div id="ui">
+      <div class="row" id="assets"></div>
+      <div class="row" id="views"></div>
+      <div class="row" id="pals"></div>
+      <div id="stats"></div>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
