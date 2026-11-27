@@ -23,3 +23,10 @@ Updated: 2026-11-27 ~10:05 PT by the overseer (Claude session eceaf0d1, herdr pa
 - The user wants: planning and quality from the overseer; work done by subagents (Opus 5.5 low for planning chores, per-phase model/effort in PLAN.md for the build); ≤ 2 subagents at once; short reports.
 - Questions in the terminal (AskUserQuestion). Anything visual or interactive on Lavish.
 - Usage-limit handoff is a GLOBAL standing rule. This project's config is `~/.lavish/overseers/atlas.json`; keep it and this file current after every event.
+
+## P0 Setup (built 2026-11-27 by the P0 agent, branch `p0-setup`)
+- **Done:** pnpm monorepo (TS strict, ESLint, Prettier, Vitest, Playwright); `packages/core` (Drizzle schema, SQL migrations, zod); `apps/server` (Hono: health, me, setup, login, logout; argon2id; Postgres sessions with 1-year sliding expiry; lockout + rate limit; CSRF via Origin check + token); `apps/web` (glass setup, login and signed-in screens, works at 390 px); `infra/` (compose project `atlas` with caddy, server, postgres; Dockerfile; Caddyfile; `deploy.sh`).
+- **Tests:** `pnpm --filter @atlas/server test` (16 tests, uses embedded Postgres, or `TEST_DATABASE_URL`), `pnpm lint`, `pnpm -r typecheck`, `pnpm e2e` (Playwright desktop + phone; full setup, stay-logged-in, logout, login flow against a local throwaway stack; screenshots land in `test-results/`).
+- **Deploy:** put host details in `docs/private/deploy.env` (see the header of `infra/deploy.sh`), then `bash infra/deploy.sh`. Secrets are generated on the server in `~/atlas/infra/.env` and never copied back.
+- **Setup code:** the server writes it to `/data/setup-code.txt` (container volume) and logs it on first boot: `docker exec atlas-server-1 cat /data/setup-code.txt`. It is deleted after the account is created.
+- **Open:** public HTTPS needs 80/443 opened in the Oracle VCN security list (details in `docs/private/HOST.md`). Until then the cert is a staging-CA attempt that cannot validate.
