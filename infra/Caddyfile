@@ -1,0 +1,11 @@
+# SITE_ADDRESS is the bare IP or the sslip.io hostname (see .env). Caddy redirects HTTP to HTTPS itself.
+{$SITE_ADDRESS} {
+	tls {
+		issuer acme {
+			dir {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+			profile {$ACME_PROFILE:classic}
+		}
+	}
+	encode zstd gzip
+	reverse_proxy server:3000
+}
