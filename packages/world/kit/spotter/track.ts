@@ -33,9 +33,9 @@ export function buildKartTrack() {
   const W = TRACK_W;
 
   // asphalt + crisp white edge lines
-  b.add('asphalt', ribbon(path, W, 0.04, true));
-  b.add('paint-white', ribbon(path, 0.28, 0.055, true, W / 2 - 0.3));
-  b.add('paint-white', ribbon(path, 0.28, 0.055, true, -(W / 2 - 0.3)));
+  b.add('asphalt', ribbon(path, W, 0.1, true));
+  b.add('paint-white', ribbon(path, 0.28, 0.18, true, W / 2 - 0.3));
+  b.add('paint-white', ribbon(path, 0.28, 0.18, true, -(W / 2 - 0.3)));
 
   // curbs: alternating red/white blocks with a soft raised profile
   const pieceLen = 1.7;
@@ -46,10 +46,10 @@ export function buildKartTrack() {
     for (const run of curbRuns(path, k, thresh, side)) {
       const o = run.sign * (W / 2 + 0.55);
       const prof: P2[] = [
-        [o + 0.6, 0.03],
-        [o + 0.45, 0.15],
-        [o - 0.45, 0.15],
-        [o - 0.6, 0.03],
+        [o + 0.6, 0.1],
+        [o + 0.45, 0.24],
+        [o - 0.45, 0.24],
+        [o - 0.6, 0.1],
       ];
       // walk the run, cutting pieces by arc length
       let acc = 0,
@@ -75,22 +75,22 @@ export function buildKartTrack() {
   for (let r = 0; r < 2; r++)
     for (let c = 0; c < W; c++) {
       const mat = (r + c) % 2 ? 'rubber' : 'paint-white';
-      b.add(mat, box(sq, 0.02, sq), T(START_X + r * sq, 0.045, -22 - W / 2 + 0.5 + c * sq));
+      b.add(mat, box(sq, 0.1, sq), T(START_X + r * sq, 0.1, -22 - W / 2 + 0.5 + c * sq));
     }
   // grid slots behind the line (karts travel east)
   for (let g = 0; g < 4; g++) {
     const x = START_X - 5 - g * 6;
     const z = -22 + (g % 2 ? 1.9 : -1.9);
-    b.add('paint-white', box(0.2, 0.02, 2.4), T(x, 0.045, z));
-    b.add('paint-white', box(1.6, 0.02, 0.2), T(x - 0.7, 0.045, z - 1.1));
-    b.add('paint-white', box(1.6, 0.02, 0.2), T(x - 0.7, 0.045, z + 1.1));
+    b.add('paint-white', box(0.2, 0.1, 2.4), T(x, 0.1, z));
+    b.add('paint-white', box(1.6, 0.1, 0.2), T(x - 0.7, 0.1, z - 1.1));
+    b.add('paint-white', box(1.6, 0.1, 0.2), T(x - 0.7, 0.1, z + 1.1));
   }
 
   // paddock apron in front of the garage and grandstand
   const apron = roundedRectPath(104, 9, 3, 6).map(([x, z]) => [x - 4, z - 31.5] as P2);
-  b.add('concrete', flat(apron, 0.03));
+  b.add('concrete', flat(apron, 0.08));
   // pit lane line
-  b.add('paint-white', box(80, 0.02, 0.22), T(-2, 0.04, -28.4));
+  b.add('paint-white', box(80, 0.1, 0.22), T(-2, 0.1, -28.4));
   // pit wall: low white barrier with a red cap band
   b.ao = 'height';
   b.add('white', box(70, 0.9, 0.5, 0.15, 2), T(4, 0, -27.3));

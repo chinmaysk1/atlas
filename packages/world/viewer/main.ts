@@ -66,7 +66,7 @@ scene.add(sun, sun.target);
 const groundMat = new THREE.MeshStandardMaterial({ roughness: 1 });
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), groundMat);
 ground.rotation.x = -Math.PI / 2;
-ground.position.y = -0.02;
+ground.position.y = -0.06;
 ground.receiveShadow = true;
 scene.add(ground);
 
@@ -143,6 +143,7 @@ function applyEnv() {
   document.documentElement.dataset.pal = pal;
   scene.background = new THREE.Color(e.bg);
   groundMat.color.set(e.ground);
+  if ('asset' in current && (manifest[current.asset] as { drape?: boolean }).drape) groundMat.color.set(pal === 'night' ? '#2f4a3a' : '#a9cf8f');
   hemi.color.set(e.sky);
   hemi.groundColor.set(e.gnd);
   hemi.intensity = e.hemi;
@@ -176,6 +177,9 @@ function place(target: THREE.Vector3, dist: number, azDeg: number, elDeg: number
   );
   controls.target.copy(target);
   camera.lookAt(target);
+  camera.near = Math.max(0.3, dist * 0.004);
+  camera.far = dist * 40;
+  camera.updateProjectionMatrix();
   controls.update();
 }
 
@@ -190,6 +194,9 @@ function setView(v: string) {
     camera.position.set(...recipe.camera.flyIn.pos);
     controls.target.set(...recipe.camera.flyIn.target);
     camera.lookAt(controls.target);
+    camera.near = 0.5;
+    camera.far = 8000;
+    camera.updateProjectionMatrix();
     controls.update();
   } else if (v === 'close' && recipe) {
     const pin = recipe.pins.find((p) => p.slot === 'sim-rig') ?? recipe.pins[0]!;

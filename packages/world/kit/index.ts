@@ -3,6 +3,10 @@ import type * as THREE from 'three';
 import { MeshBuilder } from './lib/builder';
 import { bench, bush, lamp, treeCone, treeOak, treeRound } from './lib/props';
 import { buildRingCampus } from './landmarks/ring-campus';
+import { buildCalPolyCampus } from './landmarks/calpoly-campus';
+import { buildStadiumBowl } from './landmarks/stadium-bowl';
+import { buildPLetter } from './landmarks/p-letter';
+import { buildMarketHall } from './landmarks/market-hall';
 import { buildKartTrack } from './spotter/track';
 import { buildGrandstand, buildKart, buildPitGarage, buildSimRig, buildRaceControl, buildStartGantry, buildTireWall } from './spotter/pieces';
 
@@ -21,6 +25,10 @@ const single = (name: string, fn: (b: MeshBuilder) => void) => () => {
 
 export const ASSETS: Record<string, AssetDef> = {
   'ring-campus': { kind: 'landmark', build: buildRingCampus },
+  'calpoly-campus': { kind: 'landmark', build: buildCalPolyCampus },
+  'stadium-bowl': { kind: 'landmark', build: buildStadiumBowl },
+  'p-letter': { kind: 'landmark', build: buildPLetter, drape: true },
+  'market-hall': { kind: 'landmark', build: buildMarketHall },
   // Spotter scene pieces
   'kart-track': { kind: 'scene-piece', build: buildKartTrack },
   'pit-garage': { kind: 'kit', build: buildPitGarage },

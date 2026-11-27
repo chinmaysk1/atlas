@@ -107,7 +107,7 @@ export function buildRingCampus() {
 
   // --- courtyard ---
   b.ao = 'flat';
-  b.add('grass', flat(circlePath(R_IN - 0.5, 96), 0.03));
+  b.add('grass', flat(circlePath(R_IN - 0.5, 96), 0.12));
   // pond: soft organic shape
   const pond = splinePath(
     [
@@ -121,8 +121,8 @@ export function buildRingCampus() {
     ],
     64,
   );
-  b.add('water', flat(pond, 0.08));
-  b.add('concrete', ribbon(pond, 1.2, 0.07, true, 0.6));
+  b.add('water', flat(pond, 0.2));
+  b.add('concrete', ribbon(pond, 1.2, 0.26, true, 0.6));
   // loop path + four spokes to the ring
   const loop = splinePath(
     [
@@ -137,7 +137,7 @@ export function buildRingCampus() {
     ],
     120,
   );
-  b.add('sand', ribbon(loop, 3.2, 0.06, true));
+  b.add('sand', ribbon(loop, 3.2, 0.24, true));
   for (const a of [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4]) {
     const r0 = 52,
       r1 = R_IN + 0.5;
@@ -152,7 +152,7 @@ export function buildRingCampus() {
       24,
       false,
     );
-    b.add('sand', ribbon(p, 3, 0.06, false));
+    b.add('sand', ribbon(p, 3, 0.25, false));
   }
   b.ao = 'height';
   // orchard trees in loose rings, skipping paths and the pond
@@ -210,10 +210,10 @@ export function buildRingCampus() {
 
   // --- outside: perimeter path, plaza and the pavilion ---
   b.ao = 'flat';
-  b.add('concrete', ribbon(circlePath(R_OUT + 9, 128), 6, 0.05, true));
+  b.add('concrete', ribbon(circlePath(R_OUT + 9, 128), 6, 0.1, true));
   const PX = 96,
     PZ = 118; // pavilion center (front, south-east)
-  b.add('concrete', flat(circlePath(26, 64).map(([x, z]) => [x + PX, z + PZ] as P2), 0.05));
+  b.add('concrete', flat(circlePath(26, 64).map(([x, z]) => [x + PX, z + PZ] as P2), 0.1));
   const walk = splinePath(
     [
       [Math.cos(0.9) * (R_OUT + 11), Math.sin(0.9) * (R_OUT + 11)],
@@ -222,7 +222,7 @@ export function buildRingCampus() {
     8,
     false,
   );
-  b.add('concrete', ribbon(walk, 5, 0.05, false));
+  b.add('concrete', ribbon(walk, 5, 0.12, false));
   b.ao = 'height';
   // pavilion: glass drum + floating white disc roof on a slim edge
   b.add('glass', revolve([[15, 0], [15, 7]], 72), T(PX, 0, PZ));

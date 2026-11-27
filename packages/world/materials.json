@@ -113,7 +113,7 @@
       "screen": "#25374a",
       "window-lit": "#cfe3f1",
       "emissive": {},
-      "tile": "#d9a993",
+      "tile": "#d8bdae",
       "water": "#8fcbe8"
     },
     "golden": {
@@ -138,7 +138,7 @@
       "screen": "#2c3442",
       "window-lit": "#f3dcc0",
       "emissive": {},
-      "tile": "#e3a585",
+      "tile": "#e2bba3",
       "water": "#a9c7d6"
     },
     "dusk": {

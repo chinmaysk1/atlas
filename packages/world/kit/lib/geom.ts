@@ -8,7 +8,8 @@ export type P2 = [number, number];
 export function box(w: number, h: number, d: number, r = 0, seg = 2) {
   let g: THREE.BufferGeometry;
   const rr = Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3);
-  if (rr > 0.001) g = new RoundedBoxGeometry(w, h, d, seg, rr);
+  // bevels under 5 cm are invisible at map scale: use a plain box (12 tris)
+  if (rr >= 0.05) g = new RoundedBoxGeometry(w, h, d, seg, rr);
   else g = new THREE.BoxGeometry(w, h, d);
   g.translate(0, h / 2, 0);
   return g;
@@ -108,6 +109,9 @@ export interface SweepOpts {
   crease?: number;
   /** Miter offsets at path corners (keeps width constant). */
   miter?: boolean;
+  /** Per path point scale for profile heights (v) and offsets (u). */
+  scaleV?: (i: number) => number;
+  scaleU?: (i: number) => number;
 }
 
 /**
@@ -188,8 +192,20 @@ export function sweep(profile: P2[], path: P2[], opts: SweepOpts = {}) {
     for (let i = 0; i < ringCount; i++) {
       const q = pn[i % n]!;
       for (let e = 0; e < 2; e++) {
-        const [u, v] = ends[e]!;
-        const [nu, nv] = ens[e]!;
+        const [u0, v0] = ends[e]!;
+        const sv = opts.scaleV ? opts.scaleV(i % n) : 1;
+        const su = opts.scaleU ? opts.scaleU(i % n) : 1;
+        const u = u0 * su,
+          v = v0 * sv;
+        let [nu, nv] = ens[e]!;
+        if (sv !== 1 || su !== 1) {
+          // non-uniform scale: transform the normal by the inverse scale
+          nu /= su;
+          nv /= sv;
+          const l = Math.hypot(nu, nv) || 1;
+          nu /= l;
+          nv /= l;
+        }
         pos.push(q.x + q.nx * u * q.s, v, q.z + q.nz * u * q.s);
         nor.push(q.nx * nu, nv, q.nz * nu);
       }
