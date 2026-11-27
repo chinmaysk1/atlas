@@ -20,6 +20,14 @@ Branch `p1-world` in `~/atlas`. Scope: terrain bake, World engine, map UI, fixtu
 - Merged `p1-assets`; placeholders swapped for the real kit (glTF attributes are quantized, so they're dequantized before merging and draping).
 - Map UI replaces the P0 signed-in screen; login e2e updated (account now in Settings) and green.
 
-## Next
-- Merge `p1-assets` again after its tree/kart polish, and merge `main` before the final screenshots.
-- Final screenshot set + perf numbers.
+- Merged `main` (port 3002 infra) and the p1-assets tree/kart polish; final screenshots in `docs/private/p1-world/`.
+
+## Perf (2026-11-27, Intel Iris Xe via ANGLE D3D11; rAF over 5 s while orbiting)
+- Desktop 1440x900: region 52 fps (one 233 ms hitch while chunks stream), district 60 fps (104 calls, 841k tris), place 60 fps (44 calls, 328k tris).
+- Phone 390x844 DPR 3 (pixel ratio capped at 2) + 4x CPU throttle: region 57 fps (91 calls, 338k tris), district 57 fps (62 calls, 454k tris), place 56 fps (34 calls, 224k tris). 5 textures.
+
+## Known gaps / next
+- Desktop district draws ~840k triangles (fine at 60 fps; lower `lodK` if needed).
+- Clouds over fogged land from the prototype aren't ported.
+- Night: revealed land is only slightly brighter than fog; could use a moonlit lift.
+- Two copies of three in the workspace (web 0.181, packages/world 0.170); the web bundle only uses one because it imports glb/json from packages/world, not TS.
