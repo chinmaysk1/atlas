@@ -7,10 +7,16 @@ const codeFile = join(tmpdir(), 'atlas-e2e-data', 'setup-code.txt');
 
 // One ordered flow per project (desktop, phone): the first project to run creates the account.
 test('setup, stay signed in, sign out, sign in', async ({ page }, info) => {
+  test.setTimeout(120_000); // the 3D map renders in software GL here, so signed-in pages are slow
   const shot = async (name: string) => {
     await page.waitForTimeout(700);
-    await
-    page.screenshot({ path: join('test-results', `${info.project.name}-${name}.png`) });
+    await page.screenshot({ path: join('test-results', `${info.project.name}-${name}.png`) });
+  };
+  // After sign-in the map loads; the account lives in the Settings popover.
+  const expectSignedIn = async () => {
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByText('Signed in as tester')).toBeVisible();
   };
   await page.goto('/');
   const needsSetup = await page.getByRole('heading', { name: 'Create your account' }).isVisible();
@@ -26,7 +32,7 @@ test('setup, stay signed in, sign out, sign in', async ({ page }, info) => {
 
     await page.getByLabel('Setup code').fill(readFileSync(codeFile, 'utf8').trim());
     await page.getByRole('button', { name: 'Create account' }).click();
-    await expect(page.getByText('Signed in as tester')).toBeVisible();
+    await expectSignedIn();
     await shot('home');
   } else {
     await expect(page.getByRole('heading', { name: 'Atlas' })).toBeVisible();
@@ -37,11 +43,11 @@ test('setup, stay signed in, sign out, sign in', async ({ page }, info) => {
     await shot('login-error');
     await page.getByLabel('Password').fill('a long test password');
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByText('Signed in as tester')).toBeVisible();
+    await expectSignedIn();
   }
 
   await page.reload(); // stays signed in
-  await expect(page.getByText('Signed in as tester')).toBeVisible();
+  await expectSignedIn();
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Atlas' })).toBeVisible();

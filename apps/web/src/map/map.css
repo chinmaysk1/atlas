@@ -70,6 +70,15 @@
   pointer-events: none;
 }
 
+.nogl {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: var(--mute);
+}
+
 /* search */
 .search {
   position: absolute;

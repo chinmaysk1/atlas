@@ -45,6 +45,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   const worldRef = useRef<World | null>(null);
   const [style, setStyle] = useState<Style>(loadStyle);
   const [ready, setReady] = useState(false);
+  const [noGL, setNoGL] = useState(false);
   const [level, setLevel] = useState<ZoomLevel>('region');
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('notes');
@@ -56,7 +57,13 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
 
   useEffect(() => {
     const canvas = canvasRef.current!, overlay = overlayRef.current!;
-    const w = new World({ canvas, overlay });
+    let w: World;
+    try {
+      w = new World({ canvas, overlay });
+    } catch {
+      setNoGL(true); // no WebGL: keep the chrome usable
+      return;
+    }
     worldRef.current = w;
     const offs = [
       w.on('zoomLevel', setLevel),
@@ -198,7 +205,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
         username={username}
         onSignOut={onSignOut}
       />
-      {!ready && <div className="loading" aria-hidden="true" />}
+      {!ready && !noGL && <div className="loading" aria-hidden="true" />}
+      {noGL && <p className="nogl">The map needs WebGL, which this browser has turned off.</p>}
     </div>
   );
 }

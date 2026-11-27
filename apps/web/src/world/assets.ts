@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { materialStyle, MATERIAL_NAMES } from './palettes';
 import type { Accents, PaletteId } from './types';
 
@@ -64,7 +65,7 @@ export class MaterialLibrary {
 // ---------- recipes ----------
 export interface SceneRecipe {
   id: string;
-  pad: { w: number; d: number; ground: string };
+  pad: { w: number; d: number; ground: string; radius?: number };
   items: { asset: string; pos: [number, number, number]; rotY?: number; scale?: number }[];
   pins: { slot: string; pos: [number, number, number] }[];
   camera: {
@@ -207,8 +208,11 @@ function pLetter(lib: Lib) {
   hole.lineTo(0, -12);
   hole.closePath();
   s.holes.push(hole);
-  const geo = new THREE.ShapeGeometry(s, 24).rotateX(Math.PI / 2);
+  const geo = new THREE.ShapeGeometry(s, 24).rotateX(Math.PI / 2).toNonIndexed();
   geo.scale(0.75, 1, 0.75);
+  // rotateX(+90deg) puts the bowl at -Z but flips the faces down; swap winding so they face up
+  const a = geo.attributes.position!.array as Float32Array;
+  for (let i = 0; i < a.length; i += 9) for (let k = 0; k < 3; k++) [a[i + 3 + k], a[i + 6 + k]] = [a[i + 6 + k]!, a[i + 3 + k]!];
   const m = new THREE.Mesh(tessellate(geo, 4), lib.get('paint-white'));
   m.userData.drape = true;
   const g = new THREE.Group();
@@ -376,6 +380,37 @@ const BUILDERS: Record<string, (lib: Lib) => THREE.Object3D> = {
   grandstand,
 };
 
+// ---------- the P1-assets kit (empty until packages/world/assets exists on this branch) ----------
+const KIT_GLBS = import.meta.glob('../../../../packages/world/assets/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+const KIT_MANIFEST = Object.values(import.meta.glob('../../../../packages/world/assets/manifest.json', { import: 'default', eager: true }))[0] as Record<string, AssetInfo> | undefined;
+const KIT_SCENES = import.meta.glob('../../../../packages/world/scenes/*.json', { import: 'default', eager: true }) as Record<string, SceneRecipe>;
+
+/** Merges every mesh under `root` by material (world transforms baked in) to keep draw calls low. */
+export function mergeByMaterial(root: THREE.Object3D): THREE.Group {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const groups = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[] }>();
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || Array.isArray(m.material) || m.userData.drape) return;
+    let g = m.geometry.clone();
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+    if (g.index) g = g.toNonIndexed();
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const key = `${m.material.uuid}|${g.attributes.color ? 'c' : ''}`;
+    let e = groups.get(key);
+    if (!e) groups.set(key, (e = { mat: m.material, geos: [] }));
+    e.geos.push(g);
+  });
+  const out = new THREE.Group();
+  for (const { mat, geos } of groups.values()) {
+    const merged = mergeGeometries(geos, false);
+    if (merged) out.add(new THREE.Mesh(merged, mat));
+  }
+  return out;
+}
+
 // ---------- loading ----------
 export class AssetLoader {
   private gltf = new GLTFLoader();
@@ -387,6 +422,14 @@ export class AssetLoader {
 
   constructor(private lib: MaterialLibrary) {
     this.gltf.setMeshoptDecoder(MeshoptDecoder);
+    for (const [path, url] of Object.entries(KIT_GLBS)) this.urls[path.split('/').pop()!.replace(/\.glb$/, '')] = url;
+    if (KIT_MANIFEST) this.manifest = KIT_MANIFEST;
+    for (const r of Object.values(KIT_SCENES)) if (r?.id) this.scenes[r.id] = r;
+  }
+
+  /** True once the real kit is bundled (otherwise placeholders are used). */
+  get hasKit() {
+    return Object.keys(this.urls).length > 0;
   }
 
   load(name: string): Promise<THREE.Object3D> {

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Arcs } from './arcs';
-import { AssetLoader, MaterialLibrary, type SceneRecipe } from './assets';
+import { AssetLoader, MaterialLibrary, mergeByMaterial, type SceneRecipe } from './assets';
 import { CameraRig, type View } from './camera';
 import { Clearings, fogUniforms } from './fog';
 import { Labels, type LabelDef } from './labels';
@@ -174,6 +174,14 @@ export class World {
     const y = this.padY(x, z);
     o.position.set(x, y, z);
     o.rotation.y = l.heading ?? 0;
+    let draped = false;
+    o.traverse((m) => (draped ||= !!m.userData.drape));
+    if (draped && l.heading == null) {
+      // face the letter's top (-Z) uphill
+      const d = 30, gx = this.terrain.heightAt(x + d, z) - this.terrain.heightAt(x - d, z), gz = this.terrain.heightAt(x, z + d) - this.terrain.heightAt(x, z - d);
+      o.rotation.y = Math.atan2(-gx, -gz);
+      o.position.y = 0;
+    }
     o.traverse((m) => {
       if ((m as THREE.Mesh).isMesh) {
         m.userData.owner = l.owner;
@@ -184,11 +192,11 @@ export class World {
     this.scene.add(o);
     o.updateMatrixWorld(true);
     this.drape();
-    if (!o.children.some((c) => c.userData.drape) && !o.userData.drape) this.addBlob(o);
+    if (!draped) this.addBlob(o);
   }
 
   private addBlob(o: THREE.Object3D) {
-    const box = new THREE.Box3().setFromObject(o);
+    const box = (o.userData.box as THREE.Box3 | undefined) ?? new THREE.Box3().setFromObject(o);
     const size = box.getSize(new THREE.Vector3());
     if (size.x < 1) return;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, fog: true }));
@@ -230,12 +238,17 @@ export class World {
     g.position.set(p.x, p.y, p.z);
     g.rotation.y = p.heading;
     const items = await Promise.all(recipe.items.map((it) => this.assets.load(it.asset).then((o) => ({ it, o }))));
+    const raw = new THREE.Group();
     for (const { it, o } of items) {
       o.position.set(...it.pos);
       o.rotation.y = it.rotY ?? 0;
       o.scale.setScalar(it.scale ?? 1);
-      g.add(o);
+      raw.add(o);
     }
+    const shadowOf = items.find((i) => i.it.asset === 'pit-garage')?.o;
+    const shadowBox = shadowOf ? new THREE.Box3().setFromObject(shadowOf) : null;
+    const merged = mergeByMaterial(raw);
+    g.add(merged);
     g.traverse((m) => {
       if ((m as THREE.Mesh).isMesh) {
         m.userData.owner = e.id;
@@ -246,7 +259,12 @@ export class World {
     g.updateMatrixWorld(true);
     for (const s of recipe.pins) p.pinSpots.set(s.slot, new THREE.Vector3(...s.pos).applyMatrix4(g.matrixWorld));
     p.scene = g;
-    this.addBlob(items.find((i) => i.it.asset === 'pit-garage')?.o ?? g);
+    if (shadowBox) {
+      const helper = new THREE.Object3D();
+      shadowBox.applyMatrix4(g.matrixWorld);
+      helper.userData.box = shadowBox;
+      this.addBlob(helper);
+    }
   }
 
   private buildLabels() {
@@ -313,7 +331,7 @@ export class World {
     const cx = pts.reduce((a, q) => a + q.x, 0) / pts.length, cz = pts.reduce((a, q) => a + q.z, 0) / pts.length;
     const spread = Math.max(400, ...pts.map((q) => Math.hypot(q.x - cx, q.z - cz)));
     const phoneK = this.size.w / this.size.h < 0.8 ? 1.5 : 1;
-    return { target: new THREE.Vector3(cx, this.terrain.groundY(cx, cz), cz), dist: Math.max(1700, spread * 4.2) * phoneK, polar: 0.9, az: AREA_AZ[id] ?? -0.62 };
+    return { target: new THREE.Vector3(cx, this.terrain.groundY(cx, cz), cz), dist: Math.max(1700, spread * 2.5) * phoneK, polar: 0.9, az: AREA_AZ[id] ?? -0.62 };
   }
 
   private placeView(id: string): View {
@@ -402,7 +420,7 @@ export class World {
   private updatePads() {
     const pads = [...this.placed.values()].filter((p) => p.recipe).map((p) => {
       const r = p.recipe!.pad;
-      return { x: p.x, z: p.z, w: r.w, d: r.d, rot: p.heading, color: this.lib.get(r.ground).color.clone() };
+      return { x: p.x, z: p.z, w: r.w, d: r.d, radius: r.radius, rot: p.heading, color: this.lib.get(r.ground).color.clone() };
     });
     this.terrain.setPads(pads);
   }

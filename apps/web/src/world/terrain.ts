@@ -229,11 +229,11 @@ export class Terrain {
   }
 
   /** Ground pads: center, size, heading (rotY), color. */
-  setPads(pads: { x: number; z: number; w: number; d: number; rot: number; color: THREE.Color }[]) {
+  setPads(pads: { x: number; z: number; w: number; d: number; radius?: number; rot: number; color: THREE.Color }[]) {
     const u = this.material.uniforms;
     pads.slice(0, 4).forEach((p, i) => {
       (u.uPad!.value as THREE.Vector4[])[i]!.set(p.x, p.z, p.w / 2, p.d / 2);
-      (u.uPadR!.value as THREE.Vector4[])[i]!.set(Math.cos(p.rot), Math.sin(p.rot), Math.min(p.w, p.d) * 0.28, 14);
+      (u.uPadR!.value as THREE.Vector4[])[i]!.set(Math.cos(p.rot), Math.sin(p.rot), p.radius ?? Math.min(p.w, p.d) * 0.28, 14);
       (u.uPadC!.value as THREE.Color[])[i]!.copy(p.color);
     });
     u.uNPad!.value = Math.min(4, pads.length);
