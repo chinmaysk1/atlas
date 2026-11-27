@@ -97,6 +97,7 @@ export function buildPitGarage() {
     OPEN_H = 4.6;
   const zf = D / 2; // front face
   b.add('concrete', box(W + 0.6, 0.16, D + 0.6, 0.06, 1), T(0, 0, 0), { ao: 'flat' });
+  b.add('offwhite', box(7.9, 0.02, D - 1.2), T(0, 0.16, 0), { ao: 'flat' }); // light epoxy floor in the open bay
   // shell
   b.add('white', box(W, H, 0.4, 0.12, 1), T(0, 0, -zf + 0.2));
   for (const sx of [-1, 1]) b.add('white', box(0.5, H, D, 0.15, 2), T(sx * (W / 2 - 0.25), 0, 0));
@@ -107,10 +108,11 @@ export function buildPitGarage() {
   b.add('white', box(W, H - OPEN_H, 0.8, 0.14, 2), T(0, OPEN_H, zf - 0.4));
   b.add('accent', box(W + 0.04, 0.36, 0.82, 0.08, 1), T(0, OPEN_H + 0.55, zf - 0.39));
   // roof slab with soft edges, slight overhang
+  // roof slab with soft edges and a slight overhang; narrow skylight strips break up the plane
   b.add('white', box(W + 1.2, 0.5, D + 1.2, 0.2, 2), T(0, H, 0));
   b.add('roof', box(W - 1, 0.08, D - 1), T(0, H + 0.5, 0), { ao: 'flat' });
-  b.add('white', box(3.2, 1.1, 2.2, 0.3, 2), T(-6, H + 0.5, -2));
-  b.add('white', box(2.2, 0.9, 2.2, 0.3, 2), T(7, H + 0.5, -2.5));
+  for (const sx of [-8.6, 0, 8.6]) b.add('glass', box(1.4, 0.3, D - 4.5, 0.08, 1), T(sx, H + 0.5, -0.3));
+  b.add('white', box(2.6, 1.0, 2.0, 0.3, 2), T(12, H + 0.5, -4));
   // closed bays: ribbed roll-up doors
   for (const bx of [-8.25, 8.25]) {
     b.add('offwhite', box(6.8, OPEN_H, 0.12), T(bx, 0, zf - 0.55));

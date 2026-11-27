@@ -1,20 +1,19 @@
 // Generates scenes/spotter.json from the shared layout.
 import type { SceneRecipe, SceneItem } from '../compose';
-import { GARAGE, GRANDSTAND, START_X, TRACK_W, along, curvature, trackPath } from './layout';
+import { GARAGE, GRANDSTAND, START_X, TRACK_W, along, trackPath } from './layout';
 
 const r1 = (v: number) => Math.round(v * 100) / 100;
 
 export function buildSpotterRecipe(): SceneRecipe {
   const path = trackPath();
   const n = path.length;
-  const k = curvature(path);
   const items: SceneItem[] = [];
   const add = (asset: string, x: number, y: number, z: number, rotY = 0, scale = 1) =>
     items.push({ asset, pos: [r1(x), r1(y), r1(z)], rotY: r1(rotY), scale });
 
   add('kart-track', 0, 0, 0);
   add('pit-garage', GARAGE.x, 0, GARAGE.z);
-  add('sim-rig', GARAGE.x + 0.4, 0.16, GARAGE.z + 2.4, 0, 1.25);
+  add('sim-rig', GARAGE.x + 0.4, 0.18, GARAGE.z + 3.4, 0, 1.4);
   add('grandstand', GRANDSTAND.x, 0, GRANDSTAND.z);
   add('start-gantry', START_X + 1, 0, -22);
 
@@ -91,7 +90,7 @@ export function buildSpotterRecipe(): SceneRecipe {
       { slot: 'pit-garage', pos: [GARAGE.x + 4, 7.6, GARAGE.z] },
       { slot: 'start-line', pos: [START_X, 0.4, -22] },
       { slot: 'grandstand', pos: [GRANDSTAND.x, 8.4, GRANDSTAND.z - 1] },
-      { slot: 'sim-rig', pos: [GARAGE.x + 0.4, 2.2, GARAGE.z + 2.4] },
+      { slot: 'sim-rig', pos: [GARAGE.x + 0.4, 2.2, GARAGE.z + 3.4] },
     ],
     camera: {
       flyIn: {

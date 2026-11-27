@@ -3,7 +3,7 @@
 // grandstand with a glass press box under a floating roof, light towers and a
 // scoreboard. Long axis = Z (north-south, like Spanos). Main stand = west (-X).
 import { MeshBuilder, T, TR } from '../lib/builder';
-import { box, cbox, cyl, flat, ribbon, roundedRectPath, superellipsePath, sweep, type P2 } from '../lib/geom';
+import { box, cbox, cyl, flat, ribbon, superellipsePath, sweep, type P2 } from '../lib/geom';
 import { treeRound } from '../lib/props';
 
 export function buildStadiumBowl() {

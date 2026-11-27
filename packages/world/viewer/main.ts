@@ -17,7 +17,8 @@ let view = q.get('view') ?? 'district';
 type Manifest = Record<string, { glb: string; kind: string; footprint: [number, number]; height: number; tris: number; drawCalls: number }>;
 const manifest: Manifest = await fetch('/assets/manifest.json').then((r) => r.json());
 const SCENES = ['spotter'];
-const current = q.get('scene') ? { scene: q.get('scene')! } : { asset: q.get('asset') ?? Object.keys(manifest)[0]! };
+const sceneParam = q.get('scene');
+const current: { scene: string } | { asset: string } = sceneParam ? { scene: sceneParam } : { asset: q.get('asset') ?? Object.keys(manifest)[0]! };
 
 // Close-up framing per asset: target offset (fraction of footprint), distance factor, azimuth, elevation (deg)
 const CLOSE: Record<string, { t: [number, number, number]; k: number; az: number; el: number }> = {
