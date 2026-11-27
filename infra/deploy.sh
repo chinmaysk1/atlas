@@ -4,6 +4,7 @@
 #   ATLAS_SSH=user@host          required
 #   ATLAS_SSH_KEY=~/.ssh/key     optional
 #   SITE_ADDRESS=...             required (bare IP or hostname)
+#   SITE_PORT=...                optional HTTPS port (default 443)
 #   ACME_CA=... ACME_PROFILE=... optional (staging CA, "shortlived" for IPs)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,7 +23,7 @@ tar czf - --exclude=node_modules --exclude=.git --exclude=docs/private --exclude
   | remote 'tar xzf - -C ~/atlas'
 
 echo "==> Configuring"
-remote "SITE_ADDRESS='$SITE_ADDRESS' ACME_CA='${ACME_CA:-}' ACME_PROFILE='${ACME_PROFILE:-}' bash -s" <<'REMOTE'
+remote "SITE_ADDRESS='$SITE_ADDRESS' SITE_PORT='${SITE_PORT:-}' ACME_CA='${ACME_CA:-}' ACME_PROFILE='${ACME_PROFILE:-}' bash -s" <<'REMOTE'
 set -euo pipefail
 cd ~/atlas/infra
 # docker compose plugin (user-local) if the host doesn't have it
@@ -42,6 +43,7 @@ set_var() { # upsert KEY=VALUE, or delete the key when VALUE is empty
   mv .env.tmp .env; chmod 600 .env
 }
 set_var SITE_ADDRESS "$SITE_ADDRESS"
+set_var SITE_PORT "$SITE_PORT"
 set_var ACME_CA "$ACME_CA"
 set_var ACME_PROFILE "$ACME_PROFILE"
 REMOTE

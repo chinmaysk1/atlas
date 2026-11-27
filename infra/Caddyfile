@@ -1,11 +1,12 @@
-# SITE_ADDRESS is the bare IP or the sslip.io hostname (see .env). Caddy redirects HTTP to HTTPS itself.
+# SITE_ADDRESS is the bare IP or the sslip.io hostname, SITE_PORT the HTTPS port (see .env).
+# Port 80 stays with Caddy for ACME http-01 and redirects HTTP to the HTTPS port.
 {
 	# Clients send no SNI when connecting to a bare IP, and inside Docker Caddy can't match the
 	# certificate by local address, so handshakes without SNI need this.
 	default_sni {$SITE_ADDRESS}
 }
 
-{$SITE_ADDRESS} {
+{$SITE_ADDRESS}:{$SITE_PORT:443} {
 	tls {
 		issuer acme {
 			dir {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
