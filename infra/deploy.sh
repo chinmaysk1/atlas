@@ -48,5 +48,7 @@ REMOTE
 
 echo "==> Building and starting"
 remote 'cd ~/atlas/infra && docker compose -p atlas up -d --build'
+# The Caddyfile is a single-file bind mount; tar replaces the file, so recreate caddy to pick it up.
+remote 'cd ~/atlas/infra && docker compose -p atlas up -d --force-recreate --no-deps caddy'
 remote 'cd ~/atlas/infra && docker compose -p atlas ps'
 echo "==> Done. Setup code (first run only) is in the server container: /data/setup-code.txt"
