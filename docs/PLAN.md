@@ -44,7 +44,7 @@ A private app (desktop browser + iPhone, one user) that works as the user's seco
 **Platform and hosting**
 - Name: **Atlas**. Phone = installable web app (PWA), no native app.
 - Host: the user's Oracle VM (a shared box, Ubuntu 22.04, aarch64, 2 vCPU, 11 GB RAM, Docker installed). Address, SSH access and the services already running there: see docs/private/HOST.md. Never touch or restart those.
-- Access: the VM's address with username + password login. PWAs and secure cookies need HTTPS, so serve HTTPS on that address: Caddy with a Let's Encrypt IP-address certificate if issuance works, otherwise an sslip.io hostname with a normal LE certificate (see docs/private/HOST.md). Plain HTTP only redirects.
+- Access: the VM's address with username + password login. PWAs and secure cookies need HTTPS, so serve HTTPS on that address, on Atlas's own port (see §9): Caddy with a Let's Encrypt IP-address certificate if issuance works, otherwise an sslip.io hostname with a normal LE certificate (see docs/private/HOST.md). Plain HTTP only redirects.
 - Agent jobs that run while the user is away run ON THE VM: Claude Code + Codex CLIs signed in with the user's subscriptions, on a schedule.
 
 ## 2. Views and acceptance (screens in `docs/design/screens/`)
@@ -174,7 +174,7 @@ Unit-test the engine with a fixture table: "Blind-test the new voice clips" → 
 
 - Account: on first visit Atlas shows "Create your account". The user picks their own username and password (argon2id). The screen is gated by a one-time **setup code** that the server generates on first boot and writes to the VM logs + `/data/setup-code.txt` on the data volume. The overseer hands it to the user, so nobody else can claim the account. Setup closes for good after use.
 - Stay logged in: one login per device is enough. Session cookie is httpOnly, Secure, SameSite=Lax, with a 1-year sliding expiry (refreshed on use) that lasts until explicit logout. Settings lists signed-in devices with Sign out. Login is rate-limited with lockout. CSRF protection on mutating REST routes.
-- Only 80/443 (Caddy) open for Atlas. The app, Postgres and the runner aren't published on host ports. Check the Oracle security list and `iptables`/`ufw`; Oracle images often block 80/443 in iptables by default.
+- Atlas serves HTTPS on its own port (3002, like the user's other services; user's choice 2026-11-27), and keeps port 80 for certificate renewal + redirect. Only those two are open for Atlas. The app, Postgres and the runner aren't published on host ports. Check the Oracle security list and `iptables`/`ufw`; Oracle images often block 80/443 in iptables by default.
 - Backups: nightly `pg_dump` (gzip) + world asset folder, 14-day rotation on the VM. Do a restore drill in Phase 7.
 - Secrets live in `infra/.env` on the VM (never committed). `.env.example` in the repo.
 - **The repo is PUBLIC on GitHub** (user's choice). Never commit secrets, tokens, the VM's IP/SSH details, the host's service list or personal data. Host-specific notes live in `docs/private/` (gitignored). Before every push: run a secret scan (gitleaks if available, otherwise a grep for keys, tokens, IPs and emails) and check the staged file list.
@@ -218,7 +218,7 @@ Unit-test the engine with a fixture table: "Blind-test the new voice clips" → 
 1. **Approve the P1 look slice** (the main gate).
 2. Create the Atlas account (own username + password) with the one-time setup code the overseer provides.
 3. Approve the one-time Claude Code + Codex CLI logins on the VM (the agent starts them; the user clicks approve).
-4. If the Oracle security list blocks 80/443 and the agent can't open it via CLI: open them in the Oracle Cloud console (the agent will give exact steps).
+4. If the Oracle security list blocks Atlas's ports and the agent can't open it via CLI: open them in the Oracle Cloud console (the agent will give exact steps).
 5. Add Atlas to the iPhone home screen (Safari → Share → Add to Home Screen).
 6. Review the first import batch in the review queue.
 7. ~~GitHub~~ Decided: public repo `atlas` on the user's GitHub (2026-11-26).

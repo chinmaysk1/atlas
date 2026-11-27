@@ -5,10 +5,11 @@ services:
     image: caddy:2.11-alpine
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      - "80:80" # ACME http-01 + redirect to the HTTPS port
+      - "${SITE_PORT:-443}:${SITE_PORT:-443}"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS}
+      SITE_PORT: ${SITE_PORT:-443}
       ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
       ACME_PROFILE: ${ACME_PROFILE:-classic}
     volumes:
@@ -27,7 +28,7 @@ services:
     environment:
       DATABASE_URL: postgres://atlas:${POSTGRES_PASSWORD}@postgres:5432/atlas
       SESSION_SECRET: ${SESSION_SECRET}
-      PUBLIC_ORIGIN: https://${SITE_ADDRESS}
+      PUBLIC_ORIGIN: https://${SITE_ADDRESS}:${SITE_PORT:-443}
       TRUST_PROXY: "true"
       COOKIE_SECURE: "true"
     volumes:
