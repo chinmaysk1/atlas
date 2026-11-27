@@ -354,8 +354,10 @@ export class Terrain {
         const k = (r * V + c) * 3;
         pos[k] = x; pos[k + 1] = y; pos[k + 2] = z;
         ymin = Math.min(ymin, y); ymax = Math.max(ymax, y);
-        const hx0 = h[sr * G + sc - 1]!, hx1 = h[sr * G + sc + 1]!, hz0 = h[(sr - 1) * G + sc]!, hz1 = h[(sr + 1) * G + sc]!;
-        const dx = ((toY(hx1) - toY(hx0)) / (2 * step)) * ef, dz = ((toY(hz1) - toY(hz0)) / (2 * step)) * ef;
+        // normals over the same spacing as the drawn grid, so detail the mesh can't show doesn't alias
+        const c0 = Math.max(0, sc - stride), c1 = Math.min(G - 1, sc + stride), r0 = Math.max(0, sr - stride), r1 = Math.min(G - 1, sr + stride);
+        const dx = ((toY(h[sr * G + c1]!) - toY(h[sr * G + c0]!)) / ((c1 - c0) * step)) * ef;
+        const dz = ((toY(h[r1 * G + sc]!) - toY(h[r0 * G + sc]!)) / ((r1 - r0) * step)) * ef;
         const l = Math.hypot(dx, 1, dz);
         nor[k] = -dx / l; nor[k + 1] = 1 / l; nor[k + 2] = -dz / l;
       }

@@ -101,7 +101,7 @@ export class World {
     this.labels.onClick = (id) => this.pick(id);
     this.labels.onHover = (id) => this.setHover(id);
     this.pins.onClick = (pinId, placeId) => this.emit('pin', { pinId, placeId });
-    this.terrain.lodK = this.phone ? 2.3 : 3.0;
+    this.terrain.lodK = this.phone ? 2.6 : 3.0;
     this.terrain.buildBudgetMs = this.phone ? 4 : 6;
     this.trees.cap = this.phone ? 600 : 1000;
 

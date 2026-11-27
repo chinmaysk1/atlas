@@ -62,11 +62,13 @@ export class Pins {
     cand.sort((a, b) => a.z - b.z);
     const far = dist > 900;
     const rects: [number, number, number, number][] = [];
-    for (const c of cand) {
+    const dots = cand.map((c) => [c.x - 8, c.y - 8, c.x + 8, c.y + 8] as const);
+    for (const [ci, c] of cand.entries()) {
       const p = c.p;
       if (!p.w) p.w = (p.el.querySelector('.pin-card') as HTMLElement).offsetWidth || 150;
       const r: [number, number, number, number] = [c.x - p.w / 2 - 6, c.y - 62, c.x + p.w / 2 + 6, c.y + 6];
-      const crowded = far || rects.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
+      const hit = (q: readonly number[]) => r[0] < q[2]! && r[2] > q[0]! && r[1] < q[3]! && r[3] > q[1]!;
+      const crowded = far || rects.some(hit) || dots.some((q, di) => di !== ci && hit(q));
       if (!crowded) rects.push(r);
       p.el.classList.remove('off');
       p.el.classList.toggle('dot', crowded);
