@@ -30,6 +30,17 @@ for (const s of ['spotter']) {
     shots.push({ key: `${s}:${view}:${pal}`, query: `scene=${s}&view=${view}&pal=${pal}` });
 }
 
+// PREVIEW=1: write the curated preview set as JPEG into packages/world/previews/
+const PREVIEWS: [string, string][] = [
+  ['ring-campus', 'asset=ring-campus&view=close&pal=day'],
+  ['calpoly-campus', 'asset=calpoly-campus&view=close&pal=day'],
+  ['stadium-bowl', 'asset=stadium-bowl&view=close&pal=day'],
+  ['p-letter', 'asset=p-letter&view=district&pal=day'],
+  ['market-hall', 'asset=market-hall&view=close&pal=day'],
+  ['spotter', 'scene=spotter&view=flyin&pal=day'],
+  ['spotter-garage', 'scene=spotter&view=close&pal=day'],
+  ['spotter-night', 'scene=spotter&view=flyin&pal=night'],
+];
 const filters = process.argv.slice(2);
 const selected = filters.length ? shots.filter((s) => filters.some((f) => s.key === f || s.key.startsWith(f + ':'))) : shots;
 
@@ -43,6 +54,18 @@ page.on('console', (m) => {
 });
 page.on('pageerror', (e) => console.log('pageerror:', e.message));
 let gpuLogged = false;
+if (process.env.PREVIEW) {
+  const dir = join(root, 'previews');
+  mkdirSync(dir, { recursive: true });
+  for (const [name, query] of PREVIEWS) {
+    await page.goto(`${base}?${query}&shot=1`);
+    await page.waitForFunction(() => (window as unknown as { __ready?: boolean }).__ready === true, null, { timeout: 60000 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(dir, name + '.jpg'), type: 'jpeg', quality: 86 });
+    console.log('preview', name);
+  }
+  selected.length = 0;
+}
 for (const s of selected) {
   await page.goto(`${base}?${s.query}&shot=1`);
   await page.waitForFunction(() => (window as unknown as { __ready?: boolean }).__ready === true, null, { timeout: 60000 });

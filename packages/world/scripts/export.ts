@@ -91,7 +91,8 @@ async function main() {
     await doc.transform(reorder({ encoder: MeshoptEncoder }), quantize(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
     const bin = await io.writeBinary(doc);
     writeFileSync(join(outDir, `${name}.glb`), bin);
-    const prevPath = `previews/${name}.jpg`;
+    const ALIAS: Record<string, string> = { 'kart-track': 'spotter', 'pit-garage': 'spotter-garage', 'sim-rig': 'spotter-garage' };
+    const prevPath = `previews/${ALIAS[name] ?? name}.jpg`;
     manifest[name] = {
       glb: `assets/${name}.glb`,
       kind: def.kind,

@@ -20,7 +20,7 @@ export function buildMarketHall() {
   // front arcade facade (arched openings) + glass recessed behind
   const nA = 15;
   b.add('offwhite', archWall(L, H1, 0.9, nA, 3.6, 5.2, 0.35), T(0, 0, zf - 0.45));
-  b.add('window-lit', box(L - 1, 5.4, 0.1), T(0, 0.3, zf - 1.6)); // market interior glows at night
+  b.add('window-lit', box(L - 1, 5.4, 0.1), T(0, 0.3, zf - 1.02)); // market interior glows at night
   b.add('concrete', box(L, 0.35, 2.2), T(0, 0, zf - 1.0), { ao: 'flat' });
   // arch keystones/trim: thin white band at springing + cornices
   b.add('white', box(L + 0.3, 0.45, 1.1, 0.12, 1), T(0, H1, zf - 0.45));

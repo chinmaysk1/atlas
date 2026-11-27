@@ -35,7 +35,7 @@
     "height": 24.6,
     "tris": 41390,
     "drawCalls": 13,
-    "preview": null,
+    "preview": "previews/calpoly-campus.jpg",
     "drape": false
   },
   "grandstand": {
@@ -87,7 +87,7 @@
     "height": 0.9,
     "tris": 5672,
     "drawCalls": 6,
-    "preview": null,
+    "preview": "previews/spotter.jpg",
     "drape": false
   },
   "kart-white": {
@@ -124,9 +124,9 @@
       65
     ],
     "height": 51.5,
-    "tris": 14288,
-    "drawCalls": 14,
-    "preview": null,
+    "tris": 14276,
+    "drawCalls": 13,
+    "preview": "previews/market-hall.jpg",
     "drape": false
   },
   "p-letter": {
@@ -139,7 +139,7 @@
     "height": 0.7,
     "tris": 4432,
     "drawCalls": 1,
-    "preview": null,
+    "preview": "previews/p-letter.jpg",
     "drape": true
   },
   "pit-garage": {
@@ -152,7 +152,7 @@
     "height": 8.2,
     "tris": 4048,
     "drawCalls": 11,
-    "preview": null,
+    "preview": "previews/spotter-garage.jpg",
     "drape": false
   },
   "race-control": {
@@ -178,7 +178,7 @@
     "height": 19.6,
     "tris": 57834,
     "drawCalls": 12,
-    "preview": null,
+    "preview": "previews/ring-campus.jpg",
     "drape": false
   },
   "sim-rig": {
@@ -191,7 +191,7 @@
     "height": 1.6,
     "tris": 980,
     "drawCalls": 4,
-    "preview": null,
+    "preview": "previews/spotter-garage.jpg",
     "drape": false
   },
   "stadium-bowl": {
@@ -204,7 +204,7 @@
     "height": 35.2,
     "tris": 16202,
     "drawCalls": 11,
-    "preview": null,
+    "preview": "previews/stadium-bowl.jpg",
     "drape": false
   },
   "start-gantry": {

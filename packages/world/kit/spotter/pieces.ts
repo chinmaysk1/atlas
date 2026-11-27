@@ -120,7 +120,7 @@ export function buildPitGarage() {
   b.add('metal', cyl(0.32, 0.32, 6.8, 16), TR(0, OPEN_H - 0.25, zf - 0.85, 0, 0, HALF_PI));
   b.add('window-lit', box(6, 0.12, 0.5), T(0, H - 0.25, 0), { ao: 'flat' });
   b.add('window-lit', box(6, 0.12, 0.5), T(0, H - 0.25, -3), { ao: 'flat' });
-  b.add('offwhite', box(8.2, H - 0.4, 0.1), T(0, 0.16, -zf + 0.46)); // inner back wall face
+  b.add('window-lit', box(8.2, H - 0.4, 0.1), T(0, 0.16, -zf + 0.46)); // bright inner back wall (glows at night)
   b.add('wood', box(3.2, 1.6, 0.06, 0.02, 1), T(-1.6, 1.6, -zf + 0.54)); // tool board
   for (let i = 0; i < 3; i++) b.add('metal', box(1.8, 0.05, 0.5), T(2.4, 0.6 + i * 0.75, -zf + 0.8)); // shelving
   for (const sx of [1.55, 3.25]) b.add('metal', box(0.05, 2.2, 0.5), T(sx, 0.16, -zf + 0.8));
