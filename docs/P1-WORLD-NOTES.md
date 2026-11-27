@@ -26,6 +26,14 @@ Branch `p1-world` in `~/atlas`. Scope: terrain bake, World engine, map UI, fixtu
 - Desktop 1440x900: region 52 fps (one 233 ms hitch while chunks stream), district 60 fps (104 calls, 841k tris), place 60 fps (44 calls, 328k tris).
 - Phone 390x844 DPR 3 (pixel ratio capped at 2) + 4x CPU throttle: region 57 fps (91 calls, 338k tris), district 57 fps (62 calls, 454k tris), place 56 fps (34 calls, 224k tris). 5 textures.
 
+## Overseer review round (2026-11-27)
+- Trees: re-baked as clumps on north slopes and along drainages (51k candidates), 380 per clearing desktop / 220 phone, kit-like round canopy, hidden beyond 4.2 km.
+- Region and district views are fitted to the areas / landmark boxes (`fitView`); fog mutes harder (50% desaturate, 30% haze), revealed land is richer.
+- Cal Poly campus moved to 35.301,-120.6628 (pad re-baked), scaled 1.6x; P scaled 3.2x and the district faces it; labels sit on landmarks; course pins sit on campus buildings.
+- Night: slate land with a moonlit lift on revealed land, deep-blue water, warm light pools at distance, lit windows.
+- Arcs: SVG overlay. Projected 3D parabola when both ends are on screen; otherwise a curve to the screen edge toward the target with a glass chip, kept clear of the sheet and controls.
+- Perf with `--force_high_performance_gpu` (RTX 3060): 60 fps in every view on desktop and phone emulation; phone district 66 calls / 468k tris.
+
 ## Known gaps / next
 - Desktop district draws ~840k triangles (fine at 60 fps; lower `lodK` if needed).
 - Clouds over fogged land from the prototype aren't ported.
