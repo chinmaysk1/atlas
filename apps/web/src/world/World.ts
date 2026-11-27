@@ -46,7 +46,10 @@ export class World {
   private clearings = new Clearings();
   private labels: Labels;
   private pins: Pins;
-  private arcs = new Arcs();
+  private arcs: Arcs;
+  private lmBoxes: { owner: string; box: THREE.Box3 }[] = [];
+  private glows: THREE.Sprite[] = [];
+  private glowBase = 0;
   private hemi = new THREE.HemisphereLight();
   private sun = new THREE.DirectionalLight();
   private sunDir = new THREE.Vector3(0, 1, 0);
@@ -98,12 +101,13 @@ export class World {
     };
     this.labels = new Labels(overlay);
     this.pins = new Pins(overlay);
+    this.arcs = new Arcs(overlay, (id) => this.pick(id));
     this.labels.onClick = (id) => this.pick(id);
     this.labels.onHover = (id) => this.setHover(id);
     this.pins.onClick = (pinId, placeId) => this.emit('pin', { pinId, placeId });
     this.terrain.lodK = this.phone ? 2.6 : 3.0;
     this.terrain.buildBudgetMs = this.phone ? 4 : 6;
-    this.trees.cap = this.phone ? 600 : 1000;
+    this.trees.cap = this.phone ? 220 : 380;
 
     const pm = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -114,7 +118,7 @@ export class World {
     this.sun.shadow.normalBias = 0.4;
     this.sun.shadow.camera.near = 10;
     this.sun.shadow.camera.far = 6000;
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.terrain.group, this.trees.group, this.arcs.group);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.terrain.group, this.trees.group);
 
     canvas.addEventListener('pointermove', this.onMove);
     canvas.addEventListener('pointerdown', this.onDown);
@@ -188,6 +192,7 @@ export class World {
     const y = this.padY(x, z);
     o.position.set(x, y, z);
     o.rotation.y = l.heading ?? 0;
+    o.scale.setScalar(l.scale ?? 1);
     let draped = false;
     o.traverse((m) => (draped ||= !!m.userData.drape));
     if (draped && l.heading == null) {
@@ -210,11 +215,26 @@ export class World {
     this.scene.add(o);
     o.updateMatrixWorld(true);
     this.drape();
+    const box = new THREE.Box3().setFromObject(o);
+    this.lmBoxes.push({ owner: l.owner, box });
     if (!draped) {
       this.castShadows(o);
       this.addBlob(o);
       this.addCatcher(o);
+      this.addGlow(box);
     }
+  }
+
+  /** Soft warm light pool around a landmark, shown at night so landmarks read from afar. */
+  private addGlow(box: THREE.Box3) {
+    const s = box.getSize(new THREE.Vector3());
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffcf8a', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false }));
+    const r = Math.max(s.x, s.z) * 2.6;
+    sp.scale.set(r, r, 1);
+    sp.position.set((box.min.x + box.max.x) / 2, box.min.y + s.y * 0.6, (box.min.z + box.max.z) / 2);
+    sp.renderOrder = 6;
+    this.scene.add(sp);
+    this.glows.push(sp);
   }
 
   private castShadows(o: THREE.Object3D) {
@@ -308,6 +328,7 @@ export class World {
       c.renderOrder = 3;
       g.add(c);
     }
+    this.addGlow(new THREE.Box3().setFromObject(merged));
     if (shadowBox) {
       const helper = new THREE.Object3D();
       shadowBox.applyMatrix4(g.matrixWorld);
@@ -325,7 +346,8 @@ export class World {
     const defs: LabelDef[] = [];
     for (const p of this.placed.values()) {
       const lift = p.e.labelY ?? (p.e.kind === 'area' ? 60 : p.e.kind === 'district' ? 45 : 4);
-      defs.push({ id: p.e.id, kind: p.e.kind, text: p.e.name, x: p.x, z: p.z, lift, clickable: true, area: areaOf(p.e.id) });
+      const [lx, lz] = p.e.labelAt ? this.toXZ(p.e.labelAt.lat, p.e.labelAt.lon) : [p.x, p.z];
+      defs.push({ id: p.e.id, kind: p.e.kind, text: p.e.name, x: lx, z: lz, lift, clickable: true, area: areaOf(p.e.id) });
     }
     for (const g of this.data.geo) {
       const [x, z] = this.toXZ(g.lat, g.lon);
@@ -345,9 +367,12 @@ export class World {
       if (!pos) {
         const n = counts.get(p.e.id) ?? 0;
         counts.set(p.e.id, n + 1);
-        const a = n * 2.1 + 0.6, r = 55;
+        const a = n * 2.1 + 0.6, r = n ? 30 : 0;
         const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
-        pos = new THREE.Vector3(x, this.terrain.groundY(x, z) + 10, z);
+        // sit on the building under the place (landmark top), else just above the ground
+        const under = this.lmBoxes.find((b) => x >= b.box.min.x && x <= b.box.max.x && z >= b.box.min.z && z <= b.box.max.z);
+        const top = under ? Math.min(under.box.max.y, under.box.min.y + 40) + 4 : this.terrain.groundY(x, z) + 10;
+        pos = new THREE.Vector3(x, top, z);
       }
       defs.push({ id: pin.id, placeId: pin.placeId, title: pin.title, type: pin.type, done: pin.done, pos: pos.clone() });
     }
@@ -360,27 +385,59 @@ export class World {
   }
 
   // ---------- views ----------
+  /** Finds the distance that fits world points inside the screen (with room for the UI). */
+  private fitView(pts: THREE.Vector3[], polar: number, az: number, margin = 0.8, minDist = 400): View {
+    const box = new THREE.Box3().setFromPoints(pts);
+    const target = box.getCenter(new THREE.Vector3());
+    target.y = this.terrain.groundY(target.x, target.z);
+    const cam = new THREE.PerspectiveCamera(this.rig.camera.fov, this.size.w / this.size.h, 1, 1e6);
+    const v = new THREE.Vector3();
+    const fits = (d: number) => {
+      cam.position.copy(target).add(new THREE.Vector3().setFromSpherical(new THREE.Spherical(d, polar, az)));
+      cam.lookAt(target);
+      cam.updateMatrixWorld();
+      return pts.every((p) => {
+        v.copy(p).project(cam);
+        return v.z < 1 && Math.abs(v.x) < margin && v.y < margin - 0.1 && v.y > -margin;
+      });
+    };
+    let lo = minDist, hi = 90000;
+    if (fits(lo)) return { target, dist: lo, polar, az };
+    for (let i = 0; i < 28; i++) {
+      const mid = Math.sqrt(lo * hi);
+      if (fits(mid)) hi = mid;
+      else lo = mid;
+    }
+    return { target, dist: hi, polar, az };
+  }
+
   regionView(): View {
     const portrait = this.size.w / this.size.h < 0.8;
-    const ix = this.terrain.index;
-    const [cx, cz] = this.toXZ((ix.bbox.north + ix.bbox.south) / 2 + 0.012, (ix.bbox.east + ix.bbox.west) / 2 + 0.005);
-    const aspect = this.size.w / this.size.h;
-    if (portrait) return { target: new THREE.Vector3(cx + 600, 0, cz + 1500), dist: 26500, polar: 0.62, az: 1.02 };
-    return { target: new THREE.Vector3(cx, 0, cz), dist: 21500 * Math.min(1.6, Math.max(1, 1.5 / aspect)), polar: 0.74, az: -0.1 };
+    const pts: THREE.Vector3[] = [];
+    for (const p of this.placed.values()) {
+      if (p.e.kind !== 'area') continue;
+      const r = (p.e.revealRadius ?? 1200) * 0.8;
+      for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]] as const) pts.push(new THREE.Vector3(p.x + dx, 0, p.z + dz));
+    }
+    const rock = this.data.geo.find((g) => g.text === 'Morro Rock');
+    if (rock) {
+      const [x, z] = this.toXZ(rock.lat, rock.lon);
+      pts.push(new THREE.Vector3(x - 600, 0, z));
+    }
+    return portrait ? this.fitView(pts, 0.6, 1.02, 0.86) : this.fitView(pts, 0.72, -0.1, 0.82);
   }
 
   private areaView(id: string): View {
-    const p = this.placed.get(id)!;
-    const kids = [...this.placed.values()].filter((q) => q.e.parent === id || this.placed.get(q.e.parent ?? '')?.e.parent === id);
-    const lms = this.data.landmarks.filter((l) => l.owner === id || kids.some((k) => k.e.id === l.owner)).map((l) => {
-      const [x, z] = this.toXZ(l.lat, l.lon);
-      return { x, z };
-    });
-    const pts = [p, ...kids, ...lms];
-    const cx = pts.reduce((a, q) => a + q.x, 0) / pts.length, cz = pts.reduce((a, q) => a + q.z, 0) / pts.length;
-    const spread = Math.max(400, ...pts.map((q) => Math.hypot(q.x - cx, q.z - cz)));
-    const phoneK = this.size.w / this.size.h < 0.8 ? 1.5 : 1;
-    return { target: new THREE.Vector3(cx, this.terrain.groundY(cx, cz), cz), dist: Math.max(1350, spread * 2.1) * phoneK, polar: 0.9, az: AREA_AZ[id] ?? -0.62 };
+    const kids = new Set([id, ...[...this.placed.values()].filter((q) => this.areaOf(q.e.id) === id).map((q) => q.e.id)]);
+    const pts: THREE.Vector3[] = [];
+    for (const b of this.lmBoxes) {
+      if (!kids.has(b.owner)) continue;
+      const { min, max } = b.box;
+      for (const x of [min.x, max.x]) for (const z of [min.z, max.z]) pts.push(new THREE.Vector3(x, max.y, z), new THREE.Vector3(x, min.y, z));
+    }
+    for (const q of this.placed.values()) if (q.e.kind === 'place' && kids.has(q.e.id)) pts.push(new THREE.Vector3(q.x, q.y + 40, q.z));
+    const portrait = this.size.w / this.size.h < 0.8;
+    return this.fitView(pts, 0.9, AREA_AZ[id] ?? -0.62, portrait ? 0.84 : 0.76, 650);
   }
 
   private placeView(id: string): View {
@@ -462,6 +519,8 @@ export class World {
     fogUniforms.uFogAmt.value = pal.fogAmt;
     this.trees.setColors(`#${this.lib.get('tree-leaf').color.getHexString()}`, `#${this.lib.get('tree-trunk').color.getHexString()}`);
     this.updatePads();
+    this.glowBase = id === 'night' ? 0.32 : id === 'dusk' ? 0.12 : 0;
+    this.terrain.setLift(pal.dark ? 0.55 : 0);
     for (const b of this.blobs) {
       const base = b.userData.base as THREE.Vector3, k = 0.06 * pal.shadow * Math.max(b.scale.x, b.scale.z) / 10;
       b.position.set(base.x - dir.x * k, base.y, base.z - dir.z * k);
@@ -480,7 +539,6 @@ export class World {
   setAccents(a: Accents) {
     this.accents = a;
     this.lib.setAccents(a);
-    this.arcs.setColor(a.primary);
   }
 
   /** Reveals land around an entity or a point with the ~1.2 s animation. */
@@ -630,17 +688,16 @@ export class World {
   }
 
   private updateArcs() {
-    if (!this.selected) return this.arcs.clear();
-    const a = this.placed.get(this.selected);
+    const a = this.selected ? this.placed.get(this.selected) : null;
     if (!a) return this.arcs.clear();
-    const pairs: [THREE.Vector3, THREE.Vector3][] = [];
+    const list: { id: string; name: string; from: THREE.Vector3; to: THREE.Vector3 }[] = [];
     for (const l of this.data.links) {
-      const other = l.from === this.selected ? l.to : l.to === this.selected ? l.from : null;
+      const other = l.from === a.e.id ? l.to : l.to === a.e.id ? l.from : null;
       const b = other ? this.placed.get(other) : null;
       if (!b) continue;
-      pairs.push([new THREE.Vector3(a.x, a.y + 30, a.z), new THREE.Vector3(b.x, this.terrain.groundY(b.x, b.z) + 24, b.z)]);
+      list.push({ id: b.e.id, name: b.e.name, from: new THREE.Vector3(a.x, a.y + 12, a.z), to: new THREE.Vector3(b.x, this.terrain.groundY(b.x, b.z) + 20, b.z) });
     }
-    this.arcs.show(pairs);
+    this.arcs.show(list);
   }
 
   // ---------- levels ----------
@@ -710,7 +767,6 @@ export class World {
     this.renderer.setSize(w, h, false);
     this.rig.camera.aspect = w / h;
     this.rig.camera.updateProjectionMatrix();
-    this.arcs.resize(w, h);
     this.labels.measure();
   }
 
@@ -746,12 +802,18 @@ export class World {
     }
     // haze and fog follow the zoom
     const near = dist * 1.15 + 800, far = dist * 4 + 12000;
-    this.terrain.setHaze(near, far, PALETTES[this.palette].dark ? 0.7 : 0.88);
+    this.terrain.setHaze(near, far, PALETTES[this.palette].dark ? 0.6 : 0.62);
     const fog = this.scene.fog as THREE.Fog;
     fog.near = near;
     fog.far = far * 1.3;
-    this.trees.group.visible = dist < 6500;
+    this.trees.group.visible = dist < 4200;
     this.updateShadow(dist);
+    // light pools only read from afar; up close they'd wash over the screen
+    const gk = this.glowBase * THREE.MathUtils.smoothstep(dist, 1800, 4500);
+    for (const g of this.glows) {
+      g.material.opacity = gk;
+      g.visible = gk > 0.005;
+    }
     // hover
     if (this.pointer?.dirty && !this.rig.flying) {
       this.pointer.dirty = false;
@@ -761,10 +823,10 @@ export class World {
     if (this.hoverTarget) this.terrain.setHover(this.hoverTarget.x, this.hoverTarget.z, this.hoverTarget.r, this.hoverAmt * (this.level === 'place' ? 0 : 1), this.accents.secondary);
 
     this.applyLevel();
-    this.arcs.update(now);
     this.renderer.render(this.scene, cam);
     this.labels.update(cam, this.size.w, this.size.h, this.level, dist, this.focusArea());
     this.pins.update(cam, this.size.w, this.size.h, this.selected, dist);
+    this.arcs.update(cam, this.size.w, this.size.h, now);
     if (this.compass) this.compass.style.transform = `rotate(${THREE.MathUtils.radToDeg(this.rig.az)}deg)`;
   };
 }
@@ -784,4 +846,21 @@ function blobTexture() {
   blobTex = new THREE.CanvasTexture(c);
   blobTex.colorSpace = THREE.SRGBColorSpace;
   return blobTex;
+}
+
+let glowTex: THREE.Texture | null = null;
+function glowTexture() {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,.55)');
+  gr.addColorStop(0.35, 'rgba(255,255,255,.2)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 128, 128);
+  glowTex = new THREE.CanvasTexture(c);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  return glowTex;
 }

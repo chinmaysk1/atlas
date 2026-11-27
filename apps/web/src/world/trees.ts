@@ -13,11 +13,12 @@ interface TreeRec {
 }
 
 function treeGeometry(): THREE.BufferGeometry {
-  const canopy = new THREE.IcosahedronGeometry(0.44, 1);
-  canopy.scale(1, 0.92, 1);
-  canopy.translate(0, 0.6, 0);
-  const trunk = new THREE.CylinderGeometry(0.05, 0.065, 0.26, 6, 1, true);
-  trunk.translate(0, 0.13, 0);
+  // smooth round canopy on a short trunk, like the kit's tree-round
+  const canopy = new THREE.IcosahedronGeometry(0.42, 2);
+  canopy.scale(1, 0.9, 1);
+  canopy.translate(0, 0.58, 0);
+  const trunk = new THREE.CylinderGeometry(0.045, 0.06, 0.24, 6, 1, true);
+  trunk.translate(0, 0.12, 0);
   const parts = [canopy.toNonIndexed(), trunk.toNonIndexed()];
   const pos: number[] = [], nor: number[] = [], part: number[] = [];
   parts.forEach((g, pi) => {
@@ -90,7 +91,7 @@ export class Trees {
       const mesh = new THREE.InstancedMesh(this.geo, this.mat, list.length);
       list.forEach((t, i) => {
         used.add(t);
-        const sz = t.s * 1.5;
+        const sz = t.s * 1.12;
         const wide = t.k === 2 ? 1.3 : t.k === 1 ? 0.78 : 1;
         s.set(sz * wide, sz * (t.k === 1 ? 1.35 : t.k === 2 ? 0.85 : 1), sz * wide);
         v.set(t.x, t.y - 0.3, t.z);

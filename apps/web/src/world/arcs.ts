@@ -1,67 +1,127 @@
-// Connection arcs (Line2) in the Primary color, drawn only for the selected place.
+// Connection arcs for the selected place, drawn as an SVG overlay: a parabolic lift in 3D,
+// projected each frame, fading at the screen edges, with a glass chip naming the other end.
 import * as THREE from 'three';
-import { Line2 } from 'three/addons/lines/Line2.js';
-import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
-import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 
-const SEG = 96;
+const N = 80;
+const SVG = 'http://www.w3.org/2000/svg';
+
+interface Arc {
+  id: string;
+  pts: THREE.Vector3[];
+  glow: SVGPathElement;
+  line: SVGPathElement;
+  chip: HTMLButtonElement;
+}
 
 export class Arcs {
-  readonly group = new THREE.Group();
-  private mats: LineMaterial[] = [];
-  private lines: Line2[] = [];
+  private svg: SVGSVGElement;
+  private list: Arc[] = [];
+  private v = new THREE.Vector3();
   private t0 = 0;
-  private color = new THREE.Color('#0a84ff');
 
-  show(pairs: [THREE.Vector3, THREE.Vector3][]) {
+  constructor(private root: HTMLElement, private onChip: (id: string) => void) {
+    this.svg = document.createElementNS(SVG, 'svg');
+    this.svg.classList.add('arcs');
+    root.prepend(this.svg);
+  }
+
+  show(list: { id: string; name: string; from: THREE.Vector3; to: THREE.Vector3 }[]) {
     this.clear();
-    for (const [a, b] of pairs) {
-      const span = a.distanceTo(b);
-      const H = Math.min(2200, span * 0.22);
-      const c1 = a.clone().lerp(b, 0.2), c2 = a.clone().lerp(b, 0.8);
-      c1.y += H;
-      c2.y += H;
-      const pts = new THREE.CubicBezierCurve3(a, c1, c2, b).getPoints(SEG).flatMap((p) => [p.x, p.y, p.z]);
-      for (const [w, o] of [[8, 0.16], [2.4, 0.95]] as const) {
-        const g = new LineGeometry();
-        g.setPositions(pts);
-        const m = new LineMaterial({ color: this.color, linewidth: w, transparent: true, opacity: o, depthWrite: false, worldUnits: false });
-        m.toneMapped = false;
-        m.resolution.set(innerWidth, innerHeight);
-        const l = new Line2(g, m);
-        l.renderOrder = 5;
-        l.frustumCulled = false;
-        g.instanceCount = 0;
-        this.group.add(l);
-        this.lines.push(l);
-        this.mats.push(m);
-      }
+    for (const l of list) {
+      const span = l.from.distanceTo(l.to);
+      const H = Math.max(140, span * 0.17);
+      const pts = Array.from({ length: N + 1 }, (_, i) => {
+        const t = i / N;
+        return l.from.clone().lerp(l.to, t).setY(l.from.y + (l.to.y - l.from.y) * t + 4 * H * t * (1 - t));
+      });
+      const glow = document.createElementNS(SVG, 'path');
+      glow.classList.add('arc-glow');
+      const line = document.createElementNS(SVG, 'path');
+      line.classList.add('arc-line');
+      this.svg.append(glow, line);
+      const chip = document.createElement('button');
+      chip.className = 'arc-chip';
+      chip.innerHTML = '<i></i><span></span>';
+      chip.querySelector('span')!.textContent = l.name;
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onChip(l.id);
+      });
+      this.root.appendChild(chip);
+      this.list.push({ id: l.id, pts, glow, line, chip });
     }
     this.t0 = performance.now();
   }
 
   clear() {
-    for (const l of this.lines) {
-      this.group.remove(l);
-      l.geometry.dispose();
+    for (const a of this.list) {
+      a.glow.remove();
+      a.line.remove();
+      a.chip.remove();
     }
-    for (const m of this.mats) m.dispose();
-    this.lines = [];
-    this.mats = [];
+    this.list = [];
   }
 
-  setColor(c: string) {
-    this.color.set(c);
-    for (const m of this.mats) m.color.set(c);
-  }
-
-  resize(w: number, h: number) {
-    for (const m of this.mats) m.resolution.set(w, h);
-  }
-
-  update(now: number) {
-    const t = Math.min(1, (now - this.t0) / 900);
-    const k = 1 - Math.pow(1 - t, 3);
-    for (const l of this.lines) (l.geometry as LineGeometry).instanceCount = Math.ceil(SEG * k);
+  update(camera: THREE.PerspectiveCamera, w: number, h: number, now: number) {
+    if (!this.list.length) return;
+    const k = 1 - Math.pow(1 - Math.min(1, (now - this.t0) / 900), 3);
+    const m = 34; // chip inset from the screen edge
+    const top = 76; // keep clear of the search bar row
+    const toScreen = (p: THREE.Vector3): [number, number, boolean] => {
+      this.v.copy(p).project(camera);
+      const behind = this.v.z > 1;
+      const x = this.v.x * (behind ? -1 : 1), y = this.v.y * (behind ? -1 : 1);
+      return [((x + 1) / 2) * w, ((1 - y) / 2) * h, !behind];
+    };
+    const onScreen = (x: number, y: number) => x >= m && x <= w - m && y >= top && y <= h - m;
+    for (const a of this.list) {
+      const [sx, sy, sFront] = toScreen(a.pts[0]!);
+      const [ex, ey, eFront] = toScreen(a.pts[N]!);
+      let d = '';
+      let chip: [number, number] | null = null;
+      if (sFront && eFront && onScreen(ex, ey)) {
+        // both ends visible: the projected 3D parabola
+        const upto = Math.max(2, Math.ceil(N * k));
+        for (let i = 0; i <= upto; i++) {
+          const [x, y, f] = toScreen(a.pts[i]!);
+          if (!f) continue;
+          d += `${d ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
+        }
+        if (k > 0.98) chip = [ex, ey - 18];
+      } else {
+        // target off screen: a soft curve from the place to the screen edge, toward the target
+        let dx = ex - sx, dy = ey - sy;
+        const len = Math.hypot(dx, dy) || 1;
+        dx /= len;
+        dy /= len;
+        let t = Infinity;
+        if (dx > 0) t = Math.min(t, (w - m - sx) / dx);
+        if (dx < 0) t = Math.min(t, (m - sx) / dx);
+        if (dy > 0) t = Math.min(t, (h - m - sy) / dy);
+        if (dy < 0) t = Math.min(t, (top - sy) / dy);
+        if (!Number.isFinite(t) || t < 40) t = 40;
+        const fx = sx + dx * t, fy = sy + dy * t;
+        // bulge upward (screen) for an arc feel
+        let nx = -dy, ny = dx;
+        if (ny > 0) [nx, ny] = [-nx, -ny];
+        const bulge = Math.min(160, t * 0.28);
+        const cx = (sx + fx) / 2 + nx * bulge, cy = (sy + fy) / 2 + ny * bulge;
+        const steps = 40, upto = Math.max(2, Math.ceil(steps * k));
+        for (let i = 0; i <= upto; i++) {
+          const u = i / steps, x = (1 - u) * (1 - u) * sx + 2 * u * (1 - u) * cx + u * u * fx, y = (1 - u) * (1 - u) * sy + 2 * u * (1 - u) * cy + u * u * fy;
+          d += `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
+        }
+        if (k > 0.98) chip = [fx, fy];
+      }
+      a.glow.setAttribute('d', d);
+      a.line.setAttribute('d', d);
+      a.chip.classList.toggle('on', !!chip);
+      if (chip) {
+        const cw = a.chip.offsetWidth || 100, chH = 24;
+        const x = Math.min(w - cw / 2 - 12, Math.max(cw / 2 + 12, chip[0]));
+        const y = Math.min(h - chH / 2 - 12, Math.max(top - 10, chip[1]));
+        a.chip.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translate(-50%,-50%)`;
+      }
+    }
   }
 }

@@ -24,6 +24,8 @@ export interface WorldEntity {
   revealRadius?: number;
   /** Label lift in meters above the ground. */
   labelY?: number;
+  /** Where the label sits, if not at the anchor (e.g. on the area's landmark). */
+  labelAt?: { lat: number; lon: number };
 }
 
 /** A landmark model placed at a geo anchor. Clicking it selects `owner`. */
@@ -34,6 +36,8 @@ export interface WorldLandmark {
   lon: number;
   /** Heading in radians (three.js rotY). */
   heading?: number;
+  /** Uniform scale (default 1). */
+  scale?: number;
 }
 
 export interface WorldLink {

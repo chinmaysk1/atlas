@@ -38,8 +38,8 @@ float fwReveal(vec2 xz){
 /** Muted look for unrevealed land: about 30% desaturated with a faint haze. */
 vec3 fwMute(vec3 col, vec2 xz, float amt){
   float l = dot(col, vec3(.3, .59, .11));
-  vec3 w = mix(col, vec3(l), .36);
-  w = mix(w, uHaze, .2);
+  vec3 w = mix(col, vec3(l), .5);
+  w = mix(w, uHaze, .3);
   w += (fwb(xz / 1800. + vec2(uTime * .004, 0.)) - .5) * .025;
   return mix(col, w, amt);
 }

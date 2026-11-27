@@ -20,7 +20,7 @@ const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, has
 
 const browser = await chromium.launch({
   headless: !process.argv.includes('--headed'),
-  args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader=false'],
+  args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
 });
 
 async function open(ctxOpts, palette = 'day') {
@@ -72,6 +72,17 @@ const shots = {
     await page.getByRole('tab', { name: 'Tasks' }).click();
     await page.waitForTimeout(400);
     await page.screenshot({ path: join(OUT, `${name}-spotter-tasks.png`) });
+    await ctx.close();
+  },
+  async placeNight() {
+    const { ctx, page } = await open(DESKTOP, 'night');
+    await W(page, () => window.__atlas.select('spotter'));
+    await settle(page, 1500);
+    await W(page, () => { window.__atlas.rig.orbit = null; });
+    await page.screenshot({ path: join(OUT, 'v3-place-spotter-night.png') });
+    await W(page, () => { const w = window.__atlas; w.rig.orbit = null; w.flyTo('projects', 10); });
+    await settle(page, 1500);
+    await page.screenshot({ path: join(OUT, 'v2-district-projects-night.png') });
     await ctx.close();
   },
   async arcs(o = DESKTOP, name = 'v8-arcs') {

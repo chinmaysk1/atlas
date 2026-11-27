@@ -33,7 +33,7 @@ export const H_OFFSET = -100;
 export const SITES = [
   { id: 'projects', lat: 35.3592, lon: -120.821, pad: { r: 190, blend: 140 }, patch: 1300 },
   { id: 'spotter', lat: 35.3592, lon: -120.8144, pad: { r: 120, blend: 110 }, patch: 0 },
-  { id: 'academics', lat: 35.2995, lon: -120.6642, pad: { r: 230, blend: 170, strength: 0.85 }, patch: 1500 },
+  { id: 'academics', lat: 35.301, lon: -120.6628, pad: { r: 250, blend: 180, strength: 0.9 }, patch: 1500 },
   { id: 'stadium', lat: 35.2984, lon: -120.665, pad: { r: 95, blend: 70 }, patch: 0 },
   { id: 'p-letter', lat: 35.3085, lon: -120.653, pad: null, patch: 500 },
   { id: 'personal', lat: 35.2797, lon: -120.6627, pad: { r: 80, blend: 80 }, patch: 1100 },

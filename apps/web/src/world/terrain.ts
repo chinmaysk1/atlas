@@ -78,6 +78,7 @@ uniform vec4 uPad[4];
 uniform vec4 uPadR[4];
 uniform vec3 uPadC[4];
 uniform int uNPad;
+uniform float uLift;
 varying vec3 vW;
 varying vec3 vN;
 varying float vDepth;
@@ -117,9 +118,10 @@ void main() {
   float wet = smoothstep(-aa, aa, sd);
   vec3 wc = mix(uShore, uDeep, smoothstep(0., 900., wd));
   col = mix(col, wc, wet);
-  // fog of war (water keeps its blue)
-  float fw = (1. - fwReveal(vW.xz)) * uFogAmt * (1. - wet * .75);
-  fw = max(fw, uOuter * uFogAmt);
+  // fog of war (water keeps its blue); dark palettes also lift revealed land like moonlight
+  float rv = fwReveal(vW.xz);
+  col = mix(col, col * 1.3 + vec3(.012, .018, .028), rv * uLift * (1. - wet));
+  float fw = max(1. - rv, uOuter) * uFogAmt * (1. - wet * .92);
   col = fwMute(col, vW.xz, fw);
   // hover
   float hv = uHover.w * (1. - smoothstep(uHover.z * .55, uHover.z, length(vW.xz - uHover.xy)));
@@ -177,6 +179,7 @@ export class Terrain {
       uPadR: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
       uPadC: { value: Array.from({ length: 4 }, () => new THREE.Color()) },
       uNPad: { value: 0 },
+      uLift: { value: 0 },
     };
     this.material = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG });
     this.material.side = THREE.DoubleSide;
@@ -226,6 +229,10 @@ export class Terrain {
     const e = THREE.MathUtils.degToRad(Math.max(35, el + 10));
     const a = THREE.MathUtils.degToRad((az - 135) * 0.4 + -135);
     (u.uLight!.value as THREE.Vector3).set(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)).normalize();
+  }
+
+  setLift(v: number) {
+    this.material.uniforms.uLift!.value = v;
   }
 
   /** Ground pads: center, size, heading (rotY), color. */

@@ -899,6 +899,75 @@
   box-shadow: 0 0 0 2px #1c1c1e, 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
+/* connection arcs (SVG) fade out at the screen edges */
+.arcs {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 64px, #000 calc(100% - 64px), transparent),
+    linear-gradient(transparent, #000 72px, #000 calc(100% - 64px), transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent, #000 64px, #000 calc(100% - 64px), transparent),
+    linear-gradient(transparent, #000 72px, #000 calc(100% - 64px), transparent);
+  mask-composite: intersect;
+}
+.arc-glow,
+.arc-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.arc-glow {
+  stroke-width: 8;
+  opacity: 0.16;
+}
+.arc-line {
+  stroke-width: 2.2;
+  opacity: 0.95;
+}
+.arc-chip {
+  all: unset;
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--fg);
+  background: var(--g-bg2);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 0.5px solid var(--g-edge);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 0.3s;
+  z-index: 2;
+}
+.arc-chip.on {
+  opacity: 1;
+}
+.arc-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.arc-chip:not(.on) {
+  pointer-events: none;
+}
+
 /* pins: glass hotspot cards */
 .pin {
   position: absolute;

@@ -309,7 +309,7 @@ function vnoise(x, y) {
 }
 {
   const recs = [];
-  const SP = 34;
+  const SP = 26;
   const [bx0, bz0] = toXZ(BBOX.north, BBOX.west), [bx1, bz1] = toXZ(BBOX.south, BBOX.east);
   const hAt = (x, z) => height(x, z, inPatch(x, z) ? 6 : 4);
   for (let gz = Math.ceil(bz0 / SP); gz * SP < bz1; gz++) for (let gx = Math.ceil(bx0 / SP); gx * SP < bx1; gx++) {
@@ -322,10 +322,15 @@ function vnoise(x, y) {
     if (h < 4) continue;
     const d = 12, sx = (hAt(x + d, z) - hAt(x - d, z)) / (2 * d), sz = (hAt(x, z + d) - hAt(x, z - d)) / (2 * d);
     const slope = Math.hypot(sx, sz), north = Math.max(0, sz) / (slope + 1e-4); // sz > 0: ground rises toward +z, so faces north
-    const clump = vnoise(x / 260, z / 260) * 0.65 + vnoise(x / 70, z / 70) * 0.35;
-    let p = smooth(0.06, 0.3, slope) * (0.25 + 0.75 * north) * 0.9 + smooth(0.55, 0.8, clump) * 0.5;
-    p *= smooth(0.42, 0.62, clump) * 1.2;
-    if (slope > 0.9) p *= 0.3;
+    // drainages: ground lower than its surroundings (concave), where oaks follow creeks
+    const R = 70, lap = (hAt(x + R, z) + hAt(x - R, z) + hAt(x, z + R) + hAt(x, z - R)) / 4 - h;
+    const creek = smooth(1.5, 7, lap);
+    const woodland = smooth(0.1, 0.32, slope) * smooth(0.25, 0.85, north);
+    // clumps with open gaps between them
+    const clump = vnoise(x / 180, z / 180) * 0.6 + vnoise(x / 55, z / 55) * 0.4;
+    const patchy = smooth(0.5, 0.72, clump);
+    let p = Math.max(woodland * 0.75, creek * 0.85) * patchy;
+    if (slope > 0.85) p *= 0.3;
     if (r3 > p) continue;
     const size = Math.round(Math.min(255, (5 + hash(gx + 1, gz + 2) * 4.5) * 20)); // size in m*20
     recs.push([Math.round(x), Math.round(z), Math.round((h - H_OFFSET) * 10), size, Math.floor(hash(gz, gx + 5) * 3)]);

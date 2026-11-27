@@ -26,31 +26,35 @@ export interface PlaceInfo {
   connected: Connection[];
 }
 
+const RING = { lat: 35.3592, lon: -120.821 };
+const CAMPUS = { lat: 35.301, lon: -120.6628 };
+const MARKET = { lat: 35.2797, lon: -120.6627 };
+
 const entities: WorldEntity[] = [
-  // areas
-  { id: 'projects', kind: 'area', name: 'Projects', lat: 35.3592, lon: -120.8177, revealRadius: 1750 },
-  { id: 'academics', kind: 'area', name: 'Academics', lat: 35.3005, lon: -120.6615, revealRadius: 1650 },
-  { id: 'personal', kind: 'area', name: 'Personal', lat: 35.2797, lon: -120.6627, revealRadius: 1150 },
-  // districts
-  { id: 'tech', kind: 'district', name: 'Tech district', parent: 'projects', lat: 35.3612, lon: -120.8200 },
-  { id: 'calpoly', kind: 'district', name: 'Cal Poly', parent: 'academics', lat: 35.3013, lon: -120.6640, labelY: 70 },
-  { id: 'downtown', kind: 'district', name: 'Downtown SLO', parent: 'personal', lat: 35.2812, lon: -120.6640 },
+  // areas (anchor = center of the revealed land; label on the main landmark)
+  { id: 'projects', kind: 'area', name: 'Projects', lat: 35.3592, lon: -120.8177, revealRadius: 1750, labelAt: RING, labelY: 70 },
+  { id: 'academics', kind: 'area', name: 'Academics', lat: 35.3025, lon: -120.6605, revealRadius: 1650, labelAt: CAMPUS, labelY: 80 },
+  { id: 'personal', kind: 'area', name: 'Personal', ...MARKET, revealRadius: 1150, labelY: 80 },
+  // districts (labels float above their landmark)
+  { id: 'tech', kind: 'district', name: 'Tech district', parent: 'projects', ...RING, labelY: 95 },
+  { id: 'calpoly', kind: 'district', name: 'Cal Poly', parent: 'academics', ...CAMPUS, labelY: 110 },
+  { id: 'downtown', kind: 'district', name: 'Downtown SLO', parent: 'personal', ...MARKET, labelY: 95 },
   // places
   { id: 'spotter', kind: 'place', name: 'Spotter', parent: 'tech', lat: 35.3592, lon: -120.8144, scene: 'spotter' },
-  { id: 'atlas', kind: 'place', name: 'Atlas', parent: 'tech', lat: 35.3592, lon: -120.821 },
-  { id: 'uiux', kind: 'place', name: 'UI/UX course', parent: 'calpoly', lat: 35.3006, lon: -120.6633 },
-  { id: 'csc365', kind: 'place', name: 'CSC 365', parent: 'calpoly', lat: 35.2989, lon: -120.6598 },
-  { id: 'market', kind: 'place', name: 'Farmers market', parent: 'downtown', lat: 35.2797, lon: -120.6627 },
+  { id: 'atlas', kind: 'place', name: 'Atlas', parent: 'tech', ...RING },
+  { id: 'uiux', kind: 'place', name: 'UI/UX course', parent: 'calpoly', lat: 35.3016, lon: -120.6617 },
+  { id: 'csc365', kind: 'place', name: 'CSC 365', parent: 'calpoly', lat: 35.3005, lon: -120.6642 },
+  { id: 'market', kind: 'place', name: 'Farmers market', parent: 'downtown', ...MARKET },
 ];
 
 export const world: WorldData = {
   entities,
   landmarks: [
-    { asset: 'ring-campus', owner: 'atlas', lat: 35.3592, lon: -120.821 },
-    { asset: 'calpoly-campus', owner: 'uiux', lat: 35.2995, lon: -120.6642 },
+    { asset: 'ring-campus', owner: 'atlas', ...RING },
+    { asset: 'calpoly-campus', owner: 'calpoly', ...CAMPUS, scale: 1.6 },
     { asset: 'stadium-bowl', owner: 'calpoly', lat: 35.2984, lon: -120.665 },
-    { asset: 'p-letter', owner: 'calpoly', lat: 35.3085, lon: -120.653 },
-    { asset: 'market-hall', owner: 'market', lat: 35.2797, lon: -120.6627 },
+    { asset: 'p-letter', owner: 'calpoly', lat: 35.3085, lon: -120.653, scale: 3.2 },
+    { asset: 'market-hall', owner: 'market', ...MARKET },
   ],
   geo: [
     { text: 'Morro Rock', lat: 35.3695, lon: -120.8684 },
@@ -72,6 +76,7 @@ export const world: WorldData = {
     { id: 'p5', placeId: 'atlas', title: 'Approve the look slice', type: 'task' },
     { id: 'p6', placeId: 'uiux', title: 'Quiz 4 on Tuesday', type: 'task' },
     { id: 'p7', placeId: 'market', title: 'Buy eggs and milk', type: 'task' },
+    { id: 'p8', placeId: 'csc365', title: 'Homework 6', type: 'task' },
   ],
 };
 
