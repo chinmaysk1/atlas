@@ -96,7 +96,8 @@ export class World {
     this.labels.onClick = (id) => this.pick(id);
     this.labels.onHover = (id) => this.setHover(id);
     this.pins.onClick = (pinId, placeId) => this.emit('pin', { pinId, placeId });
-    this.terrain.lodK = this.phone ? 2.6 : 3.4;
+    this.terrain.lodK = this.phone ? 2.3 : 3.0;
+    this.terrain.buildBudgetMs = this.phone ? 4 : 6;
     this.trees.cap = this.phone ? 700 : 1400;
 
     const pm = new THREE.PMREMGenerator(this.renderer);
@@ -169,7 +170,10 @@ export class World {
   }
 
   private async placeLandmark(l: WorldData['landmarks'][number]) {
-    const o = await this.assets.load(l.asset);
+    const src = await this.assets.load(l.asset);
+    let draped0 = false;
+    src.traverse((m) => (draped0 ||= !!m.userData.drape));
+    const o = draped0 ? src : mergeByMaterial(src);
     const [x, z] = this.toXZ(l.lat, l.lon);
     const y = this.padY(x, z);
     o.position.set(x, y, z);

@@ -139,7 +139,6 @@ export class Terrain {
   private base = '';
   private nodes = new Map<string, NodeData>();
   private meshes = new Map<string, { mesh: THREE.Mesh; used: number }>();
-  private queue = new Set<NodeData>();
   private inflight = 0;
   private indexBuf!: THREE.BufferAttribute;
   private frustum = new THREE.Frustum();
@@ -149,6 +148,7 @@ export class Terrain {
   lodK = 3.4;
   drawn = 0;
   maxConcurrent = 6;
+  buildBudgetMs = 5;
   onNodeLoaded: (() => void) | null = null;
 
   constructor() {
@@ -386,15 +386,24 @@ export class Terrain {
     this.frustum.setFromProjectionMatrix(this.m4);
     const cam = camera.position;
     const want: NodeData[] = [];
+    const build: NodeData[] = [];
     let drawn = 0;
-    const emit = (n: NodeData, quad: number) => {
-      const key = `${n.key}|${quad}`;
+    // Mesh building is the main-thread cost: spend at most a few ms per frame on it.
+    const t0 = performance.now(), budget = this.buildBudgetMs;
+    const canBuild = () => performance.now() - t0 < budget;
+    const has = (n: NodeData, q: number) => this.meshes.has(`${n.key}|${q}`);
+    const get = (n: NodeData, q: number) => {
+      const key = `${n.key}|${q}`;
       let e = this.meshes.get(key);
       if (!e) {
-        e = { mesh: this.buildMesh(n, quad), used: now };
+        e = { mesh: this.buildMesh(n, q), used: now };
         this.meshes.set(key, e);
         this.group.add(e.mesh);
       }
+      return e;
+    };
+    const emit = (n: NodeData, quad: number) => {
+      const e = get(n, quad);
       e.used = now;
       e.mesh.visible = true;
       drawn++;
@@ -405,21 +414,35 @@ export class Terrain {
       this.box.max.set(n.x0 + n.size, n.max, n.z0 + n.size);
       if (n.L > 0 && !this.frustum.intersectsBox(this.box)) return;
       const d = this.box.distanceToPoint(cam);
-      const split = d < n.size * this.lodK;
-      if (!split) return emit(n, 4);
+      if (d >= n.size * this.lodK) return emit(n, 4);
+      // children usable when their data and whole-node mesh are ready; else this node's quadrant
+      const kids: (NodeData | null)[] = [];
+      let quadsNeeded = 0;
       for (let q = 0; q < 4; q++) {
         const c = this.node(n.L + 1, n.i * 2 + (q % 2), n.j * 2 + Math.floor(q / 2));
-        if (c && c.state === 'ready') visit(c);
-        else {
-          if (c && c.state === 'idle') want.push(c);
-          emit(n, q);
-        }
+        const ok = !!c && c.state === 'ready' && has(c, 4);
+        if (c && c.state === 'idle') want.push(c);
+        if (c && c.state === 'ready' && !has(c, 4)) build.push(c);
+        kids.push(ok ? c : null);
+        if (!ok && !has(n, q)) quadsNeeded++;
+      }
+      if (quadsNeeded > 0 && !canBuild()) return emit(n, 4);
+      for (let q = 0; q < 4; q++) {
+        const c = kids[q];
+        if (c) visit(c);
+        else emit(n, q);
       }
     };
     for (const m of this.meshes.values()) m.mesh.visible = false;
     const root = this.node(0, 0, 0);
     if (root?.state === 'ready') visit(root);
     this.drawn = drawn;
+    // prebuild whole-node meshes for children that just arrived (closest first)
+    build.sort((a, b) => this.distTo(a, cam) - this.distTo(b, cam));
+    for (const n of build) {
+      if (!canBuild()) break;
+      get(n, 4).used = now;
+    }
     // load the closest wanted nodes first
     want.sort((a, b) => this.distTo(a, cam) - this.distTo(b, cam));
     for (const n of want) {
@@ -427,9 +450,9 @@ export class Terrain {
       void this.fetchNode(n);
     }
     // drop meshes not drawn for a while
-    if (this.meshes.size > 160)
+    if (this.meshes.size > 180)
       for (const [k, e] of this.meshes)
-        if (now - e.used > 4000) {
+        if (now - e.used > 5000) {
           this.group.remove(e.mesh);
           e.mesh.geometry.dispose();
           this.meshes.delete(k);
@@ -441,7 +464,6 @@ export class Terrain {
           n.heights = null;
           n.state = 'idle';
         }
-    this.queue.clear();
   }
 
   private distTo(n: NodeData, p: THREE.Vector3) {
