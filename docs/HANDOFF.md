@@ -1,32 +1,48 @@
 # Atlas — handoff (read this first)
 
-Updated: 2026-11-27 ~10:05 PT by the overseer (Claude session eceaf0d1, herdr pane w1N:p2). The previous overseer (77b9e097) hit the 5-hour limit at 23:29 on 11-26 and was handed off at 09:57.
+Updated: 2026-11-27 ~11:10 PT by the overseer (Claude session eceaf0d1, herdr pane w1N:p2). The previous overseer (77b9e097) hit the 5-hour limit at 23:29 on 11-26 and was handed off at 09:57 on 11-27.
+
+This file is public (the repo is public). Host details live in `docs/private/HOST.md`; never put the IP, SSH details or codes here.
 
 ## Where things stand
-- **Phase:** P0 Setup (build). Plan approved 2026-11-26 ~23:30.
-- **Limit hit 11-26 23:29:** the first P0 agent had only done `git init -b main` in `atlas/` and `docs/private/vm-before.txt`. The plan page's Progress/"Needs from you" update DID land.
-- **2026-11-27 ~10:05:** P0 respawned fresh (Sonnet medium, background) with the same brief plus that resume note. It must not push until the overseer checks the file list + secret scan.
+- **Phase:** P1 Look slice (build). P0 is DONE and pushed (2026-11-27 ~11:00).
+- **Live:** the site is up on the VM over valid HTTPS (Let's Encrypt IP certificate, "shortlived" profile, auto-renewed by Caddy). The URL is in `docs/private/HOST.md`.
+- **User account:** the user has the setup code (given in the terminal 11-27). Once they create the account, setup closes for good.
+- **GitHub:** public repo `chinmaysk1/atlas`, branches `main` and `p0-setup`. Every commit uses the user's Gmail (repo-local `user.email`). NEVER the Cal Poly email.
 - **Decisions:** all locked decisions are in PLAN.md §1. Don't re-ask them.
+- **Plan page (Lavish):** `~/.lavish/brain-map/atlas-plan.html`, http://127.0.0.1:4387/session/cf2c8d99521898b4. Progress + "Needs from you" sit at the top; keep them current.
 - **Design review page (Lavish):** `~/.lavish/brain-map/brain-map-plan.html`, http://127.0.0.1:4387/session/d066a2ec5a89d41f
-- **Live demo (Lavish):** `~/.lavish/brain-map/brain-map-demos.html`, http://127.0.0.1:4387/session/6311fb51e3400967
-  - Sources: `~/.lavish/brain-map/demos/` (demo-c.dev.html, map.js, map.css, world.json, data/slo-height.*).
-  - `demo-c.html` is GENERATED: `python -I <scratchpad>/build_inline_c.py ~/.lavish/brain-map/demos`. A copy of the builder is in `docs/design/prototype/`.
-  - Why inline: Lavish iframes are sandboxed, so local fetches and module script URLs fail there.
-- **Snapshot:** `docs/design/` holds screens/, prototype/ and references/.
+- **Live demo (Lavish):** `~/.lavish/brain-map/brain-map-demos.html`, http://127.0.0.1:4387/session/6311fb51e3400967 (sources in `~/.lavish/brain-map/demos/`; snapshot in `docs/design/`).
+
+## P0 fixes the overseer made after the agent reported
+- Oracle VCN security list: added ingress 0.0.0.0/0 TCP 80 and 443 through the console in Chrome (the user signed in). iptables rules were already added by the agent.
+- Switched Caddy from the staging CA to production after staging issuance succeeded.
+- `default_sni` in the Caddyfile: clients send no SNI to a bare IP, and inside Docker Caddy can't match the certificate by local address, so handshakes failed without it.
+- `deploy.sh` now force-recreates caddy, because a single-file bind mount keeps the old Caddyfile after tar replaces it.
+- Rewrote all commits from the Cal Poly email to the Gmail address before the first push.
+- VM before/after: only ports 80/443 and the containers atlas-caddy/server/postgres are new; the other services kept their uptimes.
+
+## P1 plan (overseer, 2026-11-27)
+P1 is split into two Opus-high agents running in parallel (the ≤2 limit), in separate git worktrees:
+- **P1-world**, in `~/atlas` on branch `p1-world`: terrain bake (`packages/world/terrain/`), the World engine (`apps/web/src/world/`), palettes, light fog, labels, camera/zoom/fly-in, map UI chrome (search bar visual, zoom pill, sheet, pins, arcs), phone layout, static fixtures. Uses placeholder boxes until the assets land.
+- **P1-assets**, in `~/atlas-p1-assets` on branch `p1-assets`: `packages/world/STYLE.md`, code-built kit + landmarks (ring campus, Cal Poly with stadium + P, market hall), the Spotter scene recipe, glb export + manifest, and a viewer page with screenshots against the references.
+- **Contract between them:** see "Asset contract" in both agents' briefs, mirrored in `packages/world/CONTRACT.md` (written by P1-assets first).
+- **Integration:** when P1-assets reports, the overseer checks its screenshots, then tells P1-world (SendMessage) to merge `p1-assets` and swap the placeholders. Then: screenshot set at 1440×900 + 390×844, real-GPU perf numbers, deploy, and a Lavish review page for the user's P1 gate.
 
 ## Next steps
-1. DONE: PLAN.md rendered as a Lavish plan page, `~/.lavish/brain-map/atlas-plan.html`, http://127.0.0.1:4387/session/cf2c8d99521898b4. Now waiting on the user: plan approval, Atlas username, and private GitHub repo yes/no (PLAN.md §13 items 1, 2, 7).
-2. APPROVED 2026-11-26 ~23:30. The user wants: their own username + password via a one-time setup code, stay logged in (1-year sliding), and a PUBLIC GitHub repo `atlas` (PLAN updated). P0 is running (Sonnet medium subagent, respawned 11-27 ~10:05). It must NOT push until the overseer checks the public file list + secret scan, then replies "push". When P0 reports: verify HTTPS + screenshots, give the user the URL + setup code, update the Lavish Progress section, and start P1 (Opus high).
-3. If this chat dies mid-P0: check `git -C atlas log p0-setup`, `docs/private/` and the VM (`docker ps` for atlas-*), then respawn P0 with a resume note listing what's already done.
+1. P1-world and P1-assets are running (spawned ~11:10). Wait for their reports.
+2. On the P1-assets report: review the viewer screenshots against `docs/design/references/`. If below the bar, send it back with specific notes; if good, tell P1-world to merge.
+3. On the P1-world report: verify the screenshots yourself, run the perf smoke test, push `p1-world` after the secret scan, deploy, and build the Lavish P1 review page (with feedback buttons, per the user's review-page rule). Email the user if they're away.
+4. If this chat dies mid-P1: check `git -C ~/atlas log p1-world`, `git -C ~/atlas-p1-assets log p1-assets`, and each agent's `docs/P1-*-NOTES.md` progress log, then respawn the unfinished agent with a resume note.
 
 ## Rules for whoever continues
 - The user wants: planning and quality from the overseer; work done by subagents (Opus 5.5 low for planning chores, per-phase model/effort in PLAN.md for the build); ≤ 2 subagents at once; short reports.
 - Questions in the terminal (AskUserQuestion). Anything visual or interactive on Lavish.
+- Commits: Gmail address only, no co-author/session trailers. Push only after the overseer's secret scan + file-list check.
 - Usage-limit handoff is a GLOBAL standing rule. This project's config is `~/.lavish/overseers/atlas.json`; keep it and this file current after every event.
 
-## P0 Setup (built 2026-11-27 by the P0 agent, branch `p0-setup`)
+## P0 Setup (built 2026-11-27 by the P0 agent, branch `p0-setup`, merged to `main`)
 - **Done:** pnpm monorepo (TS strict, ESLint, Prettier, Vitest, Playwright); `packages/core` (Drizzle schema, SQL migrations, zod); `apps/server` (Hono: health, me, setup, login, logout; argon2id; Postgres sessions with 1-year sliding expiry; lockout + rate limit; CSRF via Origin check + token); `apps/web` (glass setup, login and signed-in screens, works at 390 px); `infra/` (compose project `atlas` with caddy, server, postgres; Dockerfile; Caddyfile; `deploy.sh`).
 - **Tests:** `pnpm --filter @atlas/server test` (16 tests, uses embedded Postgres, or `TEST_DATABASE_URL`), `pnpm lint`, `pnpm -r typecheck`, `pnpm e2e` (Playwright desktop + phone; full setup, stay-logged-in, logout, login flow against a local throwaway stack; screenshots land in `test-results/`).
 - **Deploy:** put host details in `docs/private/deploy.env` (see the header of `infra/deploy.sh`), then `bash infra/deploy.sh`. Secrets are generated on the server in `~/atlas/infra/.env` and never copied back.
 - **Setup code:** the server writes it to `/data/setup-code.txt` (container volume) and logs it on first boot: `docker exec atlas-server-1 cat /data/setup-code.txt`. It is deleted after the account is created.
-- **Open:** public HTTPS needs 80/443 opened in the Oracle VCN security list (details in `docs/private/HOST.md`). Until then the cert is a staging-CA attempt that cannot validate.
