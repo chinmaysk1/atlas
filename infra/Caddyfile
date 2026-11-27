@@ -1,4 +1,10 @@
 # SITE_ADDRESS is the bare IP or the sslip.io hostname (see .env). Caddy redirects HTTP to HTTPS itself.
+{
+	# Clients send no SNI when connecting to a bare IP, and inside Docker Caddy can't match the
+	# certificate by local address, so handshakes without SNI need this.
+	default_sni {$SITE_ADDRESS}
+}
+
 {$SITE_ADDRESS} {
 	tls {
 		issuer acme {
