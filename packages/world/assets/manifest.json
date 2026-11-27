@@ -1,0 +1,288 @@
+{
+  "bench": {
+    "glb": "assets/bench.glb",
+    "kind": "kit",
+    "footprint": [
+      1.8,
+      0.5
+    ],
+    "height": 0.9,
+    "tris": 48,
+    "drawCalls": 2,
+    "preview": null,
+    "drape": false
+  },
+  "bush": {
+    "glb": "assets/bush.glb",
+    "kind": "kit",
+    "footprint": [
+      4,
+      2.8
+    ],
+    "height": 1.7,
+    "tris": 1320,
+    "drawCalls": 1,
+    "preview": null,
+    "drape": false
+  },
+  "calpoly-campus": {
+    "glb": "assets/calpoly-campus.glb",
+    "kind": "landmark",
+    "footprint": [
+      259.7,
+      181.1
+    ],
+    "height": 24.6,
+    "tris": 41390,
+    "drawCalls": 13,
+    "preview": "previews/calpoly-campus.jpg",
+    "drape": false
+  },
+  "grandstand": {
+    "glb": "assets/grandstand.glb",
+    "kind": "kit",
+    "footprint": [
+      19.2,
+      9.7
+    ],
+    "height": 7.5,
+    "tris": 3336,
+    "drawCalls": 3,
+    "preview": null,
+    "drape": false
+  },
+  "kart-accent": {
+    "glb": "assets/kart-accent.glb",
+    "kind": "kit",
+    "footprint": [
+      1.8,
+      2.6
+    ],
+    "height": 1.2,
+    "tris": 3084,
+    "drawCalls": 4,
+    "preview": null,
+    "drape": false
+  },
+  "kart-secondary": {
+    "glb": "assets/kart-secondary.glb",
+    "kind": "kit",
+    "footprint": [
+      1.8,
+      2.6
+    ],
+    "height": 1.2,
+    "tris": 3084,
+    "drawCalls": 4,
+    "preview": null,
+    "drape": false
+  },
+  "kart-track": {
+    "glb": "assets/kart-track.glb",
+    "kind": "scene-piece",
+    "footprint": [
+      120.7,
+      71.1
+    ],
+    "height": 0.9,
+    "tris": 5672,
+    "drawCalls": 6,
+    "preview": "previews/spotter.jpg",
+    "drape": false
+  },
+  "kart-white": {
+    "glb": "assets/kart-white.glb",
+    "kind": "kit",
+    "footprint": [
+      1.8,
+      2.6
+    ],
+    "height": 1.2,
+    "tris": 3084,
+    "drawCalls": 4,
+    "preview": null,
+    "drape": false
+  },
+  "lamp": {
+    "glb": "assets/lamp.glb",
+    "kind": "kit",
+    "footprint": [
+      0.4,
+      0.4
+    ],
+    "height": 4.7,
+    "tris": 128,
+    "drawCalls": 2,
+    "preview": null,
+    "drape": false
+  },
+  "market-hall": {
+    "glb": "assets/market-hall.glb",
+    "kind": "landmark",
+    "footprint": [
+      133.9,
+      65
+    ],
+    "height": 51.5,
+    "tris": 14276,
+    "drawCalls": 13,
+    "preview": "previews/market-hall.jpg",
+    "drape": false
+  },
+  "p-letter": {
+    "glb": "assets/p-letter.glb",
+    "kind": "landmark",
+    "footprint": [
+      25.3,
+      39.3
+    ],
+    "height": 0.7,
+    "tris": 4432,
+    "drawCalls": 1,
+    "preview": "previews/p-letter.jpg",
+    "drape": true
+  },
+  "pit-garage": {
+    "glb": "assets/pit-garage.glb",
+    "kind": "kit",
+    "footprint": [
+      35.2,
+      13.2
+    ],
+    "height": 8.1,
+    "tris": 4084,
+    "drawCalls": 11,
+    "preview": "previews/spotter-garage.jpg",
+    "drape": false
+  },
+  "race-control": {
+    "glb": "assets/race-control.glb",
+    "kind": "kit",
+    "footprint": [
+      5.8,
+      5.8
+    ],
+    "height": 10.4,
+    "tris": 1308,
+    "drawCalls": 5,
+    "preview": null,
+    "drape": false
+  },
+  "ring-campus": {
+    "glb": "assets/ring-campus.glb",
+    "kind": "landmark",
+    "footprint": [
+      255.9,
+      272.4
+    ],
+    "height": 19.6,
+    "tris": 57834,
+    "drawCalls": 12,
+    "preview": "previews/ring-campus.jpg",
+    "drape": false
+  },
+  "sim-rig": {
+    "glb": "assets/sim-rig.glb",
+    "kind": "kit",
+    "footprint": [
+      3.3,
+      2.8
+    ],
+    "height": 1.6,
+    "tris": 980,
+    "drawCalls": 4,
+    "preview": "previews/spotter-garage.jpg",
+    "drape": false
+  },
+  "stadium-bowl": {
+    "glb": "assets/stadium-bowl.glb",
+    "kind": "landmark",
+    "footprint": [
+      149.1,
+      207.9
+    ],
+    "height": 35.2,
+    "tris": 16202,
+    "drawCalls": 11,
+    "preview": "previews/stadium-bowl.jpg",
+    "drape": false
+  },
+  "start-gantry": {
+    "glb": "assets/start-gantry.glb",
+    "kind": "kit",
+    "footprint": [
+      1.1,
+      11.8
+    ],
+    "height": 6.2,
+    "tris": 1440,
+    "drawCalls": 6,
+    "preview": null,
+    "drape": false
+  },
+  "tire-wall": {
+    "glb": "assets/tire-wall.glb",
+    "kind": "kit",
+    "footprint": [
+      4,
+      0.7
+    ],
+    "height": 0.5,
+    "tris": 1740,
+    "drawCalls": 2,
+    "preview": null,
+    "drape": false
+  },
+  "tire-wall-red": {
+    "glb": "assets/tire-wall-red.glb",
+    "kind": "kit",
+    "footprint": [
+      4,
+      0.7
+    ],
+    "height": 0.5,
+    "tris": 1740,
+    "drawCalls": 2,
+    "preview": null,
+    "drape": false
+  },
+  "tree-cone": {
+    "glb": "assets/tree-cone.glb",
+    "kind": "kit",
+    "footprint": [
+      3.5,
+      3.5
+    ],
+    "height": 12,
+    "tris": 304,
+    "drawCalls": 2,
+    "preview": null,
+    "drape": false
+  },
+  "tree-oak": {
+    "glb": "assets/tree-oak.glb",
+    "kind": "kit",
+    "footprint": [
+      10.6,
+      8.4
+    ],
+    "height": 10.9,
+    "tris": 1344,
+    "drawCalls": 2,
+    "preview": null,
+    "drape": false
+  },
+  "tree-round": {
+    "glb": "assets/tree-round.glb",
+    "kind": "kit",
+    "footprint": [
+      6.4,
+      6.4
+    ],
+    "height": 9.7,
+    "tris": 464,
+    "drawCalls": 2,
+    "preview": null,
+    "drape": false
+  }
+}

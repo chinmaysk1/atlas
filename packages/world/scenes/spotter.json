@@ -1,0 +1,654 @@
+{
+  "id": "spotter",
+  "pad": {
+    "w": 150,
+    "d": 100,
+    "ground": "grass",
+    "radius": 14
+  },
+  "items": [
+    {
+      "asset": "kart-track",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "rotY": 0,
+      "scale": 1
+    },
+    {
+      "asset": "pit-garage",
+      "pos": [
+        16,
+        0,
+        -41
+      ],
+      "rotY": 0,
+      "scale": 1
+    },
+    {
+      "asset": "sim-rig",
+      "pos": [
+        16.4,
+        0.18,
+        -37.6
+      ],
+      "rotY": 0,
+      "scale": 1.4
+    },
+    {
+      "asset": "grandstand",
+      "pos": [
+        -32,
+        0,
+        -39
+      ],
+      "rotY": 0,
+      "scale": 1
+    },
+    {
+      "asset": "start-gantry",
+      "pos": [
+        -5,
+        0,
+        -22
+      ],
+      "rotY": 0,
+      "scale": 1
+    },
+    {
+      "asset": "kart-accent",
+      "pos": [
+        -12.4,
+        0,
+        -23.9
+      ],
+      "rotY": 1.57,
+      "scale": 1.25
+    },
+    {
+      "asset": "kart-secondary",
+      "pos": [
+        24.54,
+        0,
+        -21.42
+      ],
+      "rotY": 1.62,
+      "scale": 1.25
+    },
+    {
+      "asset": "kart-white",
+      "pos": [
+        28.7,
+        0,
+        -24.36
+      ],
+      "rotY": 1.57,
+      "scale": 1.25
+    },
+    {
+      "asset": "kart-white",
+      "pos": [
+        18.2,
+        0,
+        -31.4
+      ],
+      "rotY": -0.5,
+      "scale": 1.25
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        49.2,
+        0,
+        -25.16
+      ],
+      "rotY": -0.43,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        52.42,
+        0,
+        -23.54
+      ],
+      "rotY": -0.56,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        55.65,
+        0,
+        -21.27
+      ],
+      "rotY": -0.74,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        58.58,
+        0,
+        -18.18
+      ],
+      "rotY": -0.97,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        60.62,
+        0,
+        -14.81
+      ],
+      "rotY": -1.14,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        62,
+        0,
+        -11.4
+      ],
+      "rotY": -1.28,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        63.06,
+        0,
+        -7.03
+      ],
+      "rotY": -1.43,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        63.41,
+        0,
+        -3.38
+      ],
+      "rotY": -1.57,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        63.22,
+        0,
+        0.44
+      ],
+      "rotY": -1.73,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        62.49,
+        0,
+        4.02
+      ],
+      "rotY": -1.86,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        61.03,
+        0,
+        8.17
+      ],
+      "rotY": -2,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        59.44,
+        0,
+        11.34
+      ],
+      "rotY": -2.12,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        56.77,
+        0,
+        15.19
+      ],
+      "rotY": -2.3,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        53.79,
+        0,
+        18.09
+      ],
+      "rotY": -2.51,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        51.33,
+        0,
+        19.74
+      ],
+      "rotY": -2.65,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        47.22,
+        0,
+        21.64
+      ],
+      "rotY": -2.81,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        -6.12,
+        0,
+        29.69
+      ],
+      "rotY": -2.35,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        -9.19,
+        0,
+        32.44
+      ],
+      "rotY": -2.55,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        -11.77,
+        0,
+        34
+      ],
+      "rotY": -2.7,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        -15.89,
+        0,
+        35.68
+      ],
+      "rotY": -2.85,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        -19.94,
+        0,
+        36.76
+      ],
+      "rotY": -2.95,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        -47.56,
+        0,
+        32.93
+      ],
+      "rotY": -3.67,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        -50.58,
+        0,
+        31.01
+      ],
+      "rotY": -3.79,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        -53.51,
+        0,
+        28.55
+      ],
+      "rotY": -3.95,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        -56.1,
+        0,
+        25.43
+      ],
+      "rotY": -4.15,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        -57.95,
+        0,
+        22.14
+      ],
+      "rotY": -4.3,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        -59.5,
+        0,
+        18.05
+      ],
+      "rotY": -4.44,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall",
+      "pos": [
+        -60.49,
+        0,
+        14.02
+      ],
+      "rotY": -4.54,
+      "scale": 1
+    },
+    {
+      "asset": "tire-wall-red",
+      "pos": [
+        -61.08,
+        0,
+        10.02
+      ],
+      "rotY": -4.62,
+      "scale": 1
+    },
+    {
+      "asset": "tree-oak",
+      "pos": [
+        -62,
+        0,
+        -40
+      ],
+      "rotY": -5.84,
+      "scale": 1.1
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        -56,
+        0,
+        -44
+      ],
+      "rotY": -6.08,
+      "scale": 0.9
+    },
+    {
+      "asset": "tree-cone",
+      "pos": [
+        44,
+        0,
+        -44
+      ],
+      "rotY": 0.24,
+      "scale": 1
+    },
+    {
+      "asset": "tree-cone",
+      "pos": [
+        49,
+        0,
+        -42
+      ],
+      "rotY": 3.88,
+      "scale": 0.85
+    },
+    {
+      "asset": "tree-oak",
+      "pos": [
+        66,
+        0,
+        22
+      ],
+      "rotY": 0.92,
+      "scale": 1
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        62,
+        0,
+        38
+      ],
+      "rotY": 4.4,
+      "scale": 0.9
+    },
+    {
+      "asset": "tree-oak",
+      "pos": [
+        -66,
+        0,
+        36
+      ],
+      "rotY": -3.12,
+      "scale": 1
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        -26,
+        0,
+        4
+      ],
+      "rotY": -2.28,
+      "scale": 1
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        -32,
+        0,
+        12
+      ],
+      "rotY": -5.44,
+      "scale": 0.85
+    },
+    {
+      "asset": "tree-oak",
+      "pos": [
+        32,
+        0,
+        -4
+      ],
+      "rotY": 4.92,
+      "scale": 1.05
+    },
+    {
+      "asset": "tree-round",
+      "pos": [
+        8,
+        0,
+        40
+      ],
+      "rotY": 0.92,
+      "scale": 0.95
+    },
+    {
+      "asset": "lamp",
+      "pos": [
+        -48,
+        0,
+        -35.5
+      ],
+      "rotY": 0,
+      "scale": 1
+    },
+    {
+      "asset": "lamp",
+      "pos": [
+        -14,
+        0,
+        -35.5
+      ],
+      "rotY": 0,
+      "scale": 1
+    },
+    {
+      "asset": "lamp",
+      "pos": [
+        34,
+        0,
+        -35.5
+      ],
+      "rotY": 0,
+      "scale": 1
+    },
+    {
+      "asset": "race-control",
+      "pos": [
+        -10,
+        0,
+        -33.5
+      ],
+      "rotY": 0,
+      "scale": 1
+    },
+    {
+      "asset": "bush",
+      "pos": [
+        -20,
+        0,
+        2
+      ],
+      "rotY": -20,
+      "scale": 1
+    },
+    {
+      "asset": "bush",
+      "pos": [
+        -17,
+        0,
+        6
+      ],
+      "rotY": -17,
+      "scale": 0.8
+    },
+    {
+      "asset": "bush",
+      "pos": [
+        26,
+        0,
+        -2
+      ],
+      "rotY": 26,
+      "scale": 0.9
+    },
+    {
+      "asset": "bush",
+      "pos": [
+        30,
+        0,
+        1
+      ],
+      "rotY": 30,
+      "scale": 0.7
+    },
+    {
+      "asset": "bush",
+      "pos": [
+        -60,
+        0,
+        -30
+      ],
+      "rotY": -60,
+      "scale": 1
+    },
+    {
+      "asset": "bush",
+      "pos": [
+        58,
+        0,
+        -30
+      ],
+      "rotY": 58,
+      "scale": 0.9
+    }
+  ],
+  "pins": [
+    {
+      "slot": "pit-garage",
+      "pos": [
+        20,
+        7.6,
+        -41
+      ]
+    },
+    {
+      "slot": "start-line",
+      "pos": [
+        -6,
+        0.4,
+        -22
+      ]
+    },
+    {
+      "slot": "grandstand",
+      "pos": [
+        -32,
+        8.4,
+        -40
+      ]
+    },
+    {
+      "slot": "sim-rig",
+      "pos": [
+        16.4,
+        2.2,
+        -37.6
+      ]
+    }
+  ],
+  "camera": {
+    "flyIn": {
+      "pos": [
+        38.84,
+        106.06,
+        108.5
+      ],
+      "target": [
+        4,
+        0,
+        -13
+      ]
+    },
+    "orbit": {
+      "radius": 118,
+      "height": 78,
+      "degPerSec": 2
+    }
+  }
+}
