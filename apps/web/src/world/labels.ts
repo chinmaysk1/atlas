@@ -8,6 +8,8 @@ export interface LabelDef {
   id: string;
   kind: LabelKind;
   text: string;
+  /** A small second line (e.g. "Model coming on the next agent run"). */
+  sub?: string;
   x: number;
   z: number;
   lift: number;
@@ -25,13 +27,22 @@ interface Label extends LabelDef {
   shown: boolean;
 }
 
-const PRI: Record<LabelKind, number> = { place: 3, district: 3.5, area: 2.5, geo: 1 };
+/** Priority per zoom level: the level's own names win, the others fill in where there is room. */
+const PRI: Record<ZoomLevel, Record<LabelKind, number>> = {
+  region: { area: 5, district: 2, place: 1.5, geo: 1 },
+  district: { district: 3.5, place: 3, area: 2.5, geo: 1 },
+  place: { place: 4, district: 3, area: 2, geo: 0.5 },
+};
 
 export class Labels {
   private list: Label[] = [];
   private v = new THREE.Vector3();
   selected: string | null = null;
   hovered: string | null = null;
+  /** Labels shown by something else (a place's in-map sheet carries its name). */
+  hidden: ReadonlySet<string> = new Set();
+  /** Screen boxes labels keep clear of (in-map sheets): [x0, y0, x1, y1]. */
+  obstacles: [number, number, number, number][] = [];
   onClick: ((id: string) => void) | null = null;
   onHover: ((id: string | null) => void) | null = null;
   /** Extra visibility rule (e.g. only labels on land that has grown). */
@@ -50,6 +61,11 @@ export class Labels {
         el.appendChild(dot);
       }
       el.appendChild(document.createTextNode(d.text));
+      if (d.sub) {
+        const sub = document.createElement('small');
+        sub.textContent = d.sub;
+        el.appendChild(sub);
+      }
       if (d.clickable) {
         el.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -76,14 +92,15 @@ export class Labels {
     for (const l of this.list) l.pos.y = fn(l.x, l.z) + l.lift;
   }
 
+  /** Names stay at every zoom (they declutter instead of vanishing); places only show from district zoom in. */
   private rule(l: Label, level: ZoomLevel, dist: number, focusArea: string | null): boolean {
+    if (this.hidden.has(l.id)) return false;
     switch (l.kind) {
       case 'area':
-        return level === 'region';
       case 'district':
-        return level === 'district';
+        return true;
       case 'place':
-        return level === 'district' && (!focusArea || l.area === focusArea || dist < 6000);
+        return level !== 'region' && (!focusArea || l.area === focusArea || dist < 6000);
       case 'geo':
         return level === 'region' || (level === 'district' && dist > 2200);
     }
@@ -101,7 +118,7 @@ export class Labels {
         sy = ((1 - this.v.y) / 2) * h;
       }
       if (on) {
-        const p = PRI[l.kind] + (l.id === this.selected ? 10 : 0) + (l.id === this.hovered ? 5 : 0) + (l.shown ? 0.3 : 0);
+        const p = PRI[level][l.kind] + (l.id === this.selected ? 10 : 0) + (l.id === this.hovered ? 5 : 0) + (l.shown ? 0.3 : 0);
         cand.push({ l, x: sx, y: sy, p });
       } else if (l.shown) {
         l.shown = false;
@@ -109,7 +126,7 @@ export class Labels {
       }
     }
     cand.sort((a, b) => b.p - a.p);
-    const placed: [number, number, number, number][] = [];
+    const placed: [number, number, number, number][] = [...this.obstacles];
     for (const c of cand) {
       const l = c.l;
       if (!l.w) l.w = l.el.offsetWidth;

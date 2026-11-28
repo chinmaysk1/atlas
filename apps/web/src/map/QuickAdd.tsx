@@ -1,0 +1,136 @@
+// Click to create (PLAN §1b): a small box right where you clicked.
+//   on a place, district or area -> add a note or task to it (Enter saves, Esc cancels);
+//   on open land -> a new area (island zoom) or a new place in that district (district zoom).
+// The box follows its spot on the ground as the map moves.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { World } from '../world/World';
+import { safeRect } from './PlaceCard';
+import { createItem, createPlace, placeName, toast } from './store';
+
+export type Quick =
+  | { mode: 'item'; target: string; ground: { x: number; z: number } | null; x: number; y: number }
+  | { mode: 'area' | 'place'; parent: string | null; ground: { x: number; z: number }; x: number; y: number };
+
+export function QuickAdd({ q, world, phone, onClose, onMade }: { q: Quick; world: World | null; phone: boolean; onClose: () => void; onMade?: (id: string) => void }) {
+  const ref = useRef<HTMLFormElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const dot = useRef<HTMLDivElement>(null);
+  const [text, setText] = useState('');
+  const [kind, setKind] = useState<'note' | 'task'>('note');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const isItem = q.mode === 'item';
+
+  useEffect(() => {
+    setText('');
+    setErr('');
+    setBusy(false);
+    if (ref.current) delete ref.current.dataset.focused;
+  }, [q]);
+
+  // follow the clicked spot on the ground
+  useLayoutEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const me = ref.current;
+      if (!me) return;
+      const p = q.ground && world ? world.screenAt(q.ground.x, q.ground.z) : { x: q.x, y: q.y, front: true };
+      const S = safeRect(phone);
+      const w = me.offsetWidth, h = me.offsetHeight;
+      let x = p.x + 12, y = p.y + 12;
+      if (x + w > S.r) x = p.x - 12 - w;
+      if (y + h > S.b) y = p.y - 12 - h;
+      x = Math.min(Math.max(x, S.l), S.r - w);
+      y = Math.min(Math.max(y, S.t), S.b - h);
+      me.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0)`;
+      me.style.visibility = p.front ? 'visible' : 'hidden';
+      // focus once it can take focus (a hidden field can't)
+      if (p.front && !me.dataset.focused) {
+        me.dataset.focused = '1';
+        input.current?.focus();
+      }
+      if (dot.current) dot.current.style.transform = `translate3d(${Math.round(p.x)}px,${Math.round(p.y)}px,0)`;
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [q, world, phone]);
+
+  // a press outside (not on the map, which sends its own taps) closes it
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      const t = e.target as HTMLElement;
+      if (!t.closest?.('.qadd, .map-canvas')) onClose();
+    };
+    document.addEventListener('pointerdown', down, true);
+    return () => document.removeEventListener('pointerdown', down, true);
+  }, [onClose]);
+
+  const where = isItem ? placeName(q.target) : q.parent ? placeName(q.parent) : '';
+  const title = isItem ? `Add to ${where}` : q.mode === 'area' ? 'New area here' : `New place in ${where}`;
+
+  const submit = async () => {
+    const t = text.trim();
+    if (!t || busy) return;
+    if (q.mode === 'item') {
+      createItem({ placeId: q.target, kind, title: t });
+      if (world?.zoomLevel === 'region') toast(`Added to ${where}`);
+      onClose();
+      return;
+    }
+    setBusy(true);
+    setErr('');
+    const r = await createPlace({ kind: q.mode, title: t, parentId: q.mode === 'place' ? q.parent : null, x: q.ground.x, z: q.ground.z });
+    setBusy(false);
+    if (typeof r === 'string') return setErr(r);
+    onMade?.(r.id);
+    onClose();
+  };
+
+  return (
+    <>
+      <div ref={dot} className="qadd-dot" aria-hidden="true" />
+      <form
+        ref={ref}
+        className={`qadd glass-strong${phone ? ' phone' : ''}`}
+        style={{ visibility: 'hidden' }}
+        aria-label={title}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <p className="qa-h">{title}</p>
+        <div className="qa-row">
+          <input
+            ref={input}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                onClose();
+              }
+            }}
+            placeholder={isItem ? (kind === 'note' ? 'Write a note' : 'Write a task') : q.mode === 'area' ? 'Name, e.g. Garden' : 'Name, e.g. Groceries'}
+            aria-label={isItem ? (kind === 'note' ? 'Note' : 'Task') : 'Name'}
+            enterKeyHint="done"
+            disabled={busy}
+          />
+          {isItem && (
+            <div className="seg mini two" role="tablist" aria-label="Kind">
+              <span className="thumb" style={{ transform: `translateX(${kind === 'note' ? 0 : 100}%)` }} />
+              <button type="button" role="tab" aria-selected={kind === 'note'} onMouseDown={(e) => e.preventDefault()} onClick={() => setKind('note')}>
+                Note
+              </button>
+              <button type="button" role="tab" aria-selected={kind === 'task'} onMouseDown={(e) => e.preventDefault()} onClick={() => setKind('task')}>
+                Task
+              </button>
+            </div>
+          )}
+        </div>
+        {(busy || err) && <p className={`qa-s${err ? ' err' : ''}`}>{err || 'Making room…'}</p>}
+      </form>
+    </>
+  );
+}

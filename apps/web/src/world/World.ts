@@ -17,8 +17,9 @@ type Handler<T> = (v: T) => void;
 /** Default growth radius of an area (m). */
 const GROW_R = 3400;
 const easeOutBack = (t: number) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
-/** Max landmark exaggeration at region zoom (Apple-Maps style); 1 by district zoom. */
-const EX_MAX = 2.8;
+/** Content size: landmarks grow in gentle steps with what they hold (items -> scale), at most 2x. */
+const SIZE_STEPS: [number, number][] = [[50, 2], [30, 1.75], [16, 1.5], [9, 1.25], [6, 1.12]];
+export const contentScale = (n: number) => SIZE_STEPS.find(([k]) => n >= k)?.[1] ?? 1;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 export interface WorldOptions {
@@ -39,6 +40,17 @@ interface Riding {
   pop: number;
   /** Footprint radius at true scale (m). */
   rad?: number;
+  /** Its flat pad at scale 1 (null: none). */
+  flat?: Flat | null;
+}
+
+/** Models of one owner grow together about the owner's anchor (content size). */
+interface SizeGroup {
+  x: number;
+  z: number;
+  /** Current and target scale. */
+  k: number;
+  kt: number;
 }
 
 interface Placed {
@@ -75,10 +87,8 @@ export class World {
   private lmObjects: { owner: string; o: THREE.Object3D }[] = [];
   private glows: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   private glowBase = 0;
-  /** District headings that face a hillside letter (the P) so it reads upright. */
-  private areaAz = new Map<string, number>();
   /** The hillside letter, drawn as a terrain decal. */
-  private decal: { area: string; x: number; z: number; rot: number; k: number; holder: THREE.Object3D } | null = null;
+  private decal: { owner: string; x: number; z: number; rot: number; k: number; holder: THREE.Object3D } | null = null;
   private hemi = new THREE.HemisphereLight();
   private sun = new THREE.DirectionalLight();
   private sunDir = new THREE.Vector3(0, 1, 0);
@@ -106,7 +116,6 @@ export class World {
   private compass: HTMLElement | null = null;
   private groundTick = 0;
   private lastInput = 0;
-  private orbitSpec: { degPerSec: number } | null = null;
   private ray = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
   readonly phone: boolean;
@@ -125,7 +134,6 @@ export class World {
     this.rig.ground = (x, z) => this.terrain.groundY(x, z);
     this.rig.onInput = () => {
       this.lastInput = performance.now();
-      this.rig.orbit = null;
     };
     this.labels = new Labels(overlay);
     this.pins = new Pins(overlay);
@@ -194,16 +202,19 @@ export class World {
     // the island: every area lowers the sea around itself
     const grown = new Set(data.grown ?? data.entities.filter((e) => e.kind === 'area').map((e) => e.id));
     for (const e of data.entities)
-      if (e.kind === 'area') {
+      if (e.kind === 'area' || e.growRadius) {
         const p = this.placed.get(e.id)!;
-        this.growth.set(e.id, { x: p.x, z: p.z, r: e.growRadius ?? GROW_R, p: grown.has(e.id) ? 1 : 0 });
+        this.growth.set(e.id, { x: p.x, z: p.z, r: e.growRadius ?? GROW_R, p: grown.has(e.id) || e.kind !== 'area' ? 1 : 0 });
       }
     this.syncGrowth();
     // models first (their footprints make the flat pads), then everything sits on the ground
-    const lms = await Promise.all(data.landmarks.map((l) => this.loadLandmark(l)));
-    const scenes = await Promise.all(data.entities.filter((e) => e.scene).map((e) => this.loadScene(e)));
+    await Promise.all([
+      ...data.landmarks.map((l) => this.loadLandmark(l)),
+      ...data.entities.filter((e) => e.scene).map((e) => this.loadScene(e)),
+      ...data.entities.filter((e) => !e.scene && hasModel(e)).map((e) => this.loadModel(e)),
+    ]);
     if (this.disposed) return;
-    this.terrain.setFlats([...lms, ...scenes].flatMap((f) => (f ? [f] : [])));
+    this.syncFlats();
     for (const p of this.placed.values()) p.y = this.terrain.groundY(p.x, p.z);
     for (const r of this.riding) this.finishRiding(r);
     this.updateRiding(performance.now(), true);
@@ -213,8 +224,9 @@ export class World {
     this.rebuildTrees();
     this.setPalette(palette);
     this.setAccents(accents);
-    this.regionDist = this.regionView().dist;
-    this.rig.set(this.regionView());
+    const first = this.regionView(true);
+    this.rig.set(first);
+    this.regionDist = first.dist;
     this.applyLevel(true);
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
@@ -252,12 +264,11 @@ export class World {
         gz += land.height(x, z + d) - land.height(x, z - d);
       }
       o.rotation.y = Math.atan2(-gx, -gz);
-      this.areaAz.set(this.areaOf(l.owner), o.rotation.y);
     }
     if (draped) {
       // drawn by the terrain shader as a painted decal (one clean letter that follows the ground
       // exactly); the draped mesh stays only as an invisible pick and bounds target
-      this.decal = { area: this.areaOf(l.owner), x, z, rot: o.rotation.y, k: l.scale ?? 1, holder };
+      this.decal = { owner: l.owner, x, z, rot: o.rotation.y, k: l.scale ?? 1, holder };
     }
     o.traverse((m) => {
       if ((m as THREE.Mesh).isMesh) {
@@ -273,7 +284,9 @@ export class World {
     });
     holder.userData.draped = draped;
     this.scene.add(holder);
-    this.riding.push({ o: holder, owner: l.owner, area: this.areaOf(l.owner), x, z, pop: -1 });
+    const ride: Riding = { o: holder, owner: l.owner, area: this.areaOf(l.owner), x, z, pop: -1, flat: null };
+    this.riding.push(ride);
+    this.groupOf(l.owner, x, z);
     this.lmObjects.push({ owner: l.owner, o });
     if (draped) return null;
     // flat pad under the footprint
@@ -281,7 +294,8 @@ export class World {
     const box = new THREE.Box3().setFromObject(o);
     const sz = box.getSize(new THREE.Vector3());
     const rad = Math.max(sz.x, sz.z) * 0.5;
-    return { x, z, r: rad * 1.02, blend: Math.max(60, rad * 0.6), h: Math.max(4, this.terrain.padHeight(x, z, rad)) };
+    ride.flat = { x, z, r: rad * 1.02, blend: Math.max(60, rad * 0.6), h: Math.max(4, this.terrain.padHeight(x, z, rad)) };
+    return ride.flat;
   }
 
   /** After the pads exist: set the holder on the ground and add shadows, blob and night glow. */
@@ -411,8 +425,10 @@ export class World {
     this.addGlow(holder, new THREE.Box3().setFromObject(merged));
     if (shadowBox) this.addBlob(holder, shadowBox.applyMatrix4(g.matrixWorld));
     const rad = Math.hypot(recipe.pad.w, recipe.pad.d) * 0.5 * k;
-    this.riding.push({ o: holder, owner: e.id, area: this.areaOf(e.id), x: p.x, z: p.z, pop: -1, rad: Math.max(recipe.pad.w, recipe.pad.d) * 0.5 * k });
-    return { x: p.x, z: p.z, r: rad, blend: Math.max(60, rad * 0.5), h: Math.max(4, this.terrain.padHeight(p.x, p.z, rad)) };
+    const flat = { x: p.x, z: p.z, r: rad, blend: Math.max(60, rad * 0.5), h: Math.max(4, this.terrain.padHeight(p.x, p.z, rad)) };
+    this.riding.push({ o: holder, owner: e.id, area: this.areaOf(e.id), x: p.x, z: p.z, pop: -1, rad: Math.max(recipe.pad.w, recipe.pad.d) * 0.5 * k, flat });
+    this.groupOf(e.id, p.x, p.z);
+    return flat;
   }
 
   /** Pin anchors of a scene, in world space (they move with the ground). */
@@ -423,18 +439,28 @@ export class World {
     for (const s of p.recipe.pins) p.pinSpots.set(s.slot, new THREE.Vector3(...s.pos).applyMatrix4(g.matrixWorld));
   }
 
-  /** Extra model scale for the current zoom (1 up close, up to EX_MAX at region zoom). */
-  private exaggeration = 1;
   private growFrame = 0;
+  /** Content-size groups, by owner id (a place or district and every model it owns). */
+  private groups = new Map<string, SizeGroup>();
+  /** Items per owner (sets the content size). */
+  private content: Record<string, number> = {};
 
-  /**
-   * Where a model sits at the current exaggeration: each area's models are scaled as one group
-   * about the area anchor, so landmarks grow as you zoom out without running into each other.
-   */
-  private exagXZ(area: string, x: number, z: number): [number, number] {
-    const a = this.placed.get(area), ex = this.exaggeration;
-    if (!a || ex === 1) return [x, z];
-    return [a.x + (x - a.x) * ex, a.z + (z - a.z) * ex];
+  /** The size group of an owner, anchored at the owner's spot (or the first model's). */
+  private groupOf(owner: string, x = 0, z = 0): SizeGroup {
+    let g = this.groups.get(owner);
+    if (!g) {
+      const p = this.placed.get(owner);
+      g = { x: p?.x ?? x, z: p?.z ?? z, k: 1, kt: 1 };
+      this.groups.set(owner, g);
+    }
+    return g;
+  }
+
+  /** Where a model sits at its group's content size (the group grows about its anchor). */
+  private sizedXZ(owner: string, x: number, z: number): [number, number] {
+    const g = this.groups.get(owner);
+    if (!g || g.k === 1) return [x, z];
+    return [g.x + (x - g.x) * g.k, g.z + (z - g.z) * g.k];
   }
 
   /** Moves models with the ground and pops them in when their land first rises above the sea. */
@@ -449,42 +475,78 @@ export class World {
       r.o.visible = k > 0;
       r.o.userData.pop = k;
       if (r.o.userData.draped) continue;
-      // Apple-Maps-style landmark exaggeration: models grow as you zoom out
-      const ex = this.exaggeration;
-      r.o.scale.setScalar((k >= 1 ? 1 : Math.max(0.001, easeOutBack(k))) * ex);
-      const [x, z] = this.exagXZ(r.area, r.x, r.z);
-      // zoomed out, a grown model spans land well beyond its flat pad: sit on the highest ground
-      // under it so hills don't poke through (from that far, a little float never shows)
-      let y = this.terrain.groundY(x, z);
-      if (ex > 1.05 && r.rad) {
-        const rr = r.rad * ex * 0.75;
-        for (let i = 0; i < 8; i++) y = Math.max(y, this.terrain.groundY(x + Math.cos(i * 0.785) * rr, z + Math.sin(i * 0.785) * rr));
-      }
-      r.o.position.set(x, y, z);
+      // fixed size at every zoom; only content (items held) changes it, in gentle steps
+      r.o.scale.setScalar((k >= 1 ? 1 : Math.max(0.001, easeOutBack(k))) * (this.groups.get(r.owner)?.k ?? 1));
+      const [x, z] = this.sizedXZ(r.owner, r.x, r.z);
+      r.o.position.set(x, this.terrain.groundY(x, z), z);
     }
     for (const p of this.placed.values()) p.y = this.terrain.groundY(p.x, p.z);
     this.updateDecal();
+  }
+
+  /** Flat pads under every model, at their current content size. */
+  private syncFlats() {
+    const list: Flat[] = [];
+    for (const r of this.riding) {
+      if (!r.flat) continue;
+      const k = this.groups.get(r.owner)?.k ?? 1;
+      const [x, z] = this.sizedXZ(r.owner, r.flat.x, r.flat.z);
+      list.push(k === 1 ? r.flat : { x, z, r: r.flat.r * k, blend: r.flat.blend * k, h: Math.max(4, this.terrain.padHeight(x, z, r.flat.r * k)) });
+    }
+    this.terrain.setFlats(list);
+  }
+
+  /**
+   * Content size targets: normal up to ~5 items, then gentle steps to at most 2x at 50+. A group
+   * only grows into free room (it never runs into a neighbour).
+   */
+  private updateSizeTargets() {
+    const info = [...this.groups.entries()].map(([o, g]) => {
+      let R = 30;
+      for (const r of this.riding) if (r.owner === o) R = Math.max(R, Math.hypot(r.x - g.x, r.z - g.z) + (r.rad ?? 30));
+      return { o, g, R };
+    });
+    for (const a of info) {
+      let k = contentScale(this.content[a.o] ?? 0);
+      for (const b of info) {
+        if (b === a) continue;
+        const free = Math.hypot(a.g.x - b.g.x, a.g.z - b.g.z) - a.R - b.R - 40;
+        k = Math.min(k, Math.max(1, 1 + free / 2 / a.R));
+      }
+      a.g.kt = Math.round(k * 100) / 100;
+    }
+  }
+
+  /** Items held per owner id (a place or district: its whole subtree). Landmarks resize smoothly. */
+  setContent(counts: Record<string, number>) {
+    this.content = { ...counts };
+    this.updateSizeTargets();
+  }
+
+  /** Current content scale of an owner's models (1 = normal). */
+  sizeOf(owner: string) {
+    return this.groups.get(owner)?.k ?? 1;
   }
 
   private updateDecal() {
     const d = this.decal;
     if (!d) return;
     if (!letterTex) letterTex = letterTexture(this.renderer.capabilities.getMaxAnisotropy());
-    const [x, z] = this.exagXZ(d.area, d.x, d.z), s = d.k * this.exaggeration;
+    const [x, z] = this.sizedXZ(d.owner, d.x, d.z), s = d.k * (this.groups.get(d.owner)?.k ?? 1);
     const pop = (d.holder.userData.pop as number | undefined) ?? 0;
     this.terrain.setDecal(letterTex, x, z, LETTER.w * s, LETTER.d * s, d.rot, pop, this.lib.get('paint-white').color);
   }
 
-  /** World box of a model at true scale (whatever the current zoom exaggeration). */
+  /** World box of a model as it stands (while it pops in: at its full size). */
   private trueBox(o: THREE.Object3D): THREE.Box3 {
     const box = new THREE.Box3().setFromObject(o);
     const r = this.riding.find((q) => q.o === o || q.o === o.parent);
-    if (!r || r.o.userData.draped) return box;
-    const s = r.o.scale.x;
+    if (!r || r.o.userData.draped || r.pop === 1) return box;
+    const s = r.o.scale.x / (this.groups.get(r.owner)?.k ?? 1);
     if (s <= 0.001) return box;
-    const at = new THREE.Vector3(r.x, this.terrain.groundY(r.x, r.z), r.z);
-    box.min.sub(r.o.position).divideScalar(s).add(at);
-    box.max.sub(r.o.position).divideScalar(s).add(at);
+    const at = r.o.position;
+    box.min.sub(at).divideScalar(s).add(at);
+    box.max.sub(at).divideScalar(s).add(at);
     return box;
   }
 
@@ -493,7 +555,7 @@ export class World {
     for (const p of this.placed.values()) {
       const lift = p.e.labelY ?? (p.e.kind === 'area' ? 60 : p.e.kind === 'district' ? 45 : 4);
       const [lx, lz] = p.e.labelAt ? this.toXZ(p.e.labelAt.lat, p.e.labelAt.lon) : [p.x, p.z];
-      defs.push({ id: p.e.id, kind: p.e.kind, text: p.e.name, x: lx, z: lz, lift, clickable: true, area: this.areaOf(p.e.id) });
+      defs.push({ id: p.e.id, kind: p.e.kind, text: p.e.name, sub: p.e.kind === 'area' ? undefined : p.e.placeholder, x: lx, z: lz, lift, clickable: true, area: this.areaOf(p.e.id) });
     }
     for (const g of this.data.geo) {
       const [x, z] = this.toXZ(g.lat, g.lon);
@@ -512,7 +574,7 @@ export class World {
       const rel = this.landRel(x, z);
       return g.water ? rel < -2 && this.nearLand(x, z) : rel > 5;
     }
-    const g = this.growth.get(this.areaOf(id));
+    const g = this.growth.get(id) ?? this.growth.get(this.areaOf(id));
     return !g || g.p > 0.85;
   }
 
@@ -647,7 +709,8 @@ export class World {
     return sx === 0 && sz === 0 ? 0 : Math.atan2(sx, sz);
   }
 
-  regionView(): View {
+  /** The whole grown island. Keeps the current heading; only the first view of a session picks one. */
+  regionView(initial = false): View {
     const portrait = this.size.w / this.size.h < 0.8;
     const pts: THREE.Vector3[] = [];
     let first: Growth | null = null;
@@ -663,6 +726,7 @@ export class World {
       }
     }
     if (!pts.length) pts.push(new THREE.Vector3(-1000, 0, -1000), new THREE.Vector3(1000, 0, 1000));
+    if (!initial) return this.fitView(pts, portrait ? 0.62 : 0.74, this.rig.az, 0.92, 400, portrait ? { top: 0.14, bottom: 0.16 } : { top: 0.07, bottom: 0.03 });
     const az = first ? this.seawardAz(first.x, first.z) : 0;
     if (!portrait) return this.fitView(pts, 0.74, az, 0.92, 400, { top: 0.07, bottom: 0.03 });
     // on a tall screen, turn the camera so the island's long side runs up the screen, and center it
@@ -691,9 +755,10 @@ export class World {
     }
     const p = this.placed.get(id)!;
     const portrait = this.size.w / this.size.h < 0.8;
-    const az = this.areaAz.get(id) ?? this.seawardAz(p.x, p.z);
-    // never closer than ~1.3 km, so a lone landmark still shows its coast and hills
-    return this.fitView(pts, this.areaAz.has(id) ? 0.8 : 0.86, az, portrait ? 0.86 : 0.8, 1300);
+    void p;
+    // the current heading (the camera never turns by itself); never closer than ~1.3 km, so a lone
+    // landmark still shows its coast and hills
+    return this.fitView(pts, 0.84, this.rig.az, portrait ? 0.86 : 0.8, 1300);
   }
 
   private placeView(id: string): View {
@@ -713,7 +778,8 @@ export class World {
         const c = new THREE.Vector3(dx, 0, dz).applyAxisAngle(new THREE.Vector3(0, 1, 0), p.heading).add(new THREE.Vector3(p.x, p.y, p.z));
         pts.push(c, c.clone().setY(Math.min(top, p.y + 14 * k)));
       }
-      const v = this.fitView(pts, Math.min(s.phi, 1.0), s.theta, 0.82, s.radius);
+      // the recipe's tilt, at the current heading (no automatic turn)
+      const v = this.fitView(pts, Math.min(s.phi, 1.0), this.rig.az, 0.82, s.radius);
       v.target.y = p.y;
       return v;
     }
@@ -732,11 +798,7 @@ export class World {
     if (!p) return;
     if (p.e.kind === 'place') {
       this.terrain.prefetch(p.x, p.z, 700, this.terrain.index.maxLevel);
-      const spec = p.recipe?.camera.orbit ?? { degPerSec: 2 };
-      this.rig.flyTo(this.placeView(id), ms, () => {
-        this.orbitSpec = { degPerSec: spec.degPerSec };
-        this.rig.orbit = this.orbitSpec;
-      });
+      this.rig.flyTo(this.placeView(id), ms);
     } else if (p.e.kind === 'district') {
       this.rig.flyTo(this.areaView(p.e.parent ?? id), ms);
     } else this.rig.flyTo(this.areaView(id), ms);
@@ -751,7 +813,6 @@ export class World {
     this.updateArcs();
     if (id) this.flyTo(id);
     else {
-      this.rig.orbit = null;
       if (prev && this.level === 'place') {
         const p = this.placed.get(prev);
         const area = p?.e.parent ? (this.placed.get(p.e.parent)?.e.parent ?? p.e.parent) : null;
@@ -796,7 +857,7 @@ export class World {
   private updatePads() {
     const pads = [...this.placed.values()].filter((p) => p.recipe).map((p) => {
       const r = p.recipe!.pad;
-      const k = p.scale ?? 1;
+      const k = (p.scale ?? 1) * (this.groups.get(p.e.id)?.k ?? 1);
       return { x: p.x, z: p.z, w: r.w * k, d: r.d * k, radius: (r.radius ?? Math.min(r.w, r.d) * 0.28) * k, rot: p.heading, color: this.lib.get(r.ground).color.clone() };
     });
     this.terrain.setPads(pads);
@@ -963,14 +1024,82 @@ export class World {
     this.setHover(null);
   };
   private onDown = (e: PointerEvent) => {
-    this.down = { x: e.clientX, y: e.clientY };
+    this.downs++;
+    // a second finger turns the gesture into a pinch: no tap
+    this.down = this.downs > 1 ? null : { x: e.clientX, y: e.clientY };
   };
+  private downs = 0;
+  /**
+   * A tap (click without a drag) tells the UI what is under it: a place, district or area (add to
+   * it), open land (make something new there) or water. The UI decides what to do.
+   */
   private onUp = (e: PointerEvent) => {
+    this.downs = Math.max(0, this.downs - 1);
     if (!this.down || Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 6) return;
     this.down = null;
+    const r = this.opts.canvas.getBoundingClientRect();
     const id = this.hitTest(e.clientX, e.clientY);
-    if (id) this.pick(id);
+    const g = this.groundAt(e.clientX, e.clientY);
+    const land = !!g && this.terrain.relAt(g.x, g.z) > 0.5;
+    this.emit('tap', {
+      id,
+      x: e.clientX - r.left,
+      y: e.clientY - r.top,
+      ground: g ? { x: g.x, z: g.z } : null,
+      land,
+      level: this.level,
+      near: !id && g && land ? this.homeAt(g.x, g.z) : null,
+    });
   };
+
+  /** Where a screen point meets the rendered ground (or the sea surface): a ray march, then bisection. */
+  groundAt(cx: number, cy: number): { x: number; z: number } | null {
+    const r = this.opts.canvas.getBoundingClientRect();
+    this.ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    this.ray.setFromCamera(this.ndc, this.rig.camera);
+    const o = this.ray.ray.origin, d = this.ray.ray.direction;
+    const above = (t: number) => o.y + d.y * t - this.terrain.groundY(o.x + d.x * t, o.z + d.z * t);
+    const far = this.rig.dist * 8;
+    let step = Math.max(2, this.rig.dist / 300), a = 0, b = -1;
+    for (let t = 0; t < far; t += step, step *= 1.015) {
+      if (above(t) <= 0) {
+        b = t;
+        break;
+      }
+      a = t;
+    }
+    if (b < 0) return null;
+    for (let i = 0; i < 24; i++) {
+      const m = (a + b) / 2;
+      if (above(m) > 0) a = m;
+      else b = m;
+    }
+    return { x: o.x + d.x * b, z: o.z + d.z * b };
+  }
+
+  /** The district (or area, if it has none) a ground point belongs to: the nearest one of the nearest grown area. */
+  homeAt(x: number, z: number): string | null {
+    let area: Placed | null = null, ad = Infinity;
+    for (const p of this.placed.values()) {
+      if (p.e.kind !== 'area' || (this.growth.get(p.e.id)?.p ?? 0) < 0.85) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < ad) {
+        ad = d;
+        area = p;
+      }
+    }
+    if (!area) return null;
+    let best: Placed | null = null, bd = 2200;
+    for (const p of this.placed.values()) {
+      if (p.e.kind !== 'district' || p.e.parent !== area.e.id) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return (best ?? area).e.id;
+  }
 
   private hitTest(cx: number, cy: number): string | null {
     const r = this.opts.canvas.getBoundingClientRect();
@@ -1138,17 +1267,28 @@ export class World {
         this.afterGrowth(false);
         for (const id of done) this.emit('grown', id);
       }
-    } else {
-      // true scale through district zoom (below the region switch), full exaggeration at the region view
-      const lo = THREE.MathUtils.clamp(this.regionDist * 0.6, 3000, 7600) * 0.9, hi = Math.max(lo * 1.4, this.regionDist * 0.95);
-      const ex = 1 + (EX_MAX - 1) * THREE.MathUtils.smoothstep(this.rig.dist, lo, hi);
-      if (Math.abs(ex - this.exaggeration) > 0.004 || this.riding.some((r) => r.pop > 1)) {
-        this.exaggeration = ex;
-        this.updateRiding(now);
+    } else if (this.riding.some((r) => r.pop > 1)) this.updateRiding(now);
+    // content size: groups ease toward their target
+    let resized = false, settled = false;
+    for (const g of this.groups.values()) {
+      if (g.k === g.kt) continue;
+      g.k += (g.kt - g.k) * Math.min(1, dt / 260);
+      if (Math.abs(g.k - g.kt) < 0.002) {
+        g.k = g.kt;
+        settled = true;
+      }
+      resized = true;
+    }
+    if (resized) {
+      this.updateRiding(now);
+      this.syncFlats();
+      this.updatePads();
+      if (settled) {
+        this.buildPins();
+        this.labels.ground((x, z) => this.terrain.groundY(x, z));
+        this.updateArcs();
       }
     }
-    // resume the slow orbit after a quiet spell in a place
-    if (this.level === 'place' && !this.rig.orbit && !this.rig.flying && this.orbitSpec && now - this.lastInput > 9000) this.rig.orbit = this.orbitSpec;
 
     this.rig.update(now, dt, this.size);
     const cam = this.rig.camera, dist = this.rig.dist;
@@ -1238,6 +1378,188 @@ export class World {
     }
     if (changed) this.buildLabels();
   }
+  // ---------- p3: in-map sheets, click to create, live places ----------
+  /** Labels to hide (a place's in-map sheet shows its name) and screen boxes labels keep clear of. */
+  setLabelHidden(ids: Iterable<string>, obstacles: [number, number, number, number][] = []) {
+    this.labels.hidden = new Set(ids);
+    this.labels.obstacles = obstacles;
+  }
+
+  /**
+   * Screen point (canvas CSS px) of an entity's label anchor, whether its land is up and it is in front,
+   * and `r`: the screen radius of what stands there (its own models), so UI can sit beside it.
+   */
+  anchorOf(id: string): { x: number; y: number; front: boolean; shown: boolean; r: number } | null {
+    const p = this.placed.get(id);
+    if (!p) return null;
+    const [lx, lz] = p.e.kind !== 'place' && p.e.labelAt ? this.toXZ(p.e.labelAt.lat, p.e.labelAt.lon) : [p.x, p.z];
+    const lift = p.e.kind === 'place' ? 6 : (p.e.labelY ?? (p.e.kind === 'area' ? 60 : 45));
+    const gy = this.terrain.groundY(lx, lz);
+    const cam = this.rig.camera;
+    const v = new THREE.Vector3(lx, gy + lift, lz).project(cam);
+    const sx = ((v.x + 1) / 2) * this.size.w, sy = ((1 - v.y) / 2) * this.size.h;
+    // footprint of its own models (at their content size)
+    const g = this.groups.get(id);
+    let R = 0;
+    for (const r of this.riding) if (r.owner === id && !r.o.userData.draped) R = Math.max(R, (Math.hypot(r.x - (g?.x ?? r.x), r.z - (g?.z ?? r.z)) + (r.rad ?? 30)) * (g?.k ?? 1));
+    let rs = 0;
+    if (R > 0)
+      for (const [dx, dz] of [[R, 0], [-R, 0], [0, R], [0, -R]] as const) {
+        const q = new THREE.Vector3(lx + dx, gy, lz + dz).project(cam);
+        rs = Math.max(rs, Math.hypot(((q.x + 1) / 2) * this.size.w - sx, ((1 - q.y) / 2) * this.size.h - sy));
+      }
+    return { x: sx, y: sy, front: v.z < 1, shown: this.labelVisible(id), r: rs };
+  }
+
+  /** Screen point (canvas CSS px) of a world ground point. */
+  screenAt(x: number, z: number): { x: number; y: number; front: boolean } {
+    const v = new THREE.Vector3(x, this.terrain.groundY(x, z), z).project(this.rig.camera);
+    return { x: ((v.x + 1) / 2) * this.size.w, y: ((1 - v.y) / 2) * this.size.h, front: v.z < 1 };
+  }
+
+  /** Ids of the entities on the map. */
+  get entityIds(): string[] {
+    return [...this.placed.keys()];
+  }
+
+  /**
+   * Adds an area, district or place to the running map (live, e.g. from the server). One with a growth
+   * radius (every area) raises its land first; its model (kit piece, custom glb or a placeholder
+   * marker) pops in once the land is up.
+   */
+  async addEntity(e: WorldEntity, opts: { instant?: boolean } = {}) {
+    if (this.placed.has(e.id)) return;
+    const [x, z] = this.toXZ(e.lat, e.lon);
+    this.placed.set(e.id, { e, x, z, y: this.terrain.groundY(x, z), heading: 0, pinSpots: new Map() });
+    if (e.kind === 'area' || e.growRadius) {
+      this.growth.set(e.id, { x, z, r: e.growRadius ?? GROW_R, p: opts.instant ? 1 : 0 });
+      this.syncGrowth();
+      if (!opts.instant) this.grow(e.id);
+    }
+    this.buildLabels();
+    if (e.scene) await this.loadScene(e);
+    else if (hasModel(e)) await this.loadModel(e);
+    if (this.disposed) return;
+    for (const r of this.riding) if (r.owner === e.id) this.finishRiding(r);
+    this.syncFlats();
+    this.updateRiding(performance.now(), !!opts.instant);
+    this.updateSizeTargets();
+    this.buildPins();
+    if (opts.instant) this.afterGrowth(true);
+  }
+
+  /** Removes an entity (and its models) from the map. */
+  removeEntity(id: string) {
+    if (!this.placed.delete(id)) return;
+    this.dropModels(id);
+    if (this.growth.delete(id)) this.syncGrowth();
+    this.groups.delete(id);
+    if (this.selected === id) this.select(null);
+    this.syncFlats();
+    this.buildLabels();
+    this.afterGrowth(true);
+  }
+
+  /** Moves an entity on the map (its models follow; the land stays as it is). */
+  moveEntity(id: string, lat: number, lon: number) {
+    const p = this.placed.get(id);
+    if (!p) return;
+    const [x, z] = this.toXZ(lat, lon);
+    const dx = x - p.x, dz = z - p.z;
+    if (!dx && !dz) return;
+    p.x = x;
+    p.z = z;
+    p.e.lat = lat;
+    p.e.lon = lon;
+    for (const r of this.riding)
+      if (r.owner === id) {
+        r.x += dx;
+        r.z += dz;
+        if (r.flat) r.flat = { ...r.flat, x: r.flat.x + dx, z: r.flat.z + dz, h: Math.max(4, this.terrain.padHeight(r.flat.x + dx, r.flat.z + dz, r.flat.r)) };
+        if (r.o.userData.scene) r.o.position.x += dx;
+      }
+    const g = this.groups.get(id);
+    if (g) {
+      g.x += dx;
+      g.z += dz;
+    }
+    this.syncFlats();
+    this.updateRiding(performance.now(), true);
+    this.updatePads();
+    this.buildLabels();
+    this.updateSizeTargets();
+    this.buildPins();
+    this.updateArcs();
+    this.rebuildTrees();
+  }
+
+  /** Swaps an entity's own model (kit piece, custom glb or placeholder), popping the new one in. */
+  async setModel(id: string, m: Pick<WorldEntity, 'model' | 'modelUrl' | 'placeholder' | 'scale'>) {
+    const p = this.placed.get(id);
+    if (!p || p.e.scene) return;
+    const same = p.e.model === m.model && p.e.modelUrl === m.modelUrl && p.e.placeholder === m.placeholder;
+    p.e.model = m.model;
+    p.e.modelUrl = m.modelUrl;
+    p.e.placeholder = m.placeholder;
+    if (m.scale != null) p.e.scale = m.scale;
+    if (same) return;
+    this.dropModels(id);
+    if (hasModel(p.e)) await this.loadModel(p.e);
+    for (const r of this.riding) if (r.owner === id) this.finishRiding(r);
+    this.syncFlats();
+    this.updateRiding(performance.now());
+    this.buildLabels();
+    this.updateSizeTargets();
+  }
+
+  private dropModels(owner: string) {
+    const gone = this.riding.filter((r) => r.owner === owner && r.o.userData.model);
+    for (const r of gone) {
+      this.scene.remove(r.o);
+      r.o.traverse((m) => {
+        const i = this.pickables.indexOf(m);
+        if (i >= 0) this.pickables.splice(i, 1);
+      });
+    }
+    this.riding = this.riding.filter((r) => !gone.includes(r));
+    this.lmObjects = this.lmObjects.filter((l) => !gone.some((r) => r.o === l.o.parent));
+  }
+
+  /** An entity's own model: a kit piece, a custom glb, or a placeholder marker. Returns its flat pad. */
+  private async loadModel(e: WorldEntity): Promise<Flat | null> {
+    const p = this.placed.get(e.id);
+    if (!p) return null;
+    let o: THREE.Object3D;
+    try {
+      o = e.modelUrl ? await this.assets.loadUrl(e.modelUrl) : e.model ? await this.assets.load(e.model) : placeholderMarker(this.lib);
+    } catch {
+      o = placeholderMarker(this.lib);
+    }
+    if (!(e.placeholder && !e.model && !e.modelUrl)) o = mergeByMaterial(o);
+    // a placeholder reads at district zoom (about as wide as a small landmark)
+    o.scale.setScalar(e.scale ?? (e.model || e.modelUrl ? 1 : 2));
+    const holder = new THREE.Group();
+    holder.position.set(p.x, 0, p.z);
+    holder.add(o);
+    holder.userData.model = true;
+    o.traverse((m) => {
+      if ((m as THREE.Mesh).isMesh) {
+        m.userData.owner = e.id;
+        this.pickables.push(m);
+      }
+    });
+    this.scene.add(holder);
+    holder.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(o);
+    const sz = box.getSize(new THREE.Vector3());
+    const rad = Math.max(sz.x, sz.z) * 0.5;
+    const flat = { x: p.x, z: p.z, r: rad * 1.1, blend: Math.max(40, rad * 0.8), h: Math.max(4, this.terrain.padHeight(p.x, p.z, rad)) };
+    this.riding.push({ o: holder, owner: e.id, area: this.areaOf(e.id), x: p.x, z: p.z, pop: -1, flat });
+    this.groupOf(e.id, p.x, p.z);
+    this.lmObjects.push({ owner: e.id, o });
+    return flat;
+  }
+
   /** Lights up an entity's land and label like a hover, without raising a hover event (search results). */
   highlight(id: string | null) {
     if (id && !this.placed.has(id)) id = null;
@@ -1245,6 +1567,28 @@ export class World {
     this.setHover(id);
     this.quietHover = false;
   }
+}
+
+const hasModel = (e: WorldEntity) => !!(e.model || e.modelUrl || e.placeholder);
+
+/** Stand-in for a model that an agent will build: a soft white plinth with a light-blue glass beacon. */
+function placeholderMarker(lib: MaterialLibrary): THREE.Object3D {
+  const g = new THREE.Group();
+  const white = lib.get('offwhite') ?? new THREE.MeshStandardMaterial({ color: '#f4f5f2' });
+  const glass = new THREE.MeshStandardMaterial({ color: '#9fd0ff', roughness: 0.15, metalness: 0, transparent: true, opacity: 0.72 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(15, 16, 2.4, 40), white);
+  base.position.y = 1.2;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(11.5, 0.7, 10, 48).rotateX(Math.PI / 2), glass);
+  ring.position.y = 2.6;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 12, 12), white);
+  stem.position.y = 8;
+  const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(6, 3), glass);
+  orb.position.y = 18;
+  for (const m of [base, ring, stem, orb]) {
+    m.castShadow = true;
+    g.add(m);
+  }
+  return g;
 }
 
 let blobTex: THREE.Texture | null = null;

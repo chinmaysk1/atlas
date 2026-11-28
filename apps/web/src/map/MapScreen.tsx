@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SearchResult } from '@atlas/core/api';
-import { enginePin, toEngineData } from '../data/frame';
+import type { WorldPlace } from '@atlas/core/api';
+import { engineEntity, enginePin, toEngineData, toLatLon } from '../data/frame';
 import { PALETTES } from '../world/palettes';
-import type { Accents, PaletteId, ZoomLevel } from '../world/types';
+import type { Accents, PaletteId, TapInfo, ZoomLevel } from '../world/types';
 import { World } from '../world/World';
 import { Icon } from './icons';
 import { SearchBar, type Added } from './SearchBar';
 import { AreaPeek } from './AreaPeek';
 import { PinLinks, PinPreview, PlaceCard, type CardTarget } from './PlaceCard';
 import { SettingsButton, type PlaceView } from './Settings';
-import { ensureLoaded, getState, isPlaceKind, placeInfo, placeName, toast, updateSettings, useStore } from './store';
+import { ensureLoaded, getState, isPlaceKind, movePlace, placeInfo, placeName, toast, updateSettings, useStore } from './store';
+import { Sheets } from './Sheets';
+import { QuickAdd, type Quick } from './QuickAdd';
 import { Sheet, type Detent, type Tab } from './Sheet';
 import { Toasts } from './Toasts';
 import { TrayButton } from './Tray';
@@ -17,6 +20,7 @@ import './map.css';
 import './cards.css';
 import './p2.css';
 import './tokens.css';
+import './p3.css';
 
 interface Style {
   palette: PaletteId;
@@ -64,6 +68,11 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   const [hover, setHover] = useState<string | null>(null);
   const [peek, setPeek] = useState<string | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
+  const [quick, setQuick] = useState<Quick | null>(null);
+  const [moving, setMoving] = useState<string | null>(null);
+  const movingRef = useRef(moving);
+  movingRef.current = moving;
+  const tapRef = useRef<(t: TapInfo) => void>(() => {});
 
   useEffect(() => {
     const canvas = canvasRef.current!, overlay = overlayRef.current!;
@@ -102,7 +111,11 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
         setDetent('half');
       }),
       w.on('ready', () => setReady(true)),
+      w.on('tap', (t) => tapRef.current(t)),
     ];
+    const dbl = () => setQuick(null);
+    canvas.addEventListener('dblclick', dbl);
+    offs.push(() => canvas.removeEventListener('dblclick', dbl));
     const s0 = getState();
     const data = toEngineData({ places: Object.values(s0.places), landmarks: s0.boot?.landmarks ?? [], pins: Object.values(s0.pins), links: s0.worldLinks, grown: s0.boot?.grown ?? [] });
     void w.init(data, style.palette, style.accents);
@@ -127,10 +140,36 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   useEffect(() => {
     if (ready) worldRef.current?.setNames(Object.fromEntries(Object.values(st.places).map((p) => [p.id, p.name])));
   }, [st.places, ready]);
-  // a place was added or removed elsewhere: the running map can't grow it, so offer a reload
+  // live places: added, removed, moved or re-modelled anywhere (this browser, another one, an agent)
+  const known = useRef<Map<string, WorldPlace> | null>(null);
   useEffect(() => {
-    if (st.stale) toast('The map changed.', { action: { label: 'Reload', run: () => location.reload() }, ms: 60_000 });
-  }, [st.stale]);
+    const w = worldRef.current;
+    if (!w || !ready) return;
+    if (!known.current) known.current = new Map(Object.values(st.places).map((p) => [p.id, p]));
+    const prev = known.current;
+    const onMap = new Set(w.entityIds);
+    // parents first, so a new district finds its area
+    const order = Object.values(st.places).sort((a, b) => (a.kind === 'area' ? 0 : a.kind === 'district' ? 1 : 2) - (b.kind === 'area' ? 0 : b.kind === 'district' ? 1 : 2));
+    for (const p of order) {
+      const was = prev.get(p.id);
+      if (!onMap.has(p.id)) void w.addEntity(engineEntity(p));
+      else if (was && (was.x !== p.x || was.z !== p.z)) {
+        const ll = toLatLon(p.x, p.z);
+        w.moveEntity(p.id, ll.lat, ll.lon);
+      }
+      if (onMap.has(p.id) && was && (was.kit !== p.kit || was.assetUrl !== p.assetUrl || was.placeholder !== p.placeholder)) {
+        const e = engineEntity(p);
+        void w.setModel(p.id, { model: e.model, modelUrl: e.modelUrl, placeholder: e.placeholder, scale: e.scale });
+      }
+    }
+    for (const id of onMap) if (!st.places[id]) w.removeEntity(id);
+    known.current = new Map(Object.values(st.places).map((p) => [p.id, p]));
+  }, [st.places, ready]);
+  // content size: landmarks grow in gentle steps with what their place or district holds
+  useEffect(() => {
+    if (!ready) return;
+    worldRef.current?.setContent(Object.fromEntries(Object.values(st.places).map((p) => [p.id, p.subtree.notes + p.subtree.openTasks + p.counts.doneTasks])));
+  }, [st.places, ready]);
 
   // style -> world + chrome
   useEffect(() => {
@@ -156,10 +195,10 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     prevLevel.current = level;
   }, [level]);
 
-  // area/district/place hover -> snippet card (after a short pause, so panning doesn't flicker)
+  // area hover at island zoom -> snippet card (after a short pause, so panning doesn't flicker); closer in, sheets show everything
   useEffect(() => {
     if (phone) return;
-    const ok = hover && level !== 'place' && !!getState().places[hover];
+    const ok = hover && level === 'region' && !!getState().places[hover];
     const t = setTimeout(() => setPeek(ok ? hover : null), ok ? 220 : 120);
     return () => clearTimeout(t);
   }, [hover, level, phone]);
@@ -198,12 +237,37 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
 
   const sheetInfo = selected ? placeInfo(st, selected) : null;
   const sheetOpen = view === 'sheet' && !!sheetInfo;
-  const cardOpen = view === 'cards' && !!card && level === 'place' && card.placeId === selected;
+  const cardOpen = view === 'cards' && !!card && (card.fromSheet ? level !== 'region' : level === 'place' && card.placeId === selected);
   useEffect(() => {
     worldRef.current?.setInsets(sheetOpen ? (phone ? { left: 0, bottom: Math.min(sheetH, innerHeight * 0.5) } : { left: 356, bottom: 0 }) : { left: 0, bottom: 0 });
   }, [sheetOpen, phone, sheetH]);
 
   const closeCard = useCallback(() => setCard(null), []);
+  const closeQuick = useCallback(() => setQuick(null), []);
+  const openFromSheet = useCallback((placeId: string, itemId: string) => {
+    setQuick(null);
+    setCard({ placeId, itemId, fromSheet: true });
+  }, []);
+
+  // a tap on the map: on a thing -> add to it; on open land -> make something new there; drag pans (the camera's job)
+  tapRef.current = (t: TapInfo) => {
+    const mv = movingRef.current;
+    if (mv) {
+      setMoving(null);
+      if (!t.ground || !t.land) return toast('Pick a spot on land.');
+      void movePlace(mv, t.ground.x, t.ground.z).then((err) => err && toast(err, { tone: 'error' }));
+      return;
+    }
+    if (t.id && getState().places[t.id]) return setQuick({ mode: 'item', target: t.id, ground: t.ground, x: t.x, y: t.y });
+    if (t.land && t.ground) {
+      if (t.level === 'region') return setQuick({ mode: 'area', parent: null, ground: t.ground, x: t.x, y: t.y });
+      if (t.near) return setQuick({ mode: 'place', parent: t.near, ground: t.ground, x: t.x, y: t.y });
+    }
+    setQuick(null);
+  };
+  useEffect(() => {
+    if (level === 'region') setMoving(null);
+  }, [level]);
   const select = useCallback((id: string | null) => worldRef.current?.select(id), []);
   const go = useCallback((id: string) => {
     const w = worldRef.current;
@@ -236,10 +300,12 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     return { text: 'All areas', act: () => worldRef.current?.flyTo('region') };
   }, [level, selected, select, st.places]);
 
-  // Escape: note -> list -> close sheet -> up a level
+  // Escape: quick box / move -> card -> note -> list -> close sheet -> up a level
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (quick) return setQuick(null);
+      if (moving) return setMoving(null);
       if (card) return setCard(null);
       if ((e.target as HTMLElement).tagName === 'INPUT') return;
       if (noteId) setNoteId(null);
@@ -247,10 +313,10 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     };
     addEventListener('keydown', f);
     return () => removeEventListener('keydown', f);
-  }, [noteId, back, card]);
+  }, [noteId, back, card, quick, moving]);
 
   return (
-    <div className={`map${pal.dark ? ' dark' : ''}${pal.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={style.palette} data-level={level} data-ready={ready ? '1' : '0'}>
+    <div className={`map${pal.dark ? ' dark' : ''}${pal.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={style.palette} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined}>
       <canvas ref={canvasRef} className="map-canvas" aria-label="Map" />
       <div ref={overlayRef} className="labels" />
       <SearchBar onPick={openResult} onAdded={(a: Added) => openResult({ id: a.nodeId, kind: 'note', placeId: a.placeId })} onHighlight={highlight} />
@@ -276,9 +342,19 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
           onHeight={setSheetH}
         />
       )}
+      <Sheets world={worldRef.current} level={level} phone={phone} ready={ready} skip={cardOpen && card ? card.placeId : null} onOpen={openFromSheet} onMove={(id) => (setQuick(null), setMoving(id))} />
       {level === 'place' && <PinLinks />}
       <PinPreview enabled={view === 'cards' && level === 'place' && !phone} />
       {cardOpen && card && <PlaceCard target={card} world={worldRef.current} phone={phone} onClose={closeCard} onFocus={(itemId) => setCard((c) => (c ? { ...c, itemId } : c))} />}
+      {quick && <QuickAdd q={quick} world={worldRef.current} phone={phone} onClose={closeQuick} />}
+      {moving && (
+        <div className="move-hint glass-strong" role="status">
+          Click where {placeName(moving)} should go
+          <button className="link" onClick={() => setMoving(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
       {peek && !cardOpen && <AreaPeek id={peek} phone={phone} pointer={pointer} onGo={() => (setPeek(null), go(peek))} />}
       <TrayButton onHighlight={highlight} />
       <Toasts />

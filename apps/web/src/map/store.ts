@@ -55,8 +55,6 @@ interface State {
   queued: number;
   targets: ReadonlySet<string>;
   toasts: Toast[];
-  /** The island changed shape (a place was added or removed elsewhere): the map needs a reload. */
-  stale: boolean;
   signedOut: boolean;
 }
 
@@ -78,7 +76,6 @@ const empty: State = {
   queued: 0,
   targets: new Set(),
   toasts: [],
-  stale: false,
   signedOut: false,
 };
 
@@ -196,15 +193,13 @@ function send(op: SyncOp) {
 
 /* ------------------------------------------------------------------ world snapshot */
 
-function applyWorld(w: WorldData, first: boolean) {
+function applyWorld(w: WorldData) {
   const places: Record<string, WorldPlace> = {};
   for (const p of w.places) places[p.id] = p;
   const pins: Record<string, WorldPin> = {};
   for (const p of w.pins) pins[p.id] = p;
   worldSeq = Math.max(worldSeq, w.seq);
   set((s) => {
-    // a place appearing or disappearing is something the running engine can't do
-    const stale = !first && (w.places.length !== Object.keys(s.places).length || w.places.some((p) => !s.places[p.id]));
     // keep optimistic pins of items still waiting in the outbox
     const keep: Record<string, WorldPin> = {};
     for (const id of s.targets) if (s.pins[id] && !pins[id]) keep[id] = s.pins[id]!;
@@ -214,7 +209,6 @@ function applyWorld(w: WorldData, first: boolean) {
       places,
       pins: { ...pins, ...keep },
       worldLinks: w.links,
-      stale: s.stale || stale,
     };
   });
 }
@@ -223,7 +217,7 @@ async function refreshWorld() {
   if (outbox && outbox.size) return; // our own changes are still in flight; they trigger another refresh
   try {
     const w = await atlas.world();
-    applyWorld(w, false);
+    applyWorld(w);
     void cacheSet('world', w);
   } catch {
     /* offline: the next event or reconnect refreshes */
@@ -335,7 +329,7 @@ async function doBoot(): Promise<void> {
       return;
     }
   }
-  applyWorld(world, true);
+  applyWorld(world);
   set((s) => ({ ...s, settings, status: 'ready', pendingCount: world!.counts.suggestions }));
   void loadSuggestions();
   stopStream = atlas.subscribe(onEvent, {
@@ -530,6 +524,77 @@ export function connectPlaces(a: string, b: string): boolean {
   set((s) => ({ ...s, links: { ...s.links, [id]: link }, worldLinks: [...s.worldLinks, { from: a, to: b, count: 1, linkId: id }] }));
   send({ opId: opId(), op: 'create_link', link: { id, src: a, dst: b, kind: 'related' } });
   return true;
+}
+
+/** Links any two nodes (an item to an item or to a place). Returns false if they were already linked. */
+export function connectNodes(a: string, b: string): boolean {
+  if (a === b) return false;
+  if (state.places[a] && state.places[b]) return connectPlaces(a, b);
+  if (Object.values(state.links).some((l) => !l.deletedAt && ((l.src === a && l.dst === b) || (l.src === b && l.dst === a)))) return false;
+  const id = uuid();
+  const t = now();
+  const link: Link = { id, src: a, dst: b, kind: 'related', reason: null, state: 'approved', createdBy: 'you', createdAt: t, updatedAt: t, deletedAt: null };
+  set((s) => ({ ...s, links: { ...s.links, [id]: link } }));
+  send({ opId: opId(), op: 'create_link', link: { id, src: a, dst: b, kind: 'related' } });
+  return true;
+}
+
+/**
+ * Makes a new area or place where the user clicked (online: the server checks the spot and may move
+ * it to the nearest open, flat land). The map shows it at once from the reply.
+ */
+export async function createPlace(input: { kind: 'area' | 'place'; title: string; parentId: string | null; x: number; z: number }): Promise<WorldPlace | string> {
+  try {
+    const r = await atlas.createNode({ kind: input.kind, title: input.title, parentId: input.parentId, place: { x: input.x, z: input.z, fit: true } });
+    const p = r.place!;
+    const wp: WorldPlace = {
+      id: r.node.id,
+      kind: input.kind,
+      name: r.node.title,
+      subtitle: '',
+      parentId: r.node.parentId,
+      x: p.x,
+      z: p.z,
+      lat: null,
+      lon: null,
+      address: p.address,
+      scene: p.scene,
+      kit: p.kit,
+      scale: p.scale,
+      growRadiusM: p.growRadiusM,
+      footprintM: p.footprintM,
+      labelX: null,
+      labelZ: null,
+      labelY: null,
+      counts: { notes: 0, openTasks: 0, doneTasks: 0 },
+      subtree: { notes: 0, openTasks: 0 },
+      recent: [],
+      placeholder: !p.kit && !p.scene,
+      assetUrl: null,
+    };
+    set((s) => ({ ...s, places: { ...s.places, [wp.id]: wp }, nodes: { ...s.nodes, [wp.id]: r.node }, loaded: { ...s.loaded, [wp.id]: true } }));
+    scheduleRefresh(400);
+    return wp;
+  } catch (err) {
+    if (err instanceof ApiError && err.isNetwork) return 'You’re offline. New places need a connection.';
+    return err instanceof ApiError && err.message ? err.message : 'Couldn’t make that here.';
+  }
+}
+
+/** Moves a place on the map (online; the server checks the spot). Returns an error message or null. */
+export async function movePlace(id: string, x: number, z: number): Promise<string | null> {
+  const p = state.places[id];
+  if (!p) return 'Not found';
+  try {
+    const r = await atlas.moveNode(id, { parentId: p.parentId, x, z, fit: true });
+    const q = r.place;
+    if (q) set((s) => ({ ...s, places: { ...s.places, [id]: { ...s.places[id]!, x: q.x, z: q.z } } }));
+    scheduleRefresh(400);
+    return null;
+  } catch (err) {
+    if (err instanceof ApiError && err.isNetwork) return 'You’re offline. Moving needs a connection.';
+    return err instanceof ApiError && err.message ? err.message : 'Couldn’t move it there.';
+  }
 }
 
 /** Links two items (note <-> task). Returns false if they were already linked. */

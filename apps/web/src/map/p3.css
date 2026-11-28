@@ -1,0 +1,373 @@
+/* P3: always-on in-map sheets, click-to-create box, move hint. Flat and light: no blur behind sheets
+   (several of them move with the map every frame). */
+.map {
+  --sheet-bg: rgba(255, 255, 255, 0.92);
+  --sheet-shadow: 0 4px 16px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  --leader: rgba(29, 29, 31, 0.45);
+}
+.map.dark {
+  --sheet-bg: rgba(30, 30, 32, 0.92);
+  --sheet-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  --leader: rgba(245, 245, 247, 0.5);
+}
+
+.sheets {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+}
+.sh-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.sh-leader {
+  fill: none;
+  stroke: var(--leader);
+  stroke-width: 1;
+}
+.sh-dot {
+  fill: var(--accent, #0a84ff);
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+.msheet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 236px;
+  display: flex;
+  flex-direction: column;
+  background: var(--sheet-bg);
+  box-shadow: var(--sheet-shadow);
+  border-radius: 12px;
+  pointer-events: auto;
+  contain: layout paint;
+  transition: box-shadow 0.15s;
+}
+.msheet.over {
+  box-shadow: var(--sheet-shadow), 0 0 0 2px var(--accent, #0a84ff);
+}
+.sh-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 9px 10px 4px 12px;
+  min-width: 0;
+}
+.sh-t {
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.sh-m {
+  flex: 1;
+  color: var(--mute);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.sh-ib {
+  all: unset;
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.msheet:hover .sh-ib,
+.sh-ib:focus-visible {
+  opacity: 1;
+}
+.sh-ib:hover {
+  background: var(--field);
+  color: var(--fg);
+}
+.sh-ib svg {
+  width: 14px;
+  height: 14px;
+}
+.sh-cap {
+  margin: -2px 12px 4px;
+  color: var(--mute);
+  font-size: 11.5px;
+}
+.sh-list {
+  max-height: 198px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 4px;
+  scrollbar-width: thin;
+}
+.sh-empty {
+  margin: 2px 8px 6px;
+  color: var(--mute);
+  font-size: 12px;
+}
+.sh-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  outline: none;
+}
+.sh-row:hover,
+.sh-row:focus-visible {
+  background: var(--field);
+}
+.sh-row.over {
+  background: color-mix(in srgb, var(--accent, #0a84ff) 16%, transparent);
+}
+.sh-row.from {
+  opacity: 0.55;
+}
+.sh-row .cb {
+  all: unset;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  flex: none;
+  border-radius: 50%;
+  border: 1.5px solid rgba(127, 127, 127, 0.55);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.sh-row.done .cb {
+  background: var(--accent2, #34c759);
+  border-color: var(--accent2, #34c759);
+  color: #fff;
+}
+.sh-row .cb svg {
+  width: 9px;
+  height: 9px;
+}
+.sh-ic {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: #5e5ce6;
+}
+.sh-ic svg {
+  width: 14px;
+  height: 14px;
+}
+.sh-tx {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sh-tt {
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sh-row.done .sh-tt {
+  color: var(--mute);
+  text-decoration: line-through;
+}
+.sh-sub {
+  color: var(--mute);
+  font-size: 11.5px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sh-lk {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+  color: var(--mute);
+  font-size: 11px;
+}
+.sh-lk svg {
+  width: 12px;
+  height: 12px;
+}
+button.sh-add {
+  all: unset;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 4px 5px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  color: var(--accent, #0a84ff);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+button.sh-add:hover {
+  background: var(--field);
+}
+button.sh-add svg {
+  width: 10px;
+  height: 10px;
+}
+form.sh-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 6px 7px;
+}
+form.sh-add input,
+.qa-row input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--field);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  user-select: text;
+}
+form.sh-add input:focus,
+.qa-row input:focus {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #0a84ff) 45%, transparent);
+}
+.sheets.phone .msheet {
+  width: 172px;
+  border-radius: 11px;
+}
+.sheets.phone .sh-head {
+  padding: 7px 9px 2px 10px;
+}
+.sheets.phone .sh-t {
+  font-size: 12.5px;
+}
+.sheets.phone .sh-m {
+  display: none;
+}
+.sheets.phone .sh-list {
+  max-height: 116px;
+}
+.sheets.phone .sh-row {
+  padding: 4px 6px;
+  gap: 7px;
+}
+.sheets.phone .sh-tt {
+  font-size: 12px;
+  line-height: 17px;
+}
+.sheets.phone .sh-sub {
+  display: none;
+}
+.sheets.phone button.sh-add {
+  padding: 4px 6px;
+  margin: 1px 4px 4px;
+  font-size: 12px;
+}
+
+/* click-to-create box */
+.qadd-dot {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent, #0a84ff);
+  box-shadow: 0 0 0 3px #fff, 0 1px 4px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  z-index: 25;
+}
+.qadd {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 296px;
+  padding: 10px 10px 10px 12px;
+  z-index: 26;
+  animation: pop 0.14s ease-out;
+}
+.qadd.phone {
+  width: calc(100vw - 48px);
+  max-width: 320px;
+}
+.qa-h {
+  margin: 0 0 7px;
+  font-size: 12px;
+  color: var(--mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qa-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.qa-row input {
+  height: 32px;
+  font-size: 13px;
+}
+.qadd.phone .qa-row input {
+  font-size: 16px; /* no zoom on focus in iOS */
+}
+.qa-s {
+  margin: 7px 0 0;
+  font-size: 12px;
+  color: var(--mute);
+}
+.qa-s.err {
+  color: #d70015;
+}
+.map.dark .qa-s.err {
+  color: #ff6961;
+}
+
+/* move a place */
+.move-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px;
+  font-size: 13px;
+  z-index: 30;
+  white-space: nowrap;
+}
+.map[data-moving='1'] .map-canvas {
+  cursor: crosshair;
+}
+
+/* a placeholder's caption under its name */
+.labels .lbl:has(small) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.labels .lbl small {
+  flex-basis: 100%;
+  padding-left: 13px;
+  font-size: 10.5px;
+  font-weight: 500;
+  opacity: 0.8;
+}

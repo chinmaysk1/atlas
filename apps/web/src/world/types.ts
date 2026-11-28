@@ -30,6 +30,12 @@ export interface WorldEntity {
   labelY?: number;
   /** Where the label sits, if not at the anchor (e.g. on the area's landmark). */
   labelAt?: { lat: number; lon: number };
+  /** Its own model: a kit piece by name... */
+  model?: string;
+  /** ...or a custom glb (served by the app)... */
+  modelUrl?: string;
+  /** ...or a placeholder marker with this caption under its name (a model is on its way). */
+  placeholder?: string;
 }
 
 /** A landmark model placed at a geo anchor. Clicking it selects `owner`. */
@@ -87,6 +93,22 @@ export interface HoverInfo {
   pointer?: { x: number; y: number };
 }
 
+/** A click on the map (not a drag): what is under it. The UI decides what to do with it. */
+export interface TapInfo {
+  /** The place, district or area under the click (null: open land or water). */
+  id: string | null;
+  /** Canvas CSS px. */
+  x: number;
+  y: number;
+  /** World ground point (m), if the click met the ground or the sea. */
+  ground: { x: number; z: number } | null;
+  /** The ground there is dry land. */
+  land: boolean;
+  level: ZoomLevel;
+  /** Open land: the district (or area) it belongs to. */
+  near: string | null;
+}
+
 export interface WorldEvents {
   hover: string | null;
   /** Like `hover`, plus screen position; re-sent while the camera moves (at most once per frame). */
@@ -96,6 +118,7 @@ export interface WorldEvents {
   select: string | null;
   zoomLevel: ZoomLevel;
   pin: { pinId: string; placeId: string };
+  tap: TapInfo;
   ready: void;
 }
 

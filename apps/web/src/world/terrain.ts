@@ -12,7 +12,7 @@ import { MAX_GROWTH, SEA_GLSL, seaLevel, type Growth } from './sea';
 export const EX = 1.12; // vertical exaggeration on land
 /** World Y of land that stands `rel` meters above the local sea. */
 export const toY = (rel: number) => (rel > 0 ? rel * EX : 0);
-export const MAX_FLATS = 16;
+export const MAX_FLATS = 32;
 
 /** A flat pad: terrain within r blends to height h by r + blend. */
 export interface Flat {

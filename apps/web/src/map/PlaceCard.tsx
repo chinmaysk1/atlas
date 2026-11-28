@@ -33,6 +33,8 @@ export interface CardTarget {
   placeId: string;
   /** Item to expand (a note or task id), if any. */
   itemId: string | null;
+  /** Opened from an in-map sheet (any zoom from district in), not from a scene pin. */
+  fromSheet?: boolean;
 }
 
 /** Screen box cards must stay inside: clear of search, back chip, tray, zoom and settings. */
@@ -342,8 +344,8 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
       if (me) {
         const el = pinEl(anchorPin);
         if (pinShown(el)) last = dotXY(el!);
-        else if (!el) {
-          const p = world?.screenOf(target.placeId);
+        else {
+          const p = world?.anchorOf(target.placeId);
           if (p?.front) last = p;
         }
         const S = safeRect(phone);
@@ -379,7 +381,7 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
     let down: { x: number; y: number; inside: boolean } | null = null;
     const pd = (e: PointerEvent) => {
       const t = e.target as HTMLElement;
-      down = { x: e.clientX, y: e.clientY, inside: !!t.closest?.('.pcard, .pin, .ct-layer, .arc-chip, .settings, .tray, .search, .sdrop, .zoom, .back, .toasts') };
+      down = { x: e.clientX, y: e.clientY, inside: !!t.closest?.('.pcard, .pin, .ct-layer, .arc-chip, .settings, .tray, .search, .sdrop, .zoom, .back, .toasts, .msheet') };
     };
     const pu = (e: PointerEvent) => {
       if (down && !down.inside && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) onClose();

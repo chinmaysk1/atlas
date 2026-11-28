@@ -461,6 +461,20 @@ export class AssetLoader {
     return p.then((o) => o.clone());
   }
 
+  /** A custom glb by URL (an agent-built model served by the app). */
+  loadUrl(url: string): Promise<THREE.Object3D> {
+    let p = this.cache.get(url);
+    if (!p) {
+      p = this.gltf.loadAsync(url).then((g) => {
+        this.lib.adopt(g.scene);
+        return g.scene;
+      });
+      p.catch(() => this.cache.delete(url));
+      this.cache.set(url, p);
+    }
+    return p.then((o) => o.clone());
+  }
+
   private placeholder(name: string): THREE.Object3D {
     const b = BUILDERS[name];
     const o = b ? b(this.lib) : box(this.lib, 'white', 10, 8, 10, 0, 0, 0);
