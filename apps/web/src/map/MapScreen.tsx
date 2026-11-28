@@ -16,11 +16,13 @@ import { QuickAdd, type Quick } from './QuickAdd';
 import { Sheet, type Detent, type Tab } from './Sheet';
 import { Toasts } from './Toasts';
 import { TrayButton } from './Tray';
+import { installZoomGestures } from './drag/gestures';
 import './map.css';
 import './cards.css';
 import './p2.css';
 import './tokens.css';
 import './p3.css';
+import './ui4-world.css';
 
 interface Style {
   palette: PaletteId;
@@ -40,6 +42,7 @@ const usePhone = () => {
 };
 
 export function MapScreen({ username, onSignOut }: { username: string; onSignOut: () => void }) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const compassRef = useRef<HTMLSpanElement>(null);
@@ -129,6 +132,9 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     // the engine starts once, from the snapshot; later changes reach it through the effects below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // every zoom gesture anywhere in the app goes to the map (never the browser's page zoom)
+  useEffect(() => installZoomGestures(rootRef.current!, () => worldRef.current), []);
 
   // live data -> engine: pins, links, names
   useEffect(() => {
@@ -333,7 +339,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   }, [noteId, back, card, quick, moving]);
 
   return (
-    <div className={`map${pal.dark ? ' dark' : ''}${pal.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={style.palette} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined}>
+    <div ref={rootRef} className={`map${pal.dark ? ' dark' : ''}${pal.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={style.palette} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined}>
       <canvas ref={canvasRef} className="map-canvas" aria-label="Map" />
       <div ref={overlayRef} className="labels" />
       <SearchBar onPick={openResult} onAdded={(a: Added) => (a.grew ? showGrowth(a.placeId) : openResult({ id: a.nodeId, kind: 'note', placeId: a.placeId }))} onHighlight={highlight} />

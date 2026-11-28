@@ -1573,6 +1573,19 @@ export class World {
     this.setHover(id);
     this.quietHover = false;
   }
+
+  // ---------- ui4: gestures from anywhere in the app ----------
+  get canvas(): HTMLCanvasElement {
+    return this.opts.canvas;
+  }
+  /** A wheel event from outside the canvas (labels, sheets, ctrl+wheel anywhere) zooms the map. */
+  wheel(e: WheelEvent) {
+    this.rig.handleWheel(e);
+  }
+  /** Touch pointers forwarded from the overlay (a pinch that started on a label or sheet). */
+  forwardPointer(phase: 'down' | 'move' | 'up', e: PointerEvent) {
+    this.rig.forwardPointer(phase, e);
+  }
 }
 
 const hasModel = (e: WorldEntity) => !!(e.model || e.modelUrl || e.placeholder);

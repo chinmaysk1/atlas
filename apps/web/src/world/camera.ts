@@ -118,6 +118,18 @@ export class CameraRig {
     this.flyTo({ ...this.view, az: 0 }, 600);
   }
 
+  /** A wheel event from elsewhere in the app (labels, sheets, ctrl+wheel anywhere): same as on the canvas. */
+  handleWheel(e: WheelEvent) {
+    this.wheel(e);
+  }
+
+  /** Pointer events forwarded from the overlay (a two-finger pinch that started on a label or sheet). */
+  forwardPointer(phase: 'down' | 'move' | 'up', e: PointerEvent) {
+    if (phase === 'down') this.down(e);
+    else if (phase === 'move') this.move(e);
+    else this.up(e);
+  }
+
   // ---------- input ----------
   private input() {
     this.fly = null;
@@ -135,7 +147,11 @@ export class CameraRig {
 
   private down = (e: PointerEvent) => {
     if (!this.enabled) return;
-    this.el.setPointerCapture(e.pointerId);
+    try {
+      this.el.setPointerCapture(e.pointerId);
+    } catch {
+      /* forwarded or synthetic pointer */
+    }
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType, button: e.button });
     this.input();
     this.vel.set(0, 0);
