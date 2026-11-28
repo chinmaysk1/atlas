@@ -641,10 +641,10 @@ export class World {
       if (g.p <= 0) continue;
       first ??= g;
       // the grown land's outline: walk out from the anchor until the sea
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
+      for (let i = 0; i < 32; i++) {
+        const a = (i / 32) * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
         let far = g.r * 0.3;
-        for (let r = g.r * 0.3; r <= g.r * 1.1; r += 120) if (this.landRel(g.x + dx * r, g.z + dz * r) > 0) far = r;
+        for (let r = g.r * 0.3; r <= g.r * 1.6; r += 120) if (this.landRel(g.x + dx * r, g.z + dz * r) > 0) far = r;
         pts.push(new THREE.Vector3(g.x + dx * far, 0, g.z + dz * far));
       }
     }
