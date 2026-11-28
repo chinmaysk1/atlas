@@ -19,26 +19,40 @@ export class Arcs {
   private v = new THREE.Vector3();
   private t0 = 0;
 
+  private dot: SVGCircleElement;
+
   constructor(private root: HTMLElement, private onChip: (id: string) => void) {
     this.svg = document.createElementNS(SVG, 'svg');
     this.svg.classList.add('arcs');
+    this.dot = document.createElementNS(SVG, 'circle');
+    this.dot.classList.add('arc-dot');
+    this.dot.setAttribute('r', '4.5');
+    this.svg.append(this.dot);
     root.prepend(this.svg);
   }
 
-  show(list: { id: string; name: string; from: THREE.Vector3; to: THREE.Vector3 }[]) {
+  show(list: { id: string; name: string; from: THREE.Vector3; to: THREE.Vector3; stem?: number }[]) {
     this.clear();
     for (const l of list) {
+      // a short shared stem straight up out of the place, then a cubic that leaves it vertically and
+      // comes down onto the other end: arcs rise out of the scene together and fan out overhead
       const span = l.from.distanceTo(l.to);
-      const H = Math.max(140, span * 0.17);
+      const H = Math.max(160, span * 0.22);
+      const stem = l.from.clone().setY(l.from.y + (l.stem ?? 0));
+      const top = Math.max(stem.y, l.to.y);
+      const c1 = stem.clone().setY(top + H * 0.9), c2 = l.to.clone().setY(top + H * 0.7);
+      const NS = l.stem ? 10 : 0;
       const pts = Array.from({ length: N + 1 }, (_, i) => {
-        const t = i / N;
-        return l.from.clone().lerp(l.to, t).setY(l.from.y + (l.to.y - l.from.y) * t + 4 * H * t * (1 - t));
+        if (i < NS) return l.from.clone().lerp(stem, i / NS);
+        const t = (i - NS) / (N - NS), u = 1 - t;
+        return stem.clone().multiplyScalar(u * u * u).addScaledVector(c1, 3 * u * u * t).addScaledVector(c2, 3 * u * t * t).addScaledVector(l.to, t * t * t);
       });
       const glow = document.createElementNS(SVG, 'path');
       glow.classList.add('arc-glow');
       const line = document.createElementNS(SVG, 'path');
       line.classList.add('arc-line');
-      this.svg.append(glow, line);
+      this.svg.insertBefore(line, this.dot);
+      this.svg.insertBefore(glow, line);
       const chip = document.createElement('button');
       chip.className = 'arc-chip';
       chip.innerHTML = '<i></i><span></span>';
@@ -60,6 +74,7 @@ export class Arcs {
       a.chip.remove();
     }
     this.list = [];
+    this.dot.classList.remove('on');
   }
 
   /** Screen box the chips and curves must stay inside (clear of the sheet and controls). */
@@ -76,6 +91,13 @@ export class Arcs {
       return [((x + 1) / 2) * w, ((1 - y) / 2) * h, !behind];
     };
     const onScreen = (x: number, y: number) => x >= B.l && x <= w - B.r && y >= B.t && y <= h - B.b;
+    {
+      // the shared start: a small dot where the arcs leave the place
+      const [dx, dy, front] = toScreen(this.list[0]!.pts[0]!);
+      this.dot.classList.toggle('on', front);
+      this.dot.setAttribute('cx', dx.toFixed(1));
+      this.dot.setAttribute('cy', dy.toFixed(1));
+    }
     for (const a of this.list) {
       const [sx, sy, sFront] = toScreen(a.pts[0]!);
       const [ex, ey, eFront] = toScreen(a.pts[N]!);

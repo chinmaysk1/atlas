@@ -19,3 +19,15 @@
 .labels .lbl.geo {
   font-size: 12.5px;
 }
+
+/* where connection arcs leave the open place */
+.arcs .arc-dot {
+  fill: var(--accent);
+  stroke: #fff;
+  stroke-width: 2;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.arcs .arc-dot.on {
+  opacity: 0.95;
+}
