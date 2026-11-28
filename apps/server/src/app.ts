@@ -12,6 +12,8 @@ import { staticHandler } from './static';
 import { accountRoutes } from './routes/account';
 import { brainRoutes } from './routes/brain';
 import { eventRoutes } from './routes/events';
+import { tokenRoutes } from './routes/tokens';
+import { mcpHandler } from './mcp/http';
 import { errorHandler, type Guards } from './routes/register';
 import type { Env } from './types';
 
@@ -255,10 +257,14 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
   brainRoutes(api, guards, svc);
   eventRoutes(api, guards, svc.bus);
   accountRoutes(api, guards, db, config, cookieName);
+  tokenRoutes(api, guards, svc, config);
 
   api.onError(errorHandler);
   api.notFound((c) => c.json({ error: 'not_found' }, 404));
   app.route('/api', api);
+
+  // The MCP endpoint: Bearer tokens only (never the session cookie), no CSRF, no CSP needed (not a page).
+  app.all('/mcp', mcpHandler({ db, svc, config, clientIp }));
 
   if (config.webDist) app.get('*', staticHandler(config.webDist));
   return app;
