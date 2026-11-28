@@ -75,7 +75,7 @@ async function makeRig(): Promise<Rig> {
   const cookie = (setup.headers.get('set-cookie') ?? '').split(';')[0]!;
 
   const clientFor = (ck: string) =>
-    createClient((u, init) => app.request(u, init), '', { headers: { ...baseHeaders, cookie: ck } });
+    createClient((u, init) => app.request(u, init), '', { validate: true, headers: { ...baseHeaders, cookie: ck } });
   const client = clientFor(cookie);
   const csrf = (await client.me()).csrfToken!;
 
@@ -282,7 +282,7 @@ describe('live events (SSE)', () => {
     const events: SseEvent[] = [];
     let open!: () => void;
     const opened = new Promise<void>((r) => (open = r));
-    const stop = client.subscribe((e) => events.push(e), { ...opts, onOpen: open, reconnect: false });
+    const stop = client.subscribe((e) => events.push(e), { ...opts, onOpen: open, reconnect: false, validate: true });
     await opened;
     const until = async (pred: (e: SseEvent[]) => boolean) => {
       for (let i = 0; i < 100 && !pred(events); i++) await new Promise((r) => setTimeout(r, 20));
