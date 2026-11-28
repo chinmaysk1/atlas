@@ -46,6 +46,20 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
   const skipRef = useRef(skip);
   skipRef.current = skip;
   const els = useRef(new Map<string, HTMLElement>());
+  // ---- ui4-world perf: sheet sizes come from a ResizeObserver (no layout read per frame) and the
+  // per-frame writes skip unchanged values
+  const sizes = useRef(new Map<HTMLElement, { w: number; h: number }>());
+  const ro = useMemo(
+    () =>
+      new ResizeObserver((es) => {
+        for (const e of es) {
+          const el = e.target as HTMLElement;
+          sizes.current.set(el, { w: el.offsetWidth, h: el.offsetHeight });
+        }
+      }),
+    [],
+  );
+  useLayoutEffect(() => () => ro.disconnect(), [ro]);
   const lines = useRef<SVGSVGElement>(null);
   const sides = useRef(new Map<string, Side>());
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -69,12 +83,15 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
         const el = els.current.get(id);
         if (!el) continue;
         if (id === skipRef.current) {
-          el.style.visibility = 'hidden';
+          setVis(el, 'hidden');
           continue;
         }
         const a = world.anchorOf(id);
-        if (a && a.front && a.shown && a.x > S.l - 20 && a.x < S.r + 20 && a.y > S.t - 10 && a.y < S.b + 10) cand.push({ id, el, ax: a.x, ay: a.y, r: Math.min(a.r, 170), w: el.offsetWidth, h: el.offsetHeight });
-        else el.style.visibility = 'hidden';
+        if (a && a.front && a.shown && a.x > S.l - 20 && a.x < S.r + 20 && a.y > S.t - 10 && a.y < S.b + 10) {
+          let z = sizes.current.get(el);
+          if (!z) sizes.current.set(el, (z = { w: el.offsetWidth, h: el.offsetHeight }));
+          cand.push({ id, el, ax: a.x, ay: a.y, r: Math.min(a.r, 170), w: z.w, h: z.h });
+        } else setVis(el, 'hidden');
       }
       cand.sort((a, b) => Math.hypot(a.ax - cx, a.ay - cy) - Math.hypot(b.ax - cx, b.ay - cy));
       // place: nearest the middle first; each takes the first side with room
@@ -110,14 +127,18 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
           if (hit) break;
         }
         if (!hit) {
-          c.el.style.visibility = 'hidden';
+          setVis(c.el, 'hidden');
           continue;
         }
         sides.current.set(c.id, hit.side);
         rects.push([hit.x - 6, hit.y - 6, hit.x + c.w + 6, hit.y + c.h + 6]);
         shown.push(c.id);
-        c.el.style.transform = `translate3d(${Math.round(hit.x)}px,${Math.round(hit.y)}px,0)`;
-        c.el.style.visibility = 'visible';
+        const tf = `translate3d(${Math.round(hit.x)}px,${Math.round(hit.y)}px,0)`;
+        if (c.el.dataset.tf !== tf) {
+          c.el.dataset.tf = tf;
+          c.el.style.transform = tf;
+        }
+        setVis(c.el, 'visible');
         // leader: from the place dot to the nearest point of the sheet
         const px = Math.min(Math.max(c.ax, hit.x + 10), hit.x + c.w - 10), py = Math.min(Math.max(c.ay, hit.y + 12), hit.y + c.h - 12);
         paths.push(`M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}L${px.toFixed(1)} ${py.toFixed(1)}`, `M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}m-3.5 0a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0`);
@@ -127,8 +148,9 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
       const svg = lines.current;
       if (svg) {
         const ps = svg.querySelectorAll('path');
-        ps[0]?.setAttribute('d', paths.filter((_, i) => i % 2 === 0).join(''));
-        ps[1]?.setAttribute('d', paths.filter((_, i) => i % 2 === 1).join(''));
+        const d0 = paths.filter((_, i) => i % 2 === 0).join(''), d1 = paths.filter((_, i) => i % 2 === 1).join('');
+        if (ps[0] && ps[0].getAttribute('d') !== d0) ps[0].setAttribute('d', d0);
+        if (ps[1] && ps[1].getAttribute('d') !== d1) ps[1].setAttribute('d', d1);
       }
     };
     tick();
@@ -151,8 +173,15 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
           id={id}
           phone={phone}
           bind={(el) => {
-            if (el) els.current.set(id, el);
-            else els.current.delete(id);
+            const old = els.current.get(id);
+            if (old && old !== el) {
+              ro.unobserve(old);
+              sizes.current.delete(old);
+            }
+            if (el) {
+              if (old !== el) ro.observe(el);
+              els.current.set(id, el);
+            } else els.current.delete(id);
           }}
           onOpen={onOpen}
           onMove={onMove}
@@ -394,4 +423,9 @@ function RowEdit({ value, onChange, label, onDone }: { value: string; onChange: 
       </button>
     </span>
   );
+}
+
+/** Writes a sheet's visibility only when it changes (ui4-world perf). */
+function setVis(el: HTMLElement, v: 'hidden' | 'visible') {
+  if (el.style.visibility !== v) el.style.visibility = v;
 }

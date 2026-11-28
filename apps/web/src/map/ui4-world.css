@@ -73,3 +73,21 @@ html:has(.map) {
 .drag-hint.bad {
   color: #d70015;
 }
+
+/* ---- perf (UI4 7): Firefox re-blurs every backdrop-filter region over the WebGL map on every frame;
+   on an integrated GPU that halved the frame rate (pan median 33 ms -> 16.7 ms without it). In Firefox
+   the map's glass is a near-opaque fill instead of a live blur. */
+@supports (-moz-appearance: none) {
+  .map,
+  .map * {
+    backdrop-filter: none !important;
+  }
+  .map {
+    --g-bg: rgba(255, 255, 255, 0.93);
+    --g-bg2: rgba(250, 250, 252, 0.96);
+  }
+  .map.dark {
+    --g-bg: rgba(36, 36, 38, 0.93);
+    --g-bg2: rgba(36, 36, 38, 0.96);
+  }
+}

@@ -4,7 +4,7 @@
 Branch `ui4-world` in `~/atlas` (from `main` at f05f4ef). Brief: `docs/UI4-BRIEF.md` (Agent UI4-world). Order: 4, 1, 2, 3, 6, 10, 11, then 7.
 
 ### Resume point
-Items 4, 1, 2, 3, 6, 10, 11 committed; `ui4-panels` merged (601fb93) and its adapters wired to the real world API. Next: 7 (perf: profile with `apps/web/scripts/ui4-profile.mjs`, fix, measure with `ui4-perf.mjs`; include closing a place card), then shots + recordings + full suite.
+Items 4, 1, 2, 3, 6, 10, 11 committed; `ui4-panels` merged (601fb93) and its adapters wired to the real world API. Item 7 committed. Next: review shots + webm recordings (`ui4-world-shots.mjs --video`, desktop + phone, Chromium + Firefox), then the full suite, then the final report.
 
 ### How to run
 - Build: `pnpm --filter @atlas/web build`. Stack (separate ports, the panels agent uses 4173/4176):
@@ -26,10 +26,14 @@ Items 4, 1, 2, 3, 6, 10, 11 committed; `ui4-panels` merged (601fb93) and its ada
 - Merge of `ui4-panels`: `map/ui4/look.ts` is the one look adapter (theme + island; presets = the world's `ISLAND_STYLES`, custom = `{ base, colors }`, `applyIsland` -> `world.setIslandStyle`); `map/ui4/focus.ts` calls `world.focusItem` and pulses on its `focusItem` event (list scroll instead of scrollIntoView). My duplicates (`previewIslandStyle`, `map/drag/focus.ts`, the pulse CSS) were dropped. `e2e/ui4-panels.spec.ts` approve test re-proposes "Submit lab 5" through a propose-scope MCP token when an earlier project already approved it (all projects share one stack). Runner test updated for the 80 m place footprint.
 - e2e ports: the panels agent also uses 4176/4180; use 4191/54391 for e2e.
 
-### Perf (1440x900, RTX 3060, median ms / p95 / worst)
-- Before, Chromium: zoom 16.7/16.8/17.4, pan 16.7/16.8/49.3, fly 16.7/16.8/17.4.
-- Before, Firefox (RTX): zoom 16.7/16.7/23.7, pan 16.7/16.7/133, fly 16.7/33.3/83.3 (2 frames > 50 ms in pan and fly).
-- Before, Firefox on the Intel iGPU (first run, before the GPU preference): zoom 33/50/67, pan 50/67/83, fly 33/67/100.
+### Perf (item 7; 1440x900, headed, median of 3 passes; median / p95 / worst ms; scripts `ui4-perf.mjs`, `ui4-profile.mjs`, `ui4-with-stack.sh`)
+- Profile (`ui4-profile.mjs`, per-subsystem timers in both browsers): main-thread JS is small (World frame 1.5-2.7 ms/frame, sheets layout 0.2 ms, no long tasks). The real costs: (1) Firefox re-blurs every `backdrop-filter` region over the WebGL map every frame (on the Intel iGPU that alone halved the frame rate: pan median 33 -> 16.7 ms when blur was off; a lower render resolution did NOT help, so it is compositing, not fill); (2) `castShadow` toggled at the 2.6 km limit recompiled every material (a long frame on zooms/flies across it); (3) the shadow map re-rendered every frame; (4) hover raycasts every model while the map moves; (5) per-frame DOM: sheet sizes read with offsetWidth (forced layout) and unchanged label/sheet transforms rewritten.
+- Fixes: Firefox-only near-opaque glass instead of live blur (`ui4-world.css`); the sun always casts, shadows fade out far away (`shadow.intensity`), the shadow map renders only when its box moves a step / resizes / models move; no hover picking while panning/zooming/flying; sheet sizes from a ResizeObserver, label and sheet writes skip unchanged values; terrain-follow of labels and the hillside letter only when finer terrain arrived.
+- Before (main, RTX 3060): Chromium zoom 16.7/16.8/17.4, pan 16.7/16.8/49.3, fly 16.7/16.8/17.4. Firefox zoom 16.7/16.7/23.7, pan 16.7/16.7/133, fly 16.7/33.3/83.3.
+- After (RTX 3060): Chromium zoom 16.7/16.9/17.0, pan 16.7/16.8/17.9, fly 16.7/16.9/17.1, card open+close 16.7/16.9/17.0. Firefox zoom, pan, fly, card all 16.7/16.7/16.7. No frame > 50 ms, no long task.
+- Intel Iris Xe (the GPU Playwright's Firefox used by default; the user's Firefox has no Windows GPU preference either, so it may run there): Firefox before zoom 33/50/67, pan 50/67/83, fly 33/67/100 (single pass); after zoom 16.7/16.7/16.7, pan 16.7/16.7/16.7, fly 16.7/16.7/50, card 16.7/16.7/50. Chromium on the iGPU after: p95 33 ms (it keeps the live blur).
+- The ~120 ms card-close frame the panels agent saw (headless) does not show headed: card open/close worst 17 ms (Chromium) / 16.7 ms (Firefox) on the RTX.
+- `perf.json` in `docs/private/ui4/world/` has every run (labels before / merged / after / after-igpu / exp-igpu-noblur).
 
 ## UI4-panels
 Branch `ui4-panels` in `~/atlas-ui4-panels` (from `main` at f05f4ef). Brief: `docs/UI4-BRIEF.md` (Agent UI4-panels). Items 8, 9, 10, 11, then 7 (UI fluidity).

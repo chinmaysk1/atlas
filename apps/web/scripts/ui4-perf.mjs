@@ -72,7 +72,7 @@ async function measure(page, run) {
     const d = r.d.slice(2).sort((a, b) => a - b);
     const q = (p) => d[Math.min(d.length - 1, Math.floor(p * d.length))] ?? 0;
     const s = window.__atlas.stats();
-    return { frames: d.length, median: +q(0.5).toFixed(1), p95: +q(0.95).toFixed(1), worst: +(d[d.length - 1] ?? 0).toFixed(1), over50: d.filter((x) => x > 50).length, longtasks: r.long, calls: s.calls, tris: s.triangles };
+    return { frames: d.length, median: +q(0.5).toFixed(1), p95: +q(0.95).toFixed(1), worst: +(d[d.length - 1] ?? 0).toFixed(1), over50: d.filter((x) => x > 50).length, longtasks: r.long, calls: s.calls, tris: s.triangles, pr: s.pixelRatio };
   });
 }
 
@@ -98,12 +98,20 @@ async function scenarios(page) {
   });
   await settle(page, 600);
   // pan: drag the map around in a loop
+  // start the drag on bare ground (a press on a place's model would move the place)
+  const p0 = await page.evaluate(([w, h]) => {
+    for (let r = 0; r < 300; r += 20) for (let k = 0; k < 12; k++) {
+      const x = w / 2 + Math.cos(k * 0.52) * r, y = h / 2 + Math.sin(k * 0.52) * r;
+      if (!window.__atlas.placeModelAt?.(x, y) && !document.elementFromPoint(x, y)?.closest('.msheet, .lbl')) return { x, y };
+    }
+    return { x: w / 2, y: h / 2 };
+  }, [W, H]);
   out.pan = await measure(page, async () => {
-    await page.mouse.move(W / 2, H / 2);
+    await page.mouse.move(p0.x, p0.y);
     await page.mouse.down();
     for (let i = 0; i <= 150; i++) {
       const a = (i / 150) * Math.PI * 2;
-      await page.mouse.move(W / 2 + Math.sin(a) * 260, H / 2 + Math.sin(2 * a) * 120);
+      await page.mouse.move(p0.x + Math.sin(a) * 260, p0.y + Math.sin(2 * a) * 120);
       await page.waitForTimeout(16);
     }
     await page.mouse.up();
@@ -118,6 +126,18 @@ async function scenarios(page) {
       await page.waitForTimeout(1700);
     }
   });
+  await settle(page, 600);
+  // a place card opening and closing over the district (the panels agent saw one ~120 ms frame on close)
+  await page.evaluate((i) => window.__atlas.flyTo(i, 400), await idOf(page, 'Projects'));
+  await settle(page, 600);
+  out.card = await measure(page, async () => {
+    for (let k = 0; k < 3; k++) {
+      await page.locator('.msheet[aria-label="Spotter"] .sh-row').first().click();
+      await page.waitForTimeout(700);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(700);
+    }
+  });
   return out;
 }
 
@@ -128,6 +148,8 @@ for (const name of BROWSERS) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('  PAGEERROR:', e.message));
   await signIn(page);
+  // experiments: --css '<rules>' is added to the page (e.g. to test a style's cost)
+  if (arg('--css', '')) await page.addStyleTag({ content: arg('--css', '') });
   await settle(page, 2500);
   const gpu = await page.evaluate(() => {
     const gl = document.createElement('canvas').getContext('webgl2');
@@ -142,7 +164,7 @@ for (const name of BROWSERS) {
   const r = {};
   for (const k of Object.keys(runs[0])) r[k] = runs.map((x) => x[k]).sort((a, b) => a.p95 - b.p95 || a.median - b.median)[Math.floor(runs.length / 2)];
   console.log(`${name} (${gpu})`);
-  for (const [k, v] of Object.entries(r)) console.log(`  ${k.padEnd(5)} median ${v.median} ms, p95 ${v.p95} ms, worst ${v.worst} ms, >50ms ${v.over50}, longtasks ${v.longtasks}, ${v.frames} frames, ${v.calls} calls`);
+  for (const [k, v] of Object.entries(r)) console.log(`  ${k.padEnd(5)} median ${v.median} ms, p95 ${v.p95} ms, worst ${v.worst} ms, >50ms ${v.over50}, longtasks ${v.longtasks}, ${v.frames} frames, ${v.calls} calls, pixel ratio ${v.pr}`);
   results[LABEL] = { ...(results[LABEL] ?? {}), [name]: { gpu, ...r, at: new Date().toISOString() } };
   await browser.close();
 }

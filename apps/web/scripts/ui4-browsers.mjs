@@ -22,4 +22,8 @@ export const CHROMIUM_ARGS = [
   '--disable-background-timer-throttling',
 ];
 
-export const launch = (name, headless = false) => (name === 'firefox' ? firefox.launch({ headless, firefoxUserPrefs: FIREFOX_PREFS }) : chromium.launch({ headless, args: CHROMIUM_ARGS }));
+// ATLAS_LOW_POWER=1: Chromium on the integrated GPU (Firefox follows its exe's Windows GPU preference)
+const LOW = !!process.env.ATLAS_LOW_POWER;
+const chromiumArgs = () => (LOW ? CHROMIUM_ARGS.map((a) => (a === '--force_high_performance_gpu' ? '--force_low_power_gpu' : a)) : CHROMIUM_ARGS);
+
+export const launch = (name, headless = false) => (name === 'firefox' ? firefox.launch({ headless, firefoxUserPrefs: FIREFOX_PREFS }) : chromium.launch({ headless, args: chromiumArgs() }));

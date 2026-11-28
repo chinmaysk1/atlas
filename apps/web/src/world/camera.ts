@@ -86,6 +86,11 @@ export class CameraRig {
     return !!this.fly;
   }
 
+  /** The user is moving the map right now (a pointer down, a wheel zoom easing, pan inertia). */
+  get busy() {
+    return this.pointers.size > 0 || !!this.wheelZoom || this.vel.lengthSq() > 1e-8;
+  }
+
   /** Screen offset (px) so the focus sits in the part of the map the UI leaves free. */
   setOffset(x: number, y: number) {
     this.offset.tx = x;

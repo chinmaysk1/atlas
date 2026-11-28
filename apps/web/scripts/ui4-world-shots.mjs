@@ -208,6 +208,45 @@ if (want('styles')) {
   await close(s);
 }
 
+// ---------- zoom and pan: wheel over the map, ctrl+wheel (pinch) over a sheet, a drag on bare ground
+if (want('zoom')) {
+  const s = await open(DESKTOP, VIDEO);
+  const { page } = s;
+  await fly(page, 'Projects');
+  const wheel = async (x, y, dy, n, ctrl = false) => {
+    await page.mouse.move(x, y);
+    if (ctrl) await page.keyboard.down('Control');
+    for (let i = 0; i < n; i++) {
+      await page.mouse.wheel(0, dy);
+      await page.waitForTimeout(40);
+    }
+    if (ctrl) await page.keyboard.up('Control');
+    await page.waitForTimeout(500);
+  };
+  await wheel(760, 420, -60, 20);
+  await wheel(760, 420, 60, 20);
+  const head = await page.locator('.msheet[aria-label="Spotter"] .sh-head').boundingBox();
+  if (head) {
+    await wheel(head.x + 30, head.y + 10, -30, 16, true);
+    await shot(page, `zoom-ctrl-wheel-over-sheet-desktop${sfx}`);
+    await wheel(head.x + 30, head.y + 10, 30, 16, true);
+  }
+  const p0 = await W(page, () => {
+    for (let r = 0; r < 300; r += 20)
+      for (let k = 0; k < 12; k++) {
+        const x = innerWidth / 2 + Math.cos(k * 0.52) * r, y = innerHeight / 2 + Math.sin(k * 0.52) * r;
+        if (!window.__atlas.placeModelAt(x, y) && !document.elementFromPoint(x, y)?.closest('.msheet, .lbl')) return { x, y };
+      }
+    return { x: innerWidth / 2, y: innerHeight / 2 };
+  });
+  await page.mouse.move(p0.x, p0.y);
+  await page.mouse.down();
+  await glide(page, p0, { x: p0.x - 300, y: p0.y + 80 }, 40, 16);
+  await page.mouse.up();
+  await page.waitForTimeout(1200);
+  await close(s, VIDEO ? `zoom-pan${sfx}` : null);
+}
+
 // ---------- phone
 if (want('phone')) {
   const s = await open(PHONE);

@@ -126,8 +126,10 @@ for (const name of BROWSERS) {
     await settle();
     const zoom = async () => {
       await page.mouse.move(W / 2 + 60, H / 2 + 20);
-      for (let i = 0; i < 24; i++) await page.mouse.wheel(0, -60), await page.waitForTimeout(40);
-      for (let i = 0; i < 24; i++) await page.mouse.wheel(0, 60), await page.waitForTimeout(40);
+      for (const dy of [...Array(24).fill(-60), ...Array(24).fill(60)]) {
+        await page.mouse.wheel(0, dy);
+        await page.waitForTimeout(40);
+      }
     };
     const pan = async () => {
       await page.mouse.move(W / 2, H / 2);

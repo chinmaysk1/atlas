@@ -21,6 +21,9 @@ export interface LabelDef {
 
 interface Label extends LabelDef {
   el: HTMLDivElement;
+  /** Last transform / state written (no DOM writes when nothing changed). */
+  tf?: string;
+  st?: string;
   pos: THREE.Vector3;
   w: number;
   h: number;
@@ -159,9 +162,14 @@ export class Labels {
         l.shown = true;
         l.el.classList.remove('hide');
       }
-      l.el.style.transform = `translate3d(${Math.round(x0)}px,${Math.round(y0)}px,0)`;
-      l.el.classList.toggle('sel', l.id === this.selected);
-      l.el.classList.toggle('hover', l.id === this.hovered);
+      const tf = `translate3d(${Math.round(x0)}px,${Math.round(y0)}px,0)`;
+      if (tf !== l.tf) l.el.style.transform = l.tf = tf;
+      const st = `${l.id === this.selected ? 1 : 0}${l.id === this.hovered ? 1 : 0}`;
+      if (st !== l.st) {
+        l.st = st;
+        l.el.classList.toggle('sel', l.id === this.selected);
+        l.el.classList.toggle('hover', l.id === this.hovered);
+      }
     }
   }
 

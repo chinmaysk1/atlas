@@ -127,6 +127,7 @@ export class World {
   private ro: ResizeObserver;
   private compass: HTMLElement | null = null;
   private groundTick = 0;
+  private groundDirty = true;
   private lastInput = 0;
   private ray = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
@@ -142,6 +143,8 @@ export class World {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.sun.castShadow = true;
     this.rig = new CameraRig(canvas);
     this.rig.ground = (x, z) => this.terrain.groundY(x, z);
     this.rig.onInput = () => {
@@ -206,7 +209,7 @@ export class World {
     this.data = data;
     const base = this.opts.terrainUrl ?? '/world/terrain';
     await this.terrain.load(base, this.renderer);
-    this.terrain.onNodeLoaded = () => (this.groundTick = 0);
+    this.terrain.onNodeLoaded = () => (this.groundDirty = true);
     this.rig.bounds = this.terrain.index.root / 2 - 1500;
     await this.trees.load(`${base}/${this.terrain.index.trees.file}`, this.terrain.index.hOffset);
     if (this.disposed) return;
@@ -293,6 +296,7 @@ export class World {
     o.traverse((m) => {
       if ((m as THREE.Mesh).isMesh) {
         m.userData.owner = l.owner;
+        m.userData.lm = true;
         this.pickables.push(m);
         if (m.userData.drape) {
           const mesh = m as THREE.Mesh;
@@ -485,6 +489,7 @@ export class World {
 
   /** Moves models with the ground and pops them in when their land first rises above the sea. */
   private updateRiding(now: number, instant = false) {
+    this.shadowDirty = true;
     for (const r of this.riding) {
       const g = this.growth.get(r.area);
       const up = this.terrain.relAt(r.x, r.z) > 0.5 && (!g || g.p > 0.6);
@@ -932,6 +937,7 @@ export class World {
     this.scene.environmentIntensity = pal.envIntensity;
     this.renderer.toneMappingExposure = pal.exposure;
     this.sunDir.copy(dir);
+    this.shadowDirty = true;
     this.catcherMat.opacity = pal.dark ? 0.35 : 0.2;
     this.trees.setColors(pal.treeLeaf, `#${this.lib.get('tree-trunk').color.getHexString()}`);
     this.updatePads();
@@ -1348,23 +1354,45 @@ export class World {
   }
 
   /** Real shadows only near the ground: the light's box follows the focus. */
+  /**
+   * Real shadows only near the ground: the light's box follows the focus. Perf (UI4 7): the light
+   * always casts (toggling castShadow recompiled every material when a zoom crossed the limit: a long
+   * frame); far out the shadow just fades to nothing. The shadow map re-renders only when its box
+   * moved a step, changed size, or the models moved (not every frame).
+   */
   private updateShadow(dist: number) {
     const on = dist < 2600;
-    this.sun.castShadow = on;
+    const k = on ? 1 : 0;
+    if (this.sun.shadow.intensity !== k) {
+      this.sun.shadow.intensity = k;
+      if (on) this.shadowDirty = true;
+    }
     if (!on) return;
-    const t = this.rig.target;
     const S = THREE.MathUtils.clamp(dist * 0.9, 140, 1400);
-    this.sun.target.position.copy(t);
-    this.sun.position.copy(t).addScaledVector(this.sunDir, 2500);
-    this.sun.target.updateMatrixWorld();
     if (Math.abs(S - this.shadowSize) > this.shadowSize * 0.08) {
       this.shadowSize = S;
       const c = this.sun.shadow.camera;
       c.left = c.bottom = -S;
       c.right = c.top = S;
       c.updateProjectionMatrix();
+      this.shadowDirty = true;
     }
+    // the box moves in steps of 1/8 of its size
+    const g = this.shadowSize / 8, t = this.rig.target;
+    const sx = Math.round(t.x / g) * g, sz = Math.round(t.z / g) * g;
+    if (sx !== this.shadowAt.x || sz !== this.shadowAt.z || Math.abs(t.y - this.shadowAt.y) > g) {
+      this.shadowAt.set(sx, t.y, sz);
+      this.shadowDirty = true;
+    }
+    if (!this.shadowDirty) return;
+    this.shadowDirty = false;
+    this.sun.target.position.copy(this.shadowAt);
+    this.sun.position.copy(this.shadowAt).addScaledVector(this.sunDir, 2500);
+    this.sun.target.updateMatrixWorld();
+    this.renderer.shadowMap.needsUpdate = true;
   }
+  private shadowDirty = true;
+  private shadowAt = new THREE.Vector3(NaN, 0, NaN);
 
   // ---------- frame ----------
   private resize() {
@@ -1432,8 +1460,10 @@ export class World {
     this.rig.update(now, dt, this.size);
     const cam = this.rig.camera, dist = this.rig.dist;
     this.terrain.update(cam, now);
-    if (this.groundTick-- <= 0) {
-      this.groundTick = 30;
+    // labels and the hillside letter follow finer terrain as it streams in (not every 30 frames regardless)
+    if (this.groundDirty && this.groundTick-- <= 0) {
+      this.groundTick = 20;
+      this.groundDirty = false;
       this.labels.ground((x, z) => this.terrain.groundY(x, z));
       this.drape();
     }
@@ -1452,7 +1482,8 @@ export class World {
       g.visible = gk > 0.005;
     }
     // hover
-    if (this.pointer?.dirty && !this.rig.flying) {
+    // hover picking raycasts every model: not while the map is moving under the cursor (pan, zoom, fly)
+    if (this.pointer?.dirty && !this.rig.flying && !this.rig.busy && !this.mv?.live) {
       this.pointer.dirty = false;
       const id = this.hitTest(this.pointer.x, this.pointer.y);
       const rect = this.opts.canvas.getBoundingClientRect();
@@ -1725,8 +1756,9 @@ export class World {
     const r = this.opts.canvas.getBoundingClientRect();
     this.ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.rig.camera);
+    // a place's own model (kit piece, scene, custom, placeholder); seeded area landmarks never drag
     const hit = this.ray.intersectObjects(this.pickables, false).find((h) => h.object.visible);
-    const owner = hit?.object.userData.owner as string | undefined;
+    const owner = hit && !hit.object.userData.lm ? (hit.object.userData.owner as string | undefined) : undefined;
     return owner && this.placed.get(owner)?.e.kind === 'place' ? owner : null;
   }
 
