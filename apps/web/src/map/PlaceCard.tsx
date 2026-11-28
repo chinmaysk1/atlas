@@ -8,6 +8,9 @@ import { ago, due } from '../data/time';
 import type { World } from '../world/World';
 import { Icon } from './icons';
 import { Md } from './md';
+import { Icon4 } from './ui4/icons';
+import { openMenu, renameAtSheet, startRename } from './ui4/overlay';
+import { placeMenuItems } from './ui4/Overlays';
 import {
   breadcrumb,
   connectItems,
@@ -454,6 +457,18 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
             <h3>{place.name}</h3>
             <p>{place.subtitle}</p>
           </div>
+          <button
+            className="pc-more"
+            aria-label={`More for ${place.name}`}
+            title="Rename, delete"
+            onClick={(e) => {
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              const h3 = ref.current?.querySelector('.pc-titles h3');
+              openMenu(r.left, r.bottom + 4, placeMenuItems(target.placeId, () => (h3 ? startRename(target.placeId, () => h3.getBoundingClientRect()) : renameAtSheet(target.placeId))), place.name);
+            }}
+          >
+            <Icon4.more />
+          </button>
           <button className="x" aria-label="Close" onClick={onClose}>
             <Icon.x />
           </button>

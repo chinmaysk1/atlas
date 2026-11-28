@@ -174,5 +174,70 @@ if (want('x')) {
   await ctx.close();
 }
 
+if (want('edit')) {
+  const { ctx, page } = await open(DESKTOP, true);
+  const spot = await fly(page, 'Projects').then(() => idOf(page, 'Spotter'));
+  // a row: hover shows Edit and Delete
+  const row = await firstRow(page, spot);
+  await page.mouse.move(row.x, row.y, { steps: 6 });
+  await page.waitForTimeout(400);
+  await shot(page, 'edit-row-hover-desktop');
+  await page.click(`.sh-row[data-item="${row.id}"] .sh-acts button[title="Edit"]`);
+  await page.keyboard.type('Voice callout test, round 2');
+  await page.waitForTimeout(300);
+  await shot(page, 'edit-row-editing-desktop');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(700);
+  await shot(page, 'edit-row-saved-desktop');
+  // delete with Undo
+  await page.mouse.move(row.x, row.y, { steps: 4 });
+  await page.waitForTimeout(250);
+  await page.click(`.sh-row[data-item="${row.id}"] .sh-acts button[title="Delete"]`);
+  await page.waitForTimeout(500);
+  await shot(page, 'delete-row-undo-toast-desktop');
+  await page.locator('.toast .link', { hasText: 'Undo' }).last().click();
+  await page.waitForTimeout(900);
+  await shot(page, 'delete-row-undone-desktop');
+  // sheet More menu
+  await page.hover(`.msheet[data-place="${spot}"] .sh-head`);
+  await page.click(`.msheet[data-place="${spot}"] .sh-ib[aria-label^="More"]`);
+  await page.waitForTimeout(300);
+  await shot(page, 'place-more-menu-desktop');
+  await page.click('.ui4-menu button:text("Rename")');
+  await page.waitForTimeout(250);
+  await page.keyboard.type('Spotter AI');
+  await shot(page, 'place-rename-desktop');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(900);
+  await shot(page, 'place-renamed-desktop');
+  // right-click an area label: rename from the label
+  await W(page, () => window.__atlas.flyTo('region', 900));
+  await settle(page);
+  const proj = await idOf(page, 'Projects');
+  const lb = await page.locator(`.lbl[data-id="${proj}"]`).boundingBox();
+  await page.mouse.click(lb.x + lb.width / 2, lb.y + lb.height / 2, { button: 'right' });
+  await page.waitForTimeout(300);
+  await shot(page, 'label-menu-desktop');
+  await page.click('.ui4-menu button:text("Rename")');
+  await page.keyboard.type('Builds');
+  await page.waitForTimeout(250);
+  await shot(page, 'label-rename-desktop');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(900);
+  await shot(page, 'label-renamed-desktop');
+  // delete an area with places in it: asks once
+  await page.mouse.click(lb.x + lb.width / 2, lb.y + lb.height / 2, { button: 'right' });
+  await page.click('.ui4-menu button:text("Delete")');
+  await page.waitForTimeout(350);
+  await shot(page, 'area-delete-confirm-desktop');
+  await page.click('.ui4-confirm .btn.danger');
+  await page.waitForTimeout(1200);
+  await shot(page, 'area-deleted-undo-desktop');
+  await page.locator('.toast .link', { hasText: 'Undo' }).last().click();
+  await settle(page, 2000);
+  await shot(page, 'area-undone-desktop');
+  await saveVideo(ctx, 'edit-delete-undo');
+}
+
 await browser.close();
 console.log(errors.length ? `page errors: ${errors.length}` : 'no page errors');

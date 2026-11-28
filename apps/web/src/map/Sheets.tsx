@@ -9,7 +9,10 @@ import type { World } from '../world/World';
 import type { ZoomLevel } from '../world/types';
 import { Icon } from './icons';
 import { safeRect } from './PlaceCard';
-import { connectNodes, createItem, ensureLoaded, getState, itemsOf, patchItem, placeName, snippet, toast, useStore } from './store';
+import { connectNodes, createItem, ensureLoaded, getState, itemsOf, patchItem, placeName, removeItem, snippet, toast, useStore } from './store';
+import { Icon4 } from './ui4/icons';
+import { openMenu, renameAtSheet } from './ui4/overlay';
+import { placeMenuItems } from './ui4/Overlays';
 
 type Side = 'right' | 'left' | 'below' | 'above';
 const SIDES: Side[] = ['right', 'left', 'below', 'above'];
@@ -185,6 +188,9 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
   const [kind, setKind] = useState<'note' | 'task'>('note');
+  // UI4 #9: edit a row's title in place
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
   const touch = useRef(false);
   const linkCount = (nid: string) => Object.values(s.links).filter((l) => !l.deletedAt && (l.src === nid || l.dst === nid)).length;
   if (!p) return null;
@@ -201,7 +207,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
 
   // a row: click opens it in the card; a drag (mouse) links it
   const down = (e: RPE, item: string) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('button.cb, input')) return;
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button.cb, input, .sh-acts')) return;
     touch.current = e.pointerType === 'touch';
     if (touch.current) return; // touch scrolls the list (a tap opens the row); links on phone go through the card's Connect…
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -215,7 +221,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
   const up = (e: RPE, item: string) => {
     if (!drag || drag.place !== id) return;
     if (!drag.live) {
-      if (!(e.target as HTMLElement).closest('button.cb')) onOpen(id, item);
+      if (!(e.target as HTMLElement).closest('button.cb, .sh-acts')) onOpen(id, item);
     } else if (drag.over) {
       const a = getState().nodes[drag.item]?.title ?? '';
       const b = getState().nodes[drag.over]?.title ?? placeName(drag.over);
@@ -234,6 +240,17 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
             <Icon.move />
           </button>
         )}
+        <button
+          className="sh-ib"
+          aria-label={`More for ${p.name}`}
+          title="Rename, delete"
+          onClick={(e) => {
+            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            openMenu(r.left, r.bottom + 4, placeMenuItems(id, () => renameAtSheet(id), !phone && p.kind === 'place' ? () => onMove(id) : undefined), p.name);
+          }}
+        >
+          <Icon4.more />
+        </button>
       </header>
       {p.placeholder && <p className="sh-cap">Model coming on the next agent run</p>}
       <div className="sh-list" onWheel={(e) => e.stopPropagation()}>
@@ -251,8 +268,15 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
               onPointerMove={move}
               onPointerUp={(e) => up(e, n.id)}
               onPointerCancel={() => setDrag(null)}
-              onClick={(e) => touch.current && !(e.target as HTMLElement).closest('button.cb') && onOpen(id, n.id)}
-              onKeyDown={(e) => e.key === 'Enter' && onOpen(id, n.id)}
+              onClick={(e) => touch.current && !(e.target as HTMLElement).closest('button.cb, .sh-acts') && onOpen(id, n.id)}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter') onOpen(id, n.id);
+                else if (e.key === 'F2') {
+                  setEditing(n.id);
+                  setEditText(n.title);
+                } else if (e.key === 'Delete') removeItem(n.id);
+              }}
               tabIndex={0}
               role="button"
               title={n.title}
@@ -266,10 +290,39 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
                   <Icon.note />
                 </span>
               )}
-              <span className="sh-tx">
-                <span className="sh-tt">{n.title}</span>
-                {sub && <span className="sh-sub">{sub}</span>}
-              </span>
+              {editing === n.id ? (
+                <RowEdit
+                  value={editText}
+                  onChange={setEditText}
+                  label={task ? 'Task' : 'Note'}
+                  onDone={(save) => {
+                    if (save && editText.trim() && editText.trim() !== n.title) patchItem(n.id, { title: editText.trim() });
+                    setEditing(null);
+                  }}
+                />
+              ) : (
+                <span className="sh-tx">
+                  <span className="sh-tt">{n.title}</span>
+                  {sub && <span className="sh-sub">{sub}</span>}
+                </span>
+              )}
+              {!phone && editing !== n.id && (
+                <span className="sh-acts">
+                  <button
+                    aria-label={`Edit “${n.title}”`}
+                    title="Edit"
+                    onClick={() => {
+                      setEditing(n.id);
+                      setEditText(n.title);
+                    }}
+                  >
+                    <Icon4.pencil />
+                  </button>
+                  <button aria-label={`Delete “${n.title}”`} title="Delete" onClick={() => removeItem(n.id)}>
+                    <Icon.trash />
+                  </button>
+                </span>
+              )}
               {lc > 0 && (
                 <span className="sh-lk" title={`${lc} ${lc === 1 ? 'link' : 'links'}`}>
                   <Icon.link />
@@ -321,6 +374,37 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
         </button>
       )}
     </section>
+  );
+}
+
+/** UI4 #9: a row's title, edited in place. Enter or a click away saves, Esc or ✕ cancels. */
+function RowEdit({ value, onChange, label, onDone }: { value: string; onChange: (v: string) => void; label: string; onDone: (save: boolean) => void }) {
+  const finished = useRef(false);
+  const done = (save: boolean) => {
+    if (finished.current) return;
+    finished.current = true;
+    onDone(save);
+  };
+  return (
+    <span className="sh-edit" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+      <input
+        autoFocus
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') done(true);
+          else if (e.key === 'Escape') done(false);
+        }}
+        onBlur={() => done(true)}
+        aria-label={`Edit ${label.toLowerCase()}`}
+        maxLength={300}
+      />
+      <button className="sh-edit-x" aria-label="Cancel edit" title="Cancel (Esc)" onMouseDown={(e) => e.preventDefault()} onClick={() => done(false)}>
+        <Icon.x />
+      </button>
+    </span>
   );
 }
 

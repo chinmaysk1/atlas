@@ -17,6 +17,7 @@ import { Sheet, type Detent, type Tab } from './Sheet';
 import { Toasts } from './Toasts';
 import { TrayButton } from './Tray';
 import { CloseX } from './ui4/CloseX';
+import { Ui4Overlays } from './ui4/Overlays';
 import './map.css';
 import './cards.css';
 import './p2.css';
@@ -375,6 +376,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       {peek && !cardOpen && <AreaPeek id={peek} phone={phone} pointer={pointer} onGo={() => (setPeek(null), go(peek))} />}
       <TrayButton onHighlight={highlight} />
       <Toasts />
+      <Ui4Overlays />
       <div className="zoom">
         <button className="glass compass" aria-label="Reset to north" title="Reset to north" onClick={() => worldRef.current?.resetNorth()}>
           <span ref={compassRef} className="needle">
