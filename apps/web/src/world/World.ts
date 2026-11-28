@@ -714,8 +714,8 @@ export class World {
     const portrait = this.size.w / this.size.h < 0.8;
     const pts: THREE.Vector3[] = [];
     let first: Growth | null = null;
-    for (const g of this.growth.values()) {
-      if (g.p <= 0) continue;
+    for (const [gid, g] of this.growth) {
+      if (g.p <= 0 && !this.growAnims.some((a) => a.id === gid)) continue;
       first ??= g;
       // the grown land's outline: walk out from the anchor until the sea
       for (let i = 0; i < 32; i++) {
@@ -1537,7 +1537,7 @@ export class World {
     }
     if (!(e.placeholder && !e.model && !e.modelUrl)) o = mergeByMaterial(o);
     // a placeholder reads at district zoom (about as wide as a small landmark)
-    o.scale.setScalar(e.scale ?? (e.model || e.modelUrl ? 1 : 2));
+    o.scale.setScalar(e.scale ?? (e.modelUrl ? 3.5 : e.model ? 1 : 2));
     const holder = new THREE.Group();
     holder.position.set(p.x, 0, p.z);
     holder.add(o);

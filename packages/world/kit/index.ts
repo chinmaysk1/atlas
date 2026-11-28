@@ -7,6 +7,7 @@ import { buildCalPolyCampus } from './landmarks/calpoly-campus';
 import { buildStadiumBowl } from './landmarks/stadium-bowl';
 import { buildPLetter } from './landmarks/p-letter';
 import { buildMarketHall } from './landmarks/market-hall';
+import { buildLibrary, buildShopFront, buildTrailheadSign } from './places';
 import { buildKartTrack } from './spotter/track';
 import { buildGrandstand, buildKart, buildPitGarage, buildSimRig, buildRaceControl, buildStartGantry, buildTireWall } from './spotter/pieces';
 
@@ -29,6 +30,10 @@ export const ASSETS: Record<string, AssetDef> = {
   'stadium-bowl': { kind: 'landmark', build: buildStadiumBowl },
   'p-letter': { kind: 'landmark', build: buildPLetter, drape: true },
   'market-hall': { kind: 'landmark', build: buildMarketHall },
+  // kit pieces for new places (P3)
+  'shop-front': { kind: 'kit', build: buildShopFront },
+  'trailhead-sign': { kind: 'kit', build: buildTrailheadSign },
+  library: { kind: 'kit', build: buildLibrary },
   // Spotter scene pieces
   'kart-track': { kind: 'scene-piece', build: buildKartTrack },
   'pit-garage': { kind: 'kit', build: buildPitGarage },

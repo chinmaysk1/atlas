@@ -12,9 +12,9 @@ export interface KitPiece {
 
 /** Kit pieces a new place can use, and the landmarks/scenes already on the map (for footprints). */
 export const KIT: Record<string, KitPiece> = {
-  'shop-front': { footprint: [22, 16], scale: 3 },
-  'trailhead-sign': { footprint: [14, 10], scale: 3.2 },
-  library: { footprint: [30, 22], scale: 2.6 },
+  'shop-front': { footprint: [22, 16], scale: 4.5 },
+  'trailhead-sign': { footprint: [13.4, 7.4], scale: 7 },
+  library: { footprint: [31.1, 22], scale: 4.5 },
   // landmarks (scaled per landmark row)
   'ring-campus': { footprint: [254.4, 271.3], scale: 2.1 },
   'calpoly-campus': { footprint: [257.8, 178.9], scale: 2.5 },

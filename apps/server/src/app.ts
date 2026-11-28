@@ -254,7 +254,7 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
     },
     csrfWrite: csrf({ token: true }),
   };
-  brainRoutes(api, guards, svc);
+  brainRoutes(api, guards, svc, config.dataDir);
   eventRoutes(api, guards, svc.bus);
   accountRoutes(api, guards, db, config, cookieName);
   tokenRoutes(api, guards, svc, config);

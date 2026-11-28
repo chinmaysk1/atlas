@@ -291,6 +291,23 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     [go],
   );
 
+  /** A new place was made for a thought: fly to its area so the land rising and the model popping in show. */
+  const showGrowth = useCallback((placeId: string) => {
+    const w = worldRef.current;
+    if (!w) return;
+    let id = placeId;
+    for (let p = getState().places[id]; p?.parentId; p = getState().places[p.parentId]) id = p.parentId;
+    if (getState().places[placeId]?.kind !== 'area') return void setTimeout(() => w.flyTo(id, 1400), 120);
+    // a new area: watch the land rise from the island view, then go in
+    setTimeout(() => w.flyTo('region', 900), 60); // after the new area is on the map
+    const off = w.on('grown', (g) => {
+      if (g !== id) return;
+      off();
+      w.flyTo(id, 1400);
+    });
+    setTimeout(off, 9000);
+  }, []);
+
   const back = useMemo(() => {
     if (level === 'region') return null;
     if (level === 'place' && selected) {
@@ -319,7 +336,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     <div className={`map${pal.dark ? ' dark' : ''}${pal.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={style.palette} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined}>
       <canvas ref={canvasRef} className="map-canvas" aria-label="Map" />
       <div ref={overlayRef} className="labels" />
-      <SearchBar onPick={openResult} onAdded={(a: Added) => openResult({ id: a.nodeId, kind: 'note', placeId: a.placeId })} onHighlight={highlight} />
+      <SearchBar onPick={openResult} onAdded={(a: Added) => (a.grew ? showGrowth(a.placeId) : openResult({ id: a.nodeId, kind: 'note', placeId: a.placeId }))} onHighlight={highlight} />
       {back && (
         <button className="glass back" onClick={back.act}>
           <Icon.back />

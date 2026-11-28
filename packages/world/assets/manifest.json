@@ -116,6 +116,19 @@
     "preview": null,
     "drape": false
   },
+  "library": {
+    "glb": "assets/library.glb",
+    "kind": "kit",
+    "footprint": [
+      31.1,
+      22
+    ],
+    "height": 11.7,
+    "tris": 2072,
+    "drawCalls": 11,
+    "preview": null,
+    "drape": false
+  },
   "market-hall": {
     "glb": "assets/market-hall.glb",
     "kind": "landmark",
@@ -181,6 +194,19 @@
     "preview": "previews/ring-campus.jpg",
     "drape": false
   },
+  "shop-front": {
+    "glb": "assets/shop-front.glb",
+    "kind": "kit",
+    "footprint": [
+      22,
+      16
+    ],
+    "height": 8,
+    "tris": 2732,
+    "drawCalls": 11,
+    "preview": null,
+    "drape": false
+  },
   "sim-rig": {
     "glb": "assets/sim-rig.glb",
     "kind": "kit",
@@ -243,6 +269,19 @@
     "height": 0.5,
     "tris": 1740,
     "drawCalls": 2,
+    "preview": null,
+    "drape": false
+  },
+  "trailhead-sign": {
+    "glb": "assets/trailhead-sign.glb",
+    "kind": "kit",
+    "footprint": [
+      13.4,
+      7.4
+    ],
+    "height": 8.5,
+    "tris": 1580,
+    "drawCalls": 11,
     "preview": null,
     "drape": false
   },

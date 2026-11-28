@@ -371,3 +371,10 @@ form.sh-add input:focus,
   font-weight: 500;
   opacity: 0.8;
 }
+
+/* add card: making a new place */
+.ac-busy {
+  flex: 1;
+  color: var(--mute);
+  font-size: 12px;
+}

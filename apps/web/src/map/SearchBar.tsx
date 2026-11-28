@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { HomeSuggestion, LinkSuggestion, NodeKind, SearchResult, SuggestHomeResult } from '@atlas/core/api';
 import { atlas } from '../data/api';
 import { Icon } from './icons';
-import { breadcrumb, connectItems, createItem, getState, isPlaceKind, useStore } from './store';
+import { addWithHome, breadcrumb, connectItems, createItem, getState, isPlaceKind, useStore } from './store';
 
 const RECENT_KEY = 'atlas.recent.v1';
 type Recent = Pick<SearchResult, 'id' | 'kind' | 'title' | 'placeId' | 'breadcrumb'>;
@@ -65,6 +65,8 @@ function localSearch(q: string): SearchResult[] {
 export interface Added {
   nodeId: string;
   placeId: string;
+  /** A new home was made for it (the land may be rising): show the growth, not the card. */
+  grew?: boolean;
 }
 
 export function SearchBar({
@@ -244,6 +246,26 @@ const KINDS: { id: Extract<NodeKind, 'note' | 'task' | 'idea' | 'decision' | 'so
   { id: 'someday', label: 'Someday' },
 ];
 
+/** Home choice meaning "make the suggested new place". */
+const NEW = '__new';
+
+/** "New place: Groceries in Personal" (or "New area: Outdoors"), with its reason. */
+function NewHomeRow({ c, on, best, onPick }: { c: NonNullable<SuggestHomeResult['create']>; on: boolean; best?: boolean; onPick: () => void }) {
+  const where = c.breadcrumb.length ? c.breadcrumb[0]!.title : '';
+  return (
+    <button className={`ac-row new${on ? ' on' : ''}`} role="radio" aria-checked={on} onClick={onPick}>
+      <span className="radio" />
+      <span className="tx">
+        <span className="tt">
+          {c.kind === 'area' ? `New area: ${c.title}` : `New place: ${c.title}${where ? ` in ${where}` : ''}`}
+          {best && <em>Best match</em>}
+        </span>
+        <span className="tc">{c.reason}</span>
+      </span>
+    </button>
+  );
+}
+
 /** The card after "Add": type, home (best + 2 alternates), suggested links with reasons, then Add. */
 function AddCard({ text, onCancel, onAdded }: { text: string; onCancel: () => void; onAdded: (a: Added) => void }) {
   const st = useStore();
@@ -265,7 +287,11 @@ function AddCard({ text, onCancel, onAdded }: { text: string; onCancel: () => vo
         const r = await atlas.suggestHome(title.trim() || text, kind === 'task' ? 'task' : kind);
         if (cancelled) return;
         setSug(r);
-        setHome((h) => (h && [r.home, ...r.alternates].some((x) => x?.nodeId === h) ? h : (r.home?.nodeId ?? null)));
+        setHome((h) => {
+          if (h === NEW) return r.create ? NEW : (r.home?.nodeId ?? null);
+          if (h && [r.home, ...r.alternates].some((x) => x?.nodeId === h)) return h;
+          return r.createFirst && r.create ? NEW : (r.home?.nodeId ?? null);
+        });
         setPicked((p) => Object.fromEntries(r.links.map((l) => [l.nodeId, p[l.nodeId] ?? true])));
       } catch {
         if (!cancelled) setFailed(true);
@@ -288,10 +314,21 @@ function AddCard({ text, onCancel, onAdded }: { text: string; onCancel: () => vo
   const all = Object.values(st.places)
     .filter((p) => p.kind !== 'area')
     .map((p) => ({ id: p.id, name: p.name, crumb: breadcrumb(p.id) }));
-  const homeOk = home && st.places[home];
-  const add = () => {
+  const create = sug?.create ?? null;
+  const homeOk = (home === NEW && !!create) || (!!home && !!st.places[home]);
+  const [busy, setBusy] = useState('');
+  const add = async () => {
     const t = title.trim();
     if (!t || !home) return;
+    if (home === NEW && create) {
+      // a new place (or area) and the thought in it, in one go (online: the server finds the spot)
+      setBusy('Making room…');
+      const r = await addWithHome({ kind, title: t, home: { kind: create.kind, title: create.title, parentId: create.parentId, kit: create.kit, high: create.high } });
+      if (typeof r === 'string') return setBusy(r);
+      for (const l of sug?.links ?? []) if (picked[l.nodeId]) connectItems(r.nodeId, l.nodeId);
+      onAdded({ ...r, grew: true });
+      return;
+    }
     const id = createItem({ placeId: home, kind, title: t });
     for (const l of sug?.links ?? []) if (picked[l.nodeId]) connectItems(id, l.nodeId);
     onAdded({ nodeId: id, placeId: home });
@@ -300,7 +337,7 @@ function AddCard({ text, onCancel, onAdded }: { text: string; onCancel: () => vo
   return (
     <div ref={ref} className="glass-strong addcard" role="dialog" aria-label="Add a thought" onMouseDown={(e) => e.stopPropagation()}>
       <div className="ac-title">
-        <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Thought" spellCheck={false} onKeyDown={(e) => e.key === 'Enter' && homeOk && add()} />
+        <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Thought" spellCheck={false} onKeyDown={(e) => e.key === 'Enter' && homeOk && void add()} />
       </div>
       <div className="ac-chips" role="radiogroup" aria-label="Type">
         {KINDS.map((k) => (
@@ -318,18 +355,20 @@ function AddCard({ text, onCancel, onAdded }: { text: string; onCancel: () => vo
       <div className="ac-list" role="radiogroup" aria-label="Home">
         {!sug && !failed && <p className="why">Finding a home…</p>}
         {failed && <p className="why">Offline, so pick a home yourself.</p>}
+        {create && sug?.createFirst && <NewHomeRow c={create} on={home === NEW} best onPick={() => setHome(NEW)} />}
         {homes.map((h, i) => (
           <button key={h.nodeId} className={`ac-row${home === h.nodeId ? ' on' : ''}`} role="radio" aria-checked={home === h.nodeId} onClick={() => setHome(h.nodeId)}>
             <span className="radio" />
             <span className="tx">
               <span className="tt">
                 {h.title}
-                {i === 0 && <em>Best match</em>}
+                {i === 0 && !sug?.createFirst && <em>Best match</em>}
               </span>
               <span className="tc">{h.reason}</span>
             </span>
           </button>
         ))}
+        {create && !sug?.createFirst && <NewHomeRow c={create} on={home === NEW} onPick={() => setHome(NEW)} />}
         {(more || failed || (sug && homes.length === 0)) && (
           <select className="ac-select" aria-label="Choose another home" value={homeOk ? home! : ''} onChange={(e) => setHome(e.target.value || null)}>
             <option value="">Choose a place…</option>
@@ -363,10 +402,11 @@ function AddCard({ text, onCancel, onAdded }: { text: string; onCancel: () => vo
         </>
       )}
       <div className="ac-bar">
+        {busy && <span className="ac-busy">{busy}</span>}
         <button className="btn" onClick={onCancel}>
           Cancel
         </button>
-        <button className="btn pri" disabled={!title.trim() || !homeOk} onClick={add}>
+        <button className="btn pri" disabled={!title.trim() || !homeOk || busy === 'Making room…'} onClick={() => void add()}>
           Add
         </button>
       </div>

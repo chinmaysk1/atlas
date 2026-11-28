@@ -581,6 +581,26 @@ export async function createPlace(input: { kind: 'area' | 'place'; title: string
   }
 }
 
+/**
+ * Adds a thought together with a new home for it (suggest-home's `create`), in one server transaction.
+ * Online only. Resolves once the new place is in the map data, so the map can show it rising.
+ */
+export async function addWithHome(input: { kind: NodeKind; title: string; home: { kind: 'place' | 'area'; title: string; parentId: string | null; kit: string | null; high: boolean } }): Promise<{ nodeId: string; placeId: string } | string> {
+  try {
+    const r = await atlas.createNode({ kind: input.kind, title: input.title, home: input.home });
+    const placeId = r.node.parentId!;
+    set((s) => putNode({ ...s, loaded: { ...s.loaded, [placeId]: true } }, r.node, true));
+    clearTimeout(refreshTimer);
+    const w = await atlas.world();
+    applyWorld(w);
+    void cacheSet('world', w);
+    return { nodeId: r.node.id, placeId };
+  } catch (err) {
+    if (err instanceof ApiError && err.isNetwork) return 'You’re offline. Pick an existing home.';
+    return err instanceof ApiError && err.message ? err.message : 'Couldn’t make that place.';
+  }
+}
+
 /** Moves a place on the map (online; the server checks the spot). Returns an error message or null. */
 export async function movePlace(id: string, x: number, z: number): Promise<string | null> {
   const p = state.places[id];

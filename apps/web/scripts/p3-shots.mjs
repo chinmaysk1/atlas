@@ -218,6 +218,83 @@ async function perf(page, label) {
   await ctx.close();
 }
 
+// ---- the growth moment (view 10): desktop adds, a phone watches live; then an agent's model swaps in
+if (want('growth')) {
+  const a = await open(DESKTOP);
+  const b = await open(PHONE);
+  const A = a.page, B = b.page;
+  await W(B, () => window.__atlas.flyTo('region', 600));
+  const addThought = async (text, expectText, name) => {
+    const bar = A.getByLabel('Search or add a thought');
+    await bar.fill(text);
+    await A.locator('.sdrop .sr.add').click();
+    const dialog = A.getByRole('dialog', { name: 'Add a thought' });
+    await dialog.getByText(expectText).waitFor({ timeout: 20000 });
+    await A.waitForTimeout(300);
+    await shot(A, `growth-${name}-1-add-card-desktop`);
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  };
+  // a new area in the hills: the land rises, then the trailhead sign pops in
+  await addThought('Hike the ridge trail Saturday', 'New area: Outdoors', 'outdoors');
+  await A.waitForTimeout(500);
+  await shot(A, `growth-outdoors-2-start-desktop`);
+  await A.waitForTimeout(900);
+  await shot(A, `growth-outdoors-3-mid-rise-desktop`);
+  await settle(A, 2500);
+  await shot(A, `growth-outdoors-4-after-desktop`);
+  await B.waitForTimeout(1500);
+  await settle(B, 1500);
+  await shot(B, `growth-outdoors-5-live-on-phone`);
+  const outdoors = await idOf(A, 'Outdoors');
+  if (outdoors) {
+    await W(A, (i) => window.__atlas.flyTo(i, 900), outdoors);
+    await settle(A, 1500);
+    await shot(A, `growth-outdoors-6-close-desktop`);
+  }
+  // a new place with no kit piece: placeholder + caption, then an agent's model swaps in without a reload
+  await addThought('Spicy miso ramen recipe', 'New place: Kitchen', 'kitchen');
+  await A.waitForTimeout(1600);
+  await settle(A, 1500);
+  const kitchen = await idOf(A, 'Kitchen');
+  if (kitchen) {
+    await W(A, (i) => window.__atlas.flyTo(i, 900), kitchen);
+    await settle(A, 1500);
+  }
+  await shot(A, `growth-kitchen-2-placeholder-desktop`);
+  const tok = await A.evaluate(async () => {
+    const me = await (await fetch('/api/me')).json();
+    const r = await fetch('/api/tokens', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': me.csrfToken }, body: JSON.stringify({ name: 'Agent runner', scope: 'full' }) });
+    return (await r.json()).secret;
+  });
+  const mcp = async (name, args) => {
+    const r = await fetch(BASE.replace(/\/\?.*$/, '') + '/mcp', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    });
+    const j = await r.json();
+    return JSON.parse(j.result?.content?.[0]?.text ?? '{}');
+  };
+  const claimed = await mcp('claim_asset_job', {});
+  if (claimed.job) {
+    const glb = readFileSync('packages/world/assets/library.glb').toString('base64');
+    const png = readFileSync('apps/web/public/icon-192.png').toString('base64');
+    console.log('  submit:', JSON.stringify(await mcp('submit_asset', { job_id: claimed.job.id, glb_base64: glb, preview_png_base64: png })).slice(0, 120));
+    await A.waitForTimeout(2500);
+    await settle(A, 1500);
+    await shot(A, `growth-kitchen-3-model-swapped-desktop`);
+    if (kitchen) {
+      await W(B, (i) => window.__atlas.flyTo(i, 600), kitchen);
+      await settle(B, 1500);
+      await shot(B, `growth-kitchen-4-model-swapped-phone`);
+    }
+  } else console.log('  no queued asset job to claim');
+  const toasts = await A.locator('.toasts').innerText().catch(() => '');
+  if (/Reload/.test(toasts)) console.log('  RELOAD TOAST SHOWN');
+  await a.ctx.close();
+  await b.ctx.close();
+}
+
 // ---- phone
 if (want('phone')) {
   const { ctx, page } = await open(PHONE);

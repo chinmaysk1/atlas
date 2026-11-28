@@ -128,3 +128,42 @@ test('p3: sheets, quick add, new place + area on open land, drag to link', async
 
   expect(errors).toEqual([]);
 });
+
+test('p3 growth: a thought whose best home is new makes it; the land rises; a second client sees it live', async ({ page, context }, info) => {
+  test.skip(info.project.name !== 'desktop', 'desktop flow');
+  test.setTimeout(600_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await openMap(page);
+  const other = await context.newPage();
+  other.on('pageerror', (e) => errors.push(`second: ${e}`));
+  await openMap(other);
+
+  // the add card offers the new area first, with its reason
+  const bar = page.getByLabel('Search or add a thought');
+  await bar.fill('Hike the ridge trail Saturday');
+  await page.locator('.sdrop .sr.add').click();
+  const dialog = page.getByRole('dialog', { name: 'Add a thought' });
+  await expect(dialog.getByRole('radio', { name: /New area: Outdoors/ })).toHaveAttribute('aria-checked', 'true', T);
+  await expect(dialog).toContainText('hills');
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog).toBeHidden(T);
+
+  // the land rises (growth animation runs to 1), the trailhead model is there, on both clients
+  await expect.poll(() => idOf(page, 'Outdoors'), T).not.toBeNull();
+  const oid = (await idOf(page, 'Outdoors'))!;
+  await expect.poll(() => page.evaluate((i) => (window as unknown as Win).__atlas.growthOf(i), oid), T).toBe(1);
+  await expect.poll(() => idOf(other, 'Outdoors'), T).toBe(oid);
+  await expect.poll(() => other.evaluate((i) => (window as unknown as Win).__atlas.growthOf(i), oid), T).toBe(1);
+  await expect(other.locator('.toasts')).not.toContainText('Reload');
+
+  // a place with no kit piece: placeholder with its caption on both clients
+  await bar.fill('Spicy miso ramen recipe');
+  await page.locator('.sdrop .sr.add').click();
+  await expect(dialog.getByRole('radio', { name: /New place: Kitchen/ })).toHaveAttribute('aria-checked', 'true', T);
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect.poll(() => idOf(other, 'Kitchen'), T).not.toBeNull();
+  const kid = (await idOf(other, 'Kitchen'))!;
+  await expect.poll(() => other.evaluate((i) => (window as unknown as { __atlas: { placed: Map<string, { e: { placeholder?: string } }> } }).__atlas.placed.get(i)?.e.placeholder ?? '', kid), T).toBe('Model coming on the next agent run');
+  expect(errors).toEqual([]);
+});
