@@ -17,6 +17,7 @@ A private app (desktop browser + iPhone, one user) that works as the user's seco
 - **Hover an area** to see snippets of its notes.
 - **Place UI is being explored, with two options shown side by side:** (A) today's side sheet, or (B) no sheet: hover a pin for a snippet, click it to expand an in-map card where you read, add and edit notes, and drag from it to another place to make a connection.
 - **Review format:** the next P1 iteration is reviewed on a Lavish page (screenshots), not on the live server.
+- **P1 APPROVED (user, 2026-11-27 20:28, review page v2: every section "Looks right").** Place view **B: in-map cards** chosen over the side sheet. From P2 on, reading, adding and editing notes and tasks happens in the in-map card (desktop) and the docked card (phone). The side-sheet setting may stay as a fallback but gets no new work. Wherever later sections say "sheet", read "card".
 
 ## 1. Locked decisions (don't re-litigate)
 
@@ -227,7 +228,7 @@ Unit-test the engine with a fixture table: "Blind-test the new voice clips" → 
 
 ## 13. Needs from the user
 
-1. **Approve the P1 look slice** (the main gate).
+1. ~~Approve the P1 look slice~~ Approved 2026-11-27 (place view B).
 2. Create the Atlas account (own username + password) with the one-time setup code the overseer provides.
 3. Approve the one-time Claude Code + Codex CLI logins on the VM (the agent starts them; the user clicks approve).
 4. If the Oracle security list blocks Atlas's ports and the agent can't open it via CLI: open them in the Oracle Cloud console (the agent will give exact steps).
