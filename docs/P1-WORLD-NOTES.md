@@ -79,3 +79,11 @@ After the P1 review ("Not yet"): the world is the user's own island that grows, 
 - Tree rebuild at the end of a growth causes a short hitch on slow CPUs.
 - No invented geography labels yet (the `geo` list is empty).
 - `world/world.css` and the UI agent's `map.css` both style `.lbl`; check at merge.
+
+## Pre-review fixes (2026-11-27)
+- **The P**: drawn by the terrain shader as a painted decal (`Terrain.setDecal`, a canvas mask of one solid block P), so it follows the rendered ground exactly at every LOD: no tiles, no gaps, never buried or floating. The kit mesh stays as an invisible pick/bounds target. Placement now scores hillside spots by plane-fit bumpiness (`bumpiness()` in `place.ts`), so the letter picks one even slope; layout re-run (the P moved west of the campus, above the stadium). Its heading uses the mean gradient over the footprint.
+- **Arcs**: start from a hub above the place (pad center, 0.3 x pad span above the tallest piece) with a small dot, and leave it vertically (cubic), so they fan out overhead instead of meeting in a V on the ground through the pins. Phone arc chips stay below the back chip.
+- **Zoom-out exaggeration** up to 2.8x (was 1.7x). Each area's models scale as one group about the area anchor (`exagXZ`), so they never run into each other; zoomed out, a model sits on the highest ground under it so hills don't poke through. The ramp is keyed to the region distance, so district zoom is true scale. Views, pins and arc anchors use true-scale boxes (`trueBox`).
+- **Region framing**: `fitView` takes a HUD band and re-centers the island's screen box between the top HUD and the bottom controls (phone: 14% / 16%; desktop 7% / 3%); the coast outline is sampled denser (32 rays) and farther (1.6 r).
+- Perf (production, RTX 3060, orbiting 5 s): desktop region 60 fps / 124 calls / 636k tris, district 60 / 70 / 580k, place 60 / 42 / 441k, growth 60. Phone (DPR 2, 4x CPU throttle): region 58 / 96 / 392k, district 57 / 48 / 223k, place 57 / 50 / 445k, growth 45.
+- `island-shots.mjs` reads the setup code from `ATLAS_E2E_DATA` when set (side-port stacks).
