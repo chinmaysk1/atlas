@@ -21,3 +21,23 @@ Items 4, 1 committed. Next: item 2 (drag-to-link edge chips).
 - Before, Chromium: zoom 16.7/16.8/17.4, pan 16.7/16.8/49.3, fly 16.7/16.8/17.4.
 - Before, Firefox (RTX): zoom 16.7/16.7/23.7, pan 16.7/16.7/133, fly 16.7/33.3/83.3 (2 frames > 50 ms in pan and fly).
 - Before, Firefox on the Intel iGPU (first run, before the GPU preference): zoom 33/50/67, pan 50/67/83, fly 33/67/100.
+
+## UI4-panels
+Branch `ui4-panels` in `~/atlas-ui4-panels` (from `main` at f05f4ef). Brief: `docs/UI4-BRIEF.md` (Agent UI4-panels). Items 8, 9, 10, 11, then 7 (UI fluidity).
+
+### Resume point
+Items 8, 9, 10, 11 committed (0348a28, 634d3d7, 81a5b9c, 171918b); merged `ui4-world` at a5d95fd+7e3c82c (c7ea9e4). Next: item 7 (open/close animations for every panel), then e2e `e2e/ui4-panels.spec.ts`, phone shots, Firefox check. When ui4-world lands `setIslandStyle`/`focusItem`, merge it again: the adapters in `map/ui4/look.ts` and `map/ui4/focus.ts` pick the real calls up by feature check; then switch `ISLAND_PRESETS` to the world's exported list.
+
+### How to run
+- Stack: `bash docs/private/ui4/dbg/restart.sh` (fresh stack on 4176 / pg 54346, data `%TEMP%/atlas-p-data`; gitignored helper).
+- Shots + webm: `ATLAS_E2E_PORT=4176 ATLAS_E2E_DATA=$TEMP/atlas-p-data node apps/web/scripts/ui4-panels-shots.mjs [--only x,edit,settings,approve,motion,phone] [--browser firefox]` → `docs/private/ui4/panels/`. `edit` and `approve` change data: restart the stack before re-running them.
+
+### Progress
+- 8 (✕ everywhere): `map/ui4/CloseX.tsx`, one ✕ style (`.ui4-x` in `map/ui4-panels.css`). Quick add / new place / new area, move hint, search bar (clear + close), add card, tray, settings; link-drag hints get a ✕ drop zone (drop there or Esc cancels; Esc handled in capture so the card stays open). Cards and the side sheet already had one.
+- 9 (edit + delete): store block "UI4-panels" in `store.ts` (`underOf`, `renameNode` with Undo, `removeNode`: optimistic subtree removal, Undo restores the batch). Overlays in `map/ui4/overlay.ts` + `Overlays.tsx`: menu at the cursor, rename field that follows its anchor (a label or a title), the one-time delete question ("This area has 3 places and 9 notes and tasks. They go with it."). Sheet rows: hover Edit/Delete (F2 / Del with the row focused), inline title edit. Sheet header "…" (Rename, Move, Delete; always visible on phone). Card header "…". Right-click any label or sheet title → Rename/Delete. Side-sheet note view: Rename, Delete.
+- 10 (Settings): contract `theme`, `islandStyle`, `islandCustom` (+ `uiTheme`, `islandColors`), migration `0003_ui4_settings.sql` (Night → Dark theme + Auto island, other palettes → Light theme + that island). `map/ui4/look.ts` resolves the look (UI dark from theme/System; island from Auto/preset/custom) and applies it (`applyIsland`); `map/ui4/Appearance.tsx` is the Settings section (Theme segmented, Island style swatches incl. Auto + Custom; custom pickers preview live on input, save when the picker closes). Old `palette` kept in step for presets that match a palette.
+- 11 (approve → fly + pulse): `suggestionResult.focus {placeId, itemId}` (server walks up to the nearest place). Tray Approve → `focusItem` (adapter: world.focusItem when present, else flyTo the place's area); once the camera stops, the row pulses (`usePulse`, `.ui4-pulse`) and scrolls into view; phone closes the tray first.
+
+### Known gaps (so far)
+- Custom island colors don't show in the 3D view until `world.setIslandStyle` is merged (the stub runs the light or dark base preset).
+- Phone: no right-click, so area/district rename/delete on phone only exists where a sheet shows (places, districts/areas holding items).
