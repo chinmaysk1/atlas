@@ -1,7 +1,6 @@
 // Asset build + STYLE.md self-check, offline: the sample spec (a ramen kitchen) passes; broken specs fail
 // with the reasons an agent can act on. The preview is a real PNG from the software renderer.
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { afterAll, describe, expect, it } from 'vitest';

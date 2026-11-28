@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig, type RunnerConfig } from '../src/config';
 import { backoffMs, capDay, detectLimit, parseReset } from '../src/limits';
 import { acquireLock } from '../src/lock';
+import type { Atlas } from '../src/mcp';
 import { runJob, type JobFn } from '../src/runner';
 import { dueJobs, isDue, lastSlot } from '../src/scheduler';
 import { StatusStore, type Status } from '../src/status';
@@ -108,7 +109,7 @@ describe('schedule', () => {
 });
 
 describe('runner: cap, back-off, fallback (fake CLI)', () => {
-  const stubAtlas = async () => ({ call: async () => ({}), close: async () => {} });
+  const stubAtlas = async (): Promise<Atlas> => ({ call: async () => ({}) as never, close: async () => {} });
   function setup(over: Partial<RunnerConfig> = {}) {
     const root = tmp();
     const scriptFile = join(root, 'script.json');
