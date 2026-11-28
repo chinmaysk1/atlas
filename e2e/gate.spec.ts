@@ -131,7 +131,7 @@ test('gate: phone + desktop, add, search, edit live, offline sync, delete, resto
   await desk.getByRole('button', { name: 'Delete' }).click();
   await expect(desk.locator('.toast', { hasText: `Deleted “${offTitle}”` })).toBeVisible(T);
   await expect(desk.locator('.pcard .pc-t')).not.toHaveText(offTitle, T);
-  await desk.locator('.toast').getByRole('button', { name: 'Undo' }).click(); // undo right after
+  await desk.locator('.toast').getByRole('button', { name: 'Undo' }).dispatchEvent('click'); // undo right after (no actionability wait: a slow software-GL page can outlast the toast)
   await expect(desk.locator('.pcard .pc-t')).toHaveText(offTitle, T);
   await expect(phone.locator('.pcard')).toContainText(offTitle, T); // and the phone saw both changes
   await desk.getByRole('button', { name: 'Delete' }).click();

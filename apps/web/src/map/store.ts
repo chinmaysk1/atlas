@@ -149,7 +149,7 @@ let toastSeq = 0;
 export function toast(text: string, opts: { tone?: 'error'; action?: Toast['action']; ms?: number } = {}) {
   const id = ++toastSeq;
   set((s) => ({ ...s, toasts: [...s.toasts.slice(-2), { id, text, tone: opts.tone, action: opts.action }] }));
-  setTimeout(() => dismissToast(id), opts.ms ?? 6500);
+  setTimeout(() => dismissToast(id), opts.ms ?? (opts.action ? 12_000 : 6500));
   return id;
 }
 export const dismissToast = (id: number) => set((s) => ({ ...s, toasts: s.toasts.filter((t) => t.id !== id) }));
