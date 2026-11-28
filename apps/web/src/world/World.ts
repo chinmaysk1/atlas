@@ -130,6 +130,8 @@ export class World {
     this.labels = new Labels(overlay);
     this.pins = new Pins(overlay);
     this.arcs = new Arcs(overlay, (id) => this.pick(id));
+    // phones: the search row and the back chip take the top ~116 px
+    if (this.phone) this.arcs.bounds.t = 116;
     this.labels.onClick = (id) => this.pick(id);
     this.labels.onHover = (id) => {
       this.hoverPointer = null;
@@ -841,7 +843,7 @@ export class World {
     this.insets = { ...i };
     this.rig.setOffset(i.left / 2, -i.bottom / 2);
     // keep arc chips clear of the sheet, the search row and the zoom controls
-    this.arcs.bounds = { l: i.left + 40, t: 80, r: 72, b: i.bottom + 40 };
+    this.arcs.bounds = { l: i.left + 40, t: this.phone ? 116 : 80, r: 72, b: i.bottom + 40 };
   }
 
   zoomIn() {
@@ -1122,7 +1124,9 @@ export class World {
         for (const id of done) this.emit('grown', id);
       }
     } else {
-      const ex = 1 + (EX_MAX - 1) * THREE.MathUtils.smoothstep(this.rig.dist, 2600, 9000);
+      // true scale through district zoom (below the region switch), full exaggeration at the region view
+      const lo = THREE.MathUtils.clamp(this.regionDist * 0.6, 3000, 7600) * 0.9, hi = Math.max(lo * 1.4, this.regionDist * 0.95);
+      const ex = 1 + (EX_MAX - 1) * THREE.MathUtils.smoothstep(this.rig.dist, lo, hi);
       if (Math.abs(ex - this.exaggeration) > 0.004 || this.riding.some((r) => r.pop > 1)) {
         this.exaggeration = ex;
         this.updateRiding(now);

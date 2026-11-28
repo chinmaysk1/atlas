@@ -38,7 +38,7 @@ async function signIn() {
   await page.goto(BASE);
   await page.waitForSelector('input', { timeout: 60000 });
   if (await page.getByRole('heading', { name: 'Create your account' }).isVisible()) {
-    const code = readFileSync(join(tmpdir(), 'atlas-e2e-data', 'setup-code.txt'), 'utf8').trim();
+    const code = readFileSync(join(process.env.ATLAS_E2E_DATA ?? join(tmpdir(), 'atlas-e2e-data'), 'setup-code.txt'), 'utf8').trim();
     await page.getByLabel('Setup code').fill(code);
     await page.getByLabel('Username').fill(USER);
     await page.getByLabel('Password', { exact: true }).fill(PASS);
