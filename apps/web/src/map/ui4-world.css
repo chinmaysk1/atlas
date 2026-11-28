@@ -7,3 +7,52 @@ html:has(.map) {
 .map .labels .lbl {
   touch-action: none;
 }
+
+/* ---- drag-to-link: a grip on hover says rows can be dragged; chips for places without a sheet on screen */
+.map:not(.phone) .sheets .sh-row {
+  position: relative;
+}
+.map:not(.phone) .sheets .sh-row {
+  cursor: grab;
+}
+.map:not(.phone) .sheets .sh-row::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: 50%;
+  width: 6px;
+  height: 12px;
+  margin-top: -6px;
+  opacity: 0;
+  background: radial-gradient(circle, var(--mute, #8a8f98) 1.1px, transparent 1.4px) 0 0 / 3px 4px;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+.map:not(.phone) .sheets .sh-row:hover::after {
+  opacity: 0.85;
+}
+.sheets.linking,
+.sheets.linking * {
+  cursor: grabbing !important;
+}
+.lk-layer .ct-chip[hidden] {
+  display: none;
+}
+.lk-layer .ct-chip {
+  transition: scale 0.12s, box-shadow 0.12s;
+}
+.lk-layer .ct-chip[data-edge="1"] {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16), 0 0 0 1px color-mix(in srgb, var(--accent, #0a84ff) 40%, transparent);
+}
+.lk-layer .ct-chip.over {
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18), 0 0 0 2px var(--accent, #0a84ff);
+}
+.lk-layer .ct-hint {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+}
+.lk-esc {
+  font-weight: 400;
+  opacity: 0.7;
+}

@@ -102,6 +102,46 @@ if (want('arcs')) {
   await close(s);
 }
 
+// ---------- drag-to-link onto an off-screen place through an edge chip (no zoom change)
+async function dragTo(page, from, to, steps = 24, hold = null) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps);
+    await page.waitForTimeout(25);
+    if (hold && i === Math.round(steps * 0.6)) await hold();
+  }
+}
+if (want('link')) {
+  const s = await open(DESKTOP, VIDEO ? 'link' : null);
+  const { page } = s;
+  await fly(page, 'Projects');
+  await page.waitForTimeout(400);
+  const row = page.locator('.msheet[aria-label="Spotter"] .sh-row', { hasText: 'Release checklist' });
+  await row.hover();
+  await page.waitForTimeout(400);
+  await shot(page, `link-grip-hover-desktop${sfx}`);
+  const b = await row.boundingBox();
+  const start = { x: b.x + 60, y: b.y + b.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(start.x + i * 12, start.y - i * 8), await page.waitForTimeout(30);
+  await page.waitForTimeout(300);
+  await shot(page, `link-drag-edge-chips-desktop${sfx}`);
+  const chip = page.locator('.ct-chip.lk[data-edge="1"]', { hasText: 'Farmers market' });
+  const c = await chip.boundingBox();
+  if (c) {
+    const p0 = { x: start.x + 96, y: start.y - 64 };
+    for (let i = 1; i <= 20; i++) await page.mouse.move(p0.x + ((c.x + c.width / 2 - p0.x) * i) / 20, p0.y + ((c.y + c.height / 2 - p0.y) * i) / 20), await page.waitForTimeout(25);
+    await page.waitForTimeout(300);
+    await shot(page, `link-drag-over-chip-desktop${sfx}`);
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(1200);
+  await shot(page, `link-done-desktop${sfx}`);
+  await close(s, VIDEO ? `link-edge-chip${sfx}` : null);
+}
+
 // ---------- phone
 if (want('phone')) {
   const s = await open(PHONE);

@@ -97,3 +97,42 @@ test.describe('ui4 world arcs', () => {
     expect(await W(page, (w) => w.soft.lit.some((l: A) => l.line.visible))).toBe(true);
   });
 });
+
+test.describe('ui4 world drag', () => {
+  test.setTimeout(300_000);
+  test('drag a row onto an off-screen place through its edge chip (no zoom change)', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'desktop');
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await openMap(page);
+    await fly(page, 'Projects');
+    const row = page.locator('.msheet[aria-label="Spotter"] .sh-row', { hasText: 'Voice callout test' });
+    await expect(row).toBeVisible(T);
+    const d0 = await W(page, (w) => w.rig.dist);
+    const b = (await row.boundingBox())!;
+    const start = { x: b.x + 60, y: b.y + b.height / 2 };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i++) await page.mouse.move(start.x + i * 10, start.y - i * 6);
+    // Farmers market is in another area, off screen: it shows as a chip on the screen edge
+    const chip = page.locator('.ct-chip.lk[data-edge="1"]', { hasText: 'Farmers market' });
+    await expect(chip).toBeVisible(T);
+    await expect(page.locator('.ct-hint')).toContainText('Esc cancels');
+    await page.waitForTimeout(200);
+    const c = (await chip.boundingBox())!;
+    for (let i = 1; i <= 12; i++) await page.mouse.move(start.x + 60 + ((c.x + c.width / 2 - start.x - 60) * i) / 12, start.y - 36 + ((c.y + c.height / 2 - start.y + 36) * i) / 12);
+    await expect(page.locator('.ct-hint')).toContainText('Release to link');
+    await page.mouse.up();
+    await expect(page.locator('.toasts')).toContainText(/Linked|already linked/, T); // the projects share one stack
+    expect(Math.abs((await W(page, (w) => w.rig.dist)) - d0)).toBeLessThan(d0 * 0.02);
+    // Esc cancels a live drag
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i++) await page.mouse.move(start.x + i * 10, start.y - i * 6);
+    await expect(page.locator('.lk-layer')).toBeVisible(T);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.lk-layer')).toBeHidden(T);
+    await page.mouse.up();
+    expect(errors).toEqual([]);
+  });
+});
