@@ -140,8 +140,13 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
         } else {
           x = clamp(last.x - w / 2, S.l, S.r - w);
           y = last.y - 30 - h;
-          if (y < S.t) y = last.y + 18; // no room above: hang below the pin
-          y = clamp(y, S.t, S.b - h);
+          if (y < S.t) {
+            // no room above: sit beside the pin (right, else left), else hang below it
+            y = clamp(last.y - h * 0.35, S.t, S.b - h);
+            if (last.x + 28 + w <= S.r) x = last.x + 28;
+            else if (last.x - 28 - w >= S.l) x = last.x - 28 - w;
+            else y = clamp(last.y + 18, S.t, S.b - h);
+          }
         }
         me.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0)`;
         me.style.visibility = 'visible';
@@ -408,7 +413,7 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
 
 /** What the pointer is over while dragging a connection: a place chip or another pin. */
 function targetAt(x: number, y: number, focus: string | null): string | null {
-  for (const el of document.querySelectorAll<HTMLElement>('.ct-chip')) {
+  for (const el of document.querySelectorAll<HTMLElement>('.ct-chip:not(.linked)')) {
     const r = el.getBoundingClientRect();
     if (x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) return el.dataset.target!;
   }
@@ -439,6 +444,7 @@ function ConnectLayer({ from, to, world, placeId, focus, linked }: { from: { x: 
     const tick = () => {
       const S = { l: 24, t: 120, r: innerWidth - 84, b: innerHeight - 80 };
       const cx = innerWidth / 2, cy = innerHeight / 2;
+      const boxes: { el: HTMLDivElement; x: number; y: number; w: number; edge: boolean }[] = [];
       for (const e of others) {
         const el = chips.current.get(e.id);
         const p = world?.screenOf(e.id);
@@ -457,19 +463,33 @@ function ConnectLayer({ from, to, world, placeId, focus, linked }: { from: { x: 
           y = cy + dy * t;
         }
         el.classList.toggle('edge', !inside);
-        el.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translate(-50%,-50%)`;
+        boxes.push({ el, x, y, w: el.offsetWidth, edge: !inside });
+      }
+      // keep chips from piling up (several places often share one screen edge)
+      boxes.sort((a, b) => a.y - b.y);
+      const placed: { x: number; y: number; w: number }[] = [];
+      for (const b of boxes) {
+        b.x = clamp(b.x, S.l + b.w / 2, S.r - b.w / 2);
+        for (let i = 0; i < 12 && placed.some((p) => Math.abs(p.x - b.x) < (p.w + b.w) / 2 + 6 && Math.abs(p.y - b.y) < 34); i++) b.y += b.y > S.b - 40 ? -34 : 34;
+        placed.push(b);
+        b.el.style.transform = `translate3d(${Math.round(b.x)}px,${Math.round(b.y)}px,0) translate(-50%,-50%)`;
       }
       raf = requestAnimationFrame(tick);
     };
     tick();
     return () => cancelAnimationFrame(raf);
   });
-  // highlight candidate pins
+  // highlight candidate pins; hide the arc chips while connecting
   useEffect(() => {
+    const map = document.querySelector('.map');
+    map?.classList.add('connecting');
     const st = getState();
     const els = [...document.querySelectorAll<HTMLElement>('.pin')].filter((el) => st.pinItem[el.dataset.pin!] && st.pinItem[el.dataset.pin!] !== focus && !el.classList.contains('open'));
     els.forEach((el) => el.classList.add('ct-cand'));
-    return () => els.forEach((el) => el.classList.remove('ct-cand', 'ct-over'));
+    return () => {
+      map?.classList.remove('connecting');
+      els.forEach((el) => el.classList.remove('ct-cand', 'ct-over'));
+    };
   }, [focus]);
   useEffect(() => {
     document.querySelectorAll('.pin.ct-over').forEach((el) => el.classList.remove('ct-over'));

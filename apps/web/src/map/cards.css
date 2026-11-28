@@ -377,8 +377,9 @@
   color: var(--accent);
   flex: none;
 }
-.pc-add {
+.map .pc-add {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   margin: 6px 12px 0;
@@ -641,7 +642,7 @@
   .pc-add {
     height: 40px;
   }
-  .pc-connect {
+  .map .pc-connect {
     height: 30px;
     line-height: 30px;
     font-size: 13px;
@@ -655,4 +656,7 @@
   .peek {
     width: min(300px, calc(100% - 24px));
   }
+}
+.map.connecting .arc-chip {
+  opacity: 0;
 }

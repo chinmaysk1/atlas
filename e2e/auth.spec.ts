@@ -21,6 +21,9 @@ test('setup, stay signed in, sign out, sign in', async ({ page }, info) => {
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     await page.getByRole('button', { name: 'Settings' }).click();
     await expect(page.getByText('Signed in as tester')).toBeVisible();
+    // place view: in-map cards by default, side sheet as the option
+    await expect(page.getByRole('tab', { name: 'In-map cards' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Side sheet' })).toBeVisible();
   };
   await page.goto('/');
   const needsSetup = await page.getByRole('heading', { name: 'Create your account' }).isVisible();
