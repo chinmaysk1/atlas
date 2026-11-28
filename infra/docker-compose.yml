@@ -69,6 +69,9 @@ services:
     build:
       context: ..
       dockerfile: infra/agent-runner.Dockerfile
+      args:
+        RUNNER_UID: ${RUNNER_UID:-1000}
+        RUNNER_GID: ${RUNNER_GID:-1000}
     restart: unless-stopped
     init: true
     environment:
