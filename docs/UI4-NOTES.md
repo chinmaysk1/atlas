@@ -29,7 +29,7 @@ Items 4, 1, 2 committed. Next: item 3 (drag places to move).
 Branch `ui4-panels` in `~/atlas-ui4-panels` (from `main` at f05f4ef). Brief: `docs/UI4-BRIEF.md` (Agent UI4-panels). Items 8, 9, 10, 11, then 7 (UI fluidity).
 
 ### Resume point
-Items 8, 9, 10, 11 committed (0348a28, 634d3d7, 81a5b9c, 171918b); merged `ui4-world` at a5d95fd+7e3c82c (c7ea9e4). Next: item 7 (open/close animations for every panel), then e2e `e2e/ui4-panels.spec.ts`, phone shots, Firefox check. When ui4-world lands `setIslandStyle`/`focusItem`, merge it again: the adapters in `map/ui4/look.ts` and `map/ui4/focus.ts` pick the real calls up by feature check; then switch `ISLAND_PRESETS` to the world's exported list.
+All five items done and verified (commits 0348a28 #8, 634d3d7 #9, 81a5b9c #10, 171918b #11, 229c5d4 #7, e2e spec); `ui4-world` merged twice (up to 902b3e5). Nothing half-done. Left for after ui4-world lands `setIslandStyle` / `focusItem` / its preset list: merge it again; `map/ui4/look.ts` and `map/ui4/focus.ts` pick the real calls up by feature check, then point `ISLAND_PRESETS` at the world's exported list (and drop the palette-based stub).
 
 ### How to run
 - Stack: `bash docs/private/ui4/dbg/restart.sh` (fresh stack on 4176 / pg 54346, data `%TEMP%/atlas-p-data`; gitignored helper).
@@ -41,6 +41,13 @@ Items 8, 9, 10, 11 committed (0348a28, 634d3d7, 81a5b9c, 171918b); merged `ui4-w
 - 10 (Settings): contract `theme`, `islandStyle`, `islandCustom` (+ `uiTheme`, `islandColors`), migration `0003_ui4_settings.sql` (Night → Dark theme + Auto island, other palettes → Light theme + that island). `map/ui4/look.ts` resolves the look (UI dark from theme/System; island from Auto/preset/custom) and applies it (`applyIsland`); `map/ui4/Appearance.tsx` is the Settings section (Theme segmented, Island style swatches incl. Auto + Custom; custom pickers preview live on input, save when the picker closes). Old `palette` kept in step for presets that match a palette.
 - 11 (approve → fly + pulse): `suggestionResult.focus {placeId, itemId}` (server walks up to the nearest place). Tray Approve → `focusItem` (adapter: world.focusItem when present, else flyTo the place's area); once the camera stops, the row pulses (`usePulse`, `.ui4-pulse`) and scrolls into view; phone closes the tray first.
 
-### Known gaps (so far)
+- 7 (fluidity): `map/ui4/presence.ts` (`usePresence`, `useLast`) keeps cards, quick add, search results, the add card and toasts mounted while they fade/scale out (160 ms). Entry animations on elements with a per-frame inline transform (quick add, area peek, rename field) now use `translate`/`scale` (the old `pop` keyframe moved them to 0,0 for its length). Tray/Settings panels are `visibility: hidden` when closed (no glass compositing), warmed once 4 s after start (first open of Settings had a ~300-700 ms GPU raster hitch, now ≤ 83 ms); tray lists render only while shown; offscreen rows use `content-visibility: auto`; the sheet of a place whose card is open stays mounted. Reduced motion respected.
+- Frame timing while opening/closing (headless Chromium, real GPU, district view, 1440x900, rAF gaps): median 16.7 ms for tray/settings/search/card open and close, no long tasks; worst single frame 33-50 ms, card close 117-133 ms (GPU side, not main thread). Firefox (headless, webrender): median 17-33 ms, no long tasks.
+- Tests: `e2e/ui4-panels.spec.ts` (desktop + firefox projects; the firefox project now matches `ui4-(world|panels)`): ✕ cancels (quick add, move, search, add card, tray, settings), edit/delete a note with Undo, rename a place (More menu) and an area (right-click its label) with Undo, delete an area with its places (asks once) then Undo (checked after reload), theme + island style saved across reload, approve → camera moves > 200 m and the new row pulses. Core test: settings fields, approve `focus`.
+- Shots + recordings: `docs/private/ui4/panels/` (desktop 1440x900, phone 390x844, `-firefox` variants for the ✕ set and motion): `menus-open-close.webm`, `edit-delete-undo.webm`, `settings-menu.webm`, `approve-fly-pulse.webm`.
+
+### Known gaps
 - Custom island colors don't show in the 3D view until `world.setIslandStyle` is merged (the stub runs the light or dark base preset).
+- Closing a card still shows one ~120 ms frame (GPU raster when its sheet shows again), not main-thread work.
+- The merged `apps/web/scripts/ui4-world-shots.mjs` (ui4-world's, in progress) has 3 lint errors; `pnpm lint` is clean otherwise.
 - Phone: no right-click, so area/district rename/delete on phone only exists where a sheet shows (places, districts/areas holding items).

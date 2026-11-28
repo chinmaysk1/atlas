@@ -45,14 +45,18 @@ async function fly(page: Page, to: string) {
   await page.waitForTimeout(800);
 }
 const undo = (page: Page) => page.locator('.toast:not([data-state="closing"]) .link', { hasText: 'Undo' }).last().click();
+/** Right-click a label until its menu shows (labels are rebuilt when names change, so a click can land mid-rebuild). */
 const rightClickLabel = async (page: Page, id: string) => {
-  const b = (await page.locator(`.lbl[data-id="${id}"]`).boundingBox())!;
-  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { button: 'right' });
+  await expect(async () => {
+    const b = (await page.locator(`.lbl[data-id="${id}"]`).boundingBox())!;
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { button: 'right' });
+    await expect(page.locator('.ui4-menu[data-state="open"]')).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 20_000 });
 };
 
 test.describe('ui4 panels', () => {
   // eslint-disable-next-line no-empty-pattern
-  test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'desktop flows (phone layout is covered by the shots)'));
+  test.beforeEach(({}, info) => test.skip(!['desktop', 'firefox'].includes(info.project.name), 'desktop flows (phone layout is covered by the shots)'));
   test.setTimeout(600_000);
 
   test('a visible ✕ cancels every mode and overlay', async ({ page }) => {
