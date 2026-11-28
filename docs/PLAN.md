@@ -6,15 +6,27 @@
 
 A private app (desktop browser + iPhone, one user) that works as the user's second brain. Every idea, project, note and task is a place on a stylized 3D map of the San Luis Obispo coast. You zoom it like Apple Maps: region → district → a detailed 3D scene of one place, with its notes in a sheet. The same data is the context store for the user's AI agents: Codex and Claude Code read and edit it through an MCP server, using the user's own subscriptions.
 
+## 1a. Changes after the P1 review (user, 2026-11-27). These OVERRIDE anything below that conflicts.
+
+- **Your own island, not SLO.** The world is the user's own island. Terrain comes from a **real island's elevation data** (default Oahu, for its two mountain ranges, central plain and bays; the final pick goes by renders), shown under Atlas's own names, never the real island's place names.
+- **The land grows.** It starts as a small island. Each new area lowers the sea around it, so new land rises along real contour lines, with an animation; every coastline stage looks natural. **No fog of war:** all the land that exists is the user's.
+- **Similar things sit together.** New areas and places go next to the most similar existing ones (shared words, links, category; no paid AI). Existing places never move on their own: the user can drag one, and agents can propose moves through the review queue. Addresses stay stable.
+- **Landmarks are kept:** Projects = ring campus (Tech district, Spotter's kart track nearby). Academics = the Cal Poly campus, stadium and white "P" on a hillside. Personal = market hall. Positions come from the similarity layout, not real geography. The real-SLO-place placement rule and the SLO gazetteer are dropped.
+- **Bigger:** landmark models must read clearly at region and district zoom (scale them up), labels are larger, and the HUD (search, zoom, compass, settings, tray, back chip) is ~15% bigger on desktop and phone.
+- **Camera:** the place fly-in frames the whole place scene; it doesn't dive too close.
+- **Hover an area** to see snippets of its notes.
+- **Place UI is being explored, with two options shown side by side:** (A) today's side sheet, or (B) no sheet: hover a pin for a snippet, click it to expand an in-map card where you read, add and edit notes, and drag from it to another place to make a connection.
+- **Review format:** the next P1 iteration is reviewed on a Lavish page (screenshots), not on the live server.
+
 ## 1. Locked decisions (don't re-litigate)
 
 **World and look**
 - Stylized 3D, all ours ("Option C"). No streamed photoreal tiles. Target quality is Apple Maps' detailed 3D / Mapbox Standard landmarks (`references/apple-maps-3d.jpg`, `references/mapbox-standard-landmarks.jpg`), not the placeholder boxes in the demo.
-- Terrain comes from real San Luis Obispo elevation (Morro Bay, Morro Rock, Los Osos, the Nine Sisters, Cal Poly, downtown SLO). Bbox: S 35.22, N 35.42, W -120.90, E -120.60.
+- (SUPERSEDED by §1a: own island) Terrain comes from real San Luis Obispo elevation (Morro Bay, Morro Rock, Los Osos, the Nine Sisters, Cal Poly, downtown SLO). Bbox: S 35.22, N 35.42, W -120.90, E -120.60.
 - Minimal: only things the user has added exist. No filler buildings.
-- Fog of war, LIGHT. Unused land stays visible but muted (~30% desaturated, faint haze). Water stays blue. Revealed areas get full color and detail. Each new area or project reveals the land around it with an animation.
-- Placement rule: if a real SLO place is an *obvious* fit, use it (Cal Poly for academics and sports, a real grocery store for groceries, trailheads and beaches for outdoor plans). Otherwise invent a landmark on open land outside town (e.g. the Apple-Park-like ring campus for Projects, east of Morro Bay).
-- Areas at launch: **Projects** (ring campus, Chorro Valley ~35.3592,-120.8210; district "Tech district"; Spotter's small kart track ~600 m east), **Academics** (Cal Poly at its real spot: campus, stadium, the white "P" on the hill), **Personal** (market hall in downtown SLO ~35.2797,-120.6627).
+- (SUPERSEDED by §1a: no fog; the land grows) Fog of war, LIGHT. Unused land stays visible but muted (~30% desaturated, faint haze). Water stays blue. Revealed areas get full color and detail. Each new area or project reveals the land around it with an animation.
+- (SUPERSEDED by §1a: similarity placement) Placement rule: if a real SLO place is an *obvious* fit, use it (Cal Poly for academics and sports, a real grocery store for groceries, trailheads and beaches for outdoor plans). Otherwise invent a landmark on open land outside town (e.g. the Apple-Park-like ring campus for Projects, east of Morro Bay).
+- (Positions SUPERSEDED by §1a) Areas at launch: **Projects** (ring campus, Chorro Valley ~35.3592,-120.8210; district "Tech district"; Spotter's small kart track ~600 m east), **Academics** (Cal Poly at its real spot: campus, stadium, the white "P" on the hill), **Personal** (market hall in downtown SLO ~35.2797,-120.6627).
 - Palettes: Day (default), Golden hour, Dusk, Night (dark mode, dark glass UI), plus user-pickable Primary (dots/pins/arcs, default #0a84ff) and Secondary (selection, default #34c759) accents.
 
 **Zoom and interaction**
