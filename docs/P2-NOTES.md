@@ -6,6 +6,9 @@ Backward compatible only (add, never rename). Newest last.
 - Added the browser-safe subpath `@atlas/core/api` (contract + client, zod only). Web code should import from it instead of the `@atlas/core` root, which also pulls in the server-only services, seed and Drizzle schema. Also added `@atlas/core/services` and `@atlas/core/seed`.
 - `NewSseEvent` (the type services emit) no longer includes `actor`; the bus fills in `seq`, `at` and `actor`. Not used by the web app.
 - `FetchLike` may return `Response | Promise<Response>` (so `app.request` works as a fetch in tests).
+- P4-mcp: new routes `GET /tokens`, `POST /tokens {name, scope}` (returns `secret` once), `DELETE /tokens/:id` (revokes), `GET /mcp/setup` (copy-ready snippets). New client methods `listTokens`, `createToken`, `revokeToken`, `mcpSetup`. New types `TokenInfo`, `CreateTokenInput`, `CreateTokenResult`, `McpSetup`.
+- P4-mcp: `suggestionOp` gained three variants: `delete_node {id}`, `restore_node {id}`, `unlink {id}` (link id). Existing ops are unchanged. A suggestion tray that does not know them yet should show `title` and `reason` only (the server always fills `title`).
+- P4-mcp: new services `tokens`, `assets`, `context`, `ops` on `Services`, and `nodes.purge` (permanent delete of a trashed, non-place subtree).
 
 ## P2-api
 Branch `p2-api`. Contract first (`packages/core/src/api/`), then schema, services, REST, SSE, sync, seed, tests.

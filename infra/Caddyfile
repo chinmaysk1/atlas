@@ -13,6 +13,24 @@
 			profile {$ACME_PROFILE:classic}
 		}
 	}
-	encode zstd gzip
-	reverse_proxy server:3000
+	encode {
+		zstd
+		gzip
+		match {
+			not path /mcp
+		}
+	}
+	# MCP (agents): never buffer or compress, flush each chunk straight through, allow long calls.
+	@mcp path /mcp
+	handle @mcp {
+		reverse_proxy server:3000 {
+			flush_interval -1
+			transport http {
+				read_timeout 10m
+			}
+		}
+	}
+	handle {
+		reverse_proxy server:3000
+	}
 }
