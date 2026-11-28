@@ -2,8 +2,6 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { ApiError, getMe, login, logout, setup, type MeResponse } from './api';
 import { MapScreen } from './map/MapScreen';
 import { boot, shutdown, useStore } from './map/store';
-import { createClient } from '@atlas/core/api';
-import { setClient } from './data/api';
 
 function Logo() {
   return (
@@ -239,20 +237,7 @@ function Home({ username, onSignedOut, signOut }: { username: string; onSignedOu
   return <MapScreen username={username} onSignOut={() => void out()} />;
 }
 
-/** Dev-only: `?dev` opens the map on an in-memory fake server, for local work. Not in production builds. */
-const devBypass = import.meta.env.DEV && new URLSearchParams(location.search).has('dev');
-
 export function App() {
-  const [ready, setReady] = useState(!devBypass);
-  useEffect(() => {
-    if (!devBypass) return;
-    void import('./data/fake').then((m) => {
-      setClient(createClient(m.createFakeFetch()));
-      setReady(true);
-    });
-  }, []);
-  if (!ready) return <main className="stage" />;
-  if (devBypass) return <Home username="dev" onSignedOut={() => location.assign('/')} signOut={async () => undefined} />;
   return <AuthedApp />;
 }
 

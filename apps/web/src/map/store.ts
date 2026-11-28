@@ -119,7 +119,8 @@ export function breadcrumb(id: string): string {
 
 const pinOfNode = (n: Node, places: Record<string, WorldPlace>): WorldPin | null => {
   const p = n.parentId ? places[n.parentId] : null;
-  if (!p || p.kind !== 'place' || n.deletedAt || !isItem(n)) return null;
+  // like the server: open tasks and notes get pins (done tasks leave the scene)
+  if (!p || p.kind !== 'place' || n.deletedAt || !isItem(n) || (n.kind === 'task' && n.status === 'done')) return null;
   return {
     id: n.id,
     placeId: p.id,
@@ -132,11 +133,12 @@ const pinOfNode = (n: Node, places: Record<string, WorldPlace>): WorldPin | null
   };
 };
 
-function putNode(s: State, n: Node): State {
+/** Puts a node in the cache. It only gets a NEW pin when `addPin` is set (a new or restored item); otherwise just an existing pin follows it. */
+function putNode(s: State, n: Node, addPin = false): State {
   const tracked = !!s.nodes[n.id] || (n.parentId && s.loaded[n.parentId]) || isPlaceKind(n.kind);
   const pins = { ...s.pins };
   const pin = pinOfNode(n, s.places);
-  if (pin) pins[n.id] = pin;
+  if (pin && (addPin || s.pins[n.id])) pins[n.id] = pin;
   else delete pins[n.id];
   return { ...s, nodes: tracked ? { ...s.nodes, [n.id]: n } : s.nodes, pins };
 }
@@ -162,12 +164,11 @@ function applied(op: SyncOp, r: SyncOpResult) {
   const res = r.result;
   if (res && 'node' in res) {
     const n = res.node;
-    if (!outbox?.pending(n.id)) set((s) => putNode(s, n));
+    if (!outbox?.pending(n.id)) set((s) => putNode(s, n, op.op === 'create_node' || op.op === 'restore_node'));
   } else if (res && 'link' in res) {
     set((s) => ({ ...s, links: { ...s.links, [res.link.id]: res.link } }));
   }
   scheduleRefresh();
-  void op;
 }
 
 function failed(op: SyncOp, error: { code: string; message: string }) {
@@ -267,7 +268,7 @@ function onEvent(e: SseEvent) {
     return;
   }
   if (e.type === 'node') {
-    if (!outbox?.pending(e.node.id)) set((s) => putNode(s, e.node));
+    if (!outbox?.pending(e.node.id)) set((s) => putNode(s, e.node, e.op === 'created' || e.op === 'restored'));
     for (const id of e.affected) {
       if (id !== e.node.id && state.nodes[id]) void atlas.getNode(id, 0).then((d) => !outbox?.pending(id) && set((s) => putNode(s, d.node)), () => undefined);
     }
@@ -492,7 +493,7 @@ export function createItem(input: { placeId: string; kind: NodeKind; title: stri
     updatedAt: t,
     deletedAt: null,
   };
-  set((s) => putNode({ ...s, nodes: { ...s.nodes, [id]: node } }, node));
+  set((s) => putNode({ ...s, nodes: { ...s.nodes, [id]: node } }, node, true));
   send({ opId: opId(), op: 'create_node', node: { id, kind: input.kind, title: input.title, bodyMd: input.bodyMd, parentId: input.placeId, status: node.status } });
   return id;
 }
@@ -515,7 +516,7 @@ export function removeItem(id: string) {
 
 export function restoreItem(id: string) {
   const cur = state.nodes[id];
-  if (cur) set((s) => putNode(s, { ...cur, deletedAt: null, updatedAt: now() }));
+  if (cur) set((s) => putNode(s, { ...cur, deletedAt: null, updatedAt: now() }, true));
   send({ opId: opId(), op: 'restore_node', id });
   if (!cur) scheduleRefresh(300);
 }
