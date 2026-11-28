@@ -1,0 +1,9 @@
+# Build context for infra/*.Dockerfile (context = repo root). Images install their own dependencies.
+**/node_modules
+.git
+docs/private
+**/.work
+test-results
+playwright-report
+packages/world/terrain/.cache
+infra/.env

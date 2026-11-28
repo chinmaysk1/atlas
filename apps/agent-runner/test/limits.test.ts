@@ -41,6 +41,9 @@ describe('usage-limit detection', () => {
     expect(detectLimit('I added a rate limit to the login route.', 0, now)).toBeNull();
     expect(detectLimit('Proposed 3 links. Done.', 0, now)).toBeNull();
     expect(detectLimit('Error: Not logged in. Please run `claude login`', 1, now)?.kind).toBe('auth');
+    // the real messages (checked against the CLIs in the runner image, not logged in)
+    expect(detectLimit('Not logged in · Please run /login', 1, now)?.kind).toBe('auth');
+    expect(detectLimit('ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses', 1, now)?.kind).toBe('auth');
   });
   it('parses "resets 9:30am" as the next such time', () => {
     const r = parseReset('resets 9:30am', now)!;

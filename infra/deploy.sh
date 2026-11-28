@@ -19,7 +19,7 @@ remote() { ssh "${SSH_OPTS[@]}" "$ATLAS_SSH" "$@"; }
 echo "==> Uploading source"
 remote 'mkdir -p ~/atlas'
 tar czf - --exclude=node_modules --exclude=.git --exclude=docs/private --exclude=dist \
-  --exclude=infra/.env --exclude=test-results --exclude=playwright-report . \
+  --exclude=infra/.env --exclude=.work --exclude=test-results --exclude=playwright-report . \
   | remote 'tar xzf - -C ~/atlas'
 
 echo "==> Configuring"
