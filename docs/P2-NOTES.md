@@ -76,3 +76,10 @@ None on the server. Only `packages/core/package.json` exports (conflict resolved
 - The map itself isn't available offline on a first-ever visit (needs one online load; after that the shell, world files and the last world snapshot are kept).
 - Pins follow the server's rules (open tasks, latest notes); a done task's pin leaves the scene.
 - The side sheet (option A) works on the new store but got no new work (read-only notes there).
+
+### P4 merge and the P4 web pieces (P2-web)
+Merged `p4-mcp` at a303715 into `p2-web`.
+- Tray: every suggestion shows a plain verb (Add, Edit, Move, Link, Unlink, Merge, Delete, Restore) before who and when, taken from the op; the title and reason come from the server. Approve and dismiss go through the same routes for every op.
+- Settings > MCP tokens (`map/Tokens.tsx`): name, scope (Full or Propose, with an info icon), created and last used, Revoke. "New token" takes a name and scope and shows the secret once with Copy and "You won't see this again." "Setup" shows the Claude Code and Codex snippets from `GET /api/mcp/setup` with Copy.
+- e2e (`gate.spec.ts`) creates a token, sees it listed (scope, "never used"), opens the setup snippets and revokes it.
+- Running the e2e on a dev box: `ATLAS_E2E_GPU=1 pnpm e2e` uses the machine's GPU (about 35 s instead of minutes in software GL). `ATLAS_E2E_PORT`/`PG_PORT`/`DATA` still apply.
