@@ -3,7 +3,7 @@
 // `pnpm --filter @atlas/web build`), signed in; the engine is driven through ?atlasdebug.
 // Dev: --url http://localhost:5173/?dev (Vite, dev-only auth bypass).
 //   node apps/web/scripts/island-shots.mjs [--only growth,anim,districts,place,night,phone,hover] [--perf] [--out dir]
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
@@ -237,4 +237,3 @@ if (errors.length) {
   console.log(`PAGE ERRORS: ${errors.length}`);
   process.exitCode = 1;
 }
-void existsSync;

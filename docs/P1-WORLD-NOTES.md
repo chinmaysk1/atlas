@@ -39,3 +39,43 @@ Branch `p1-world` in `~/atlas`. Scope: terrain bake, World engine, map UI, fixtu
 - Clouds over fogged land from the prototype aren't ported.
 - Night: revealed land is only slightly brighter than fog; could use a moonlit lift.
 - Two copies of three in the workspace (web 0.181, packages/world 0.170); the web bundle only uses one because it imports glb/json from packages/world, not TS.
+
+## Iteration 2: the growing island (branch `p1-island`, 2026-11-27)
+After the P1 review ("Not yet"): the world is the user's own island that grows, not SLO (PLAN §1a).
+
+### The island
+- Candidates (top-down hillshades from AWS terrarium, incl. ocean depth) in `docs/private/p1-island/candidates/`: Oahu, Mallorca, Kauai. Script: `packages/world/terrain/candidates.mjs`.
+- **Picked Oahu.** Two mountain ranges with a wide plain between them, flat coastal land for a town, many bays and a shallow reef shelf for nice shallows. Mallorca is mostly plain at this scale with one range; Kauai is one radial dome with steep canyons and little flat land.
+- Shrunk to map scale: 1:3 horizontally, 1:2 vertically (`config.mjs` SCALE/VSCALE), then EX 1.12 in the engine. The whole island is about 21 x 16 km in world meters; peak 616 m. No real place names anywhere.
+
+### How to resume
+- Bake: `node packages/world/terrain/fetch.mjs` then `node packages/world/terrain/bake.mjs` (~50 s, 8 MB: chunks L0-4 everywhere, L5 over land and shallows, `trees.bin`, `land.bin` placement grid). No OSM, no water texture: the coast is a contour of the DEM.
+- Layout: `pnpm exec tsx packages/world/terrain/layout.ts [--preview dir]` runs the placement engine on `apps/web/src/fixtures/items.ts` and writes `fixtures/layout.json` (lat/lon + x/z). `--start x,z` tries another first-area spot (default 2500,3800: the south coastal plain under the mountains, by the bays).
+- Shots + perf against the **production build behind the real server**: `pnpm --filter @atlas/web build`, `pnpm exec tsx e2e/start-stack.ts` (port 4173), then `node apps/web/scripts/island-shots.mjs [--only growth,anim,districts,place,night,phone,hover] [--perf]`. It signs in (creating the account on a fresh stack) and drives the engine via `?atlasdebug` (sets `window.__atlas` in any build). `--url http://localhost:5173/?dev` works against Vite.
+
+### Growth (core)
+- `world/sea.ts` (+ the same GLSL): a local sea level. Far from every area it sits above the highest peak; around each area's anchor it is lowered with a smooth falloff (core 32% of the radius, fbm-warped edge, rise exponent 2.2). The vertex shader lifts only `height - seaLevel` above the water, so coasts are real terrain contours and land literally rises during growth; water is flat at y=0, colored by depth (real bathymetry gives the shallows). Default growth radius 3.4 km.
+- Engine API (added, nothing removed): `grow(areaId, ms=2200)`, `setGrowth(ids)`, `grownAreas`, `growthOf(id)`, event `grown`. `reveal(id)` now grows. `WorldData.grown` sets the start state (default: all areas). Models ride the ground and pop in when their land rises; labels show only for grown land.
+- Fog of war removed (`fog.ts` gone). Palettes kept; Night tuned (shallows a lighter blue instead of white, stronger relief, light pools are now ground decals: the old sprites cut into hills as hard rectangles).
+
+### Placement (`packages/core/src/placement/`, 13 vitest tests)
+- `similarity(a, b)`: links 55%, shared word stems 30%, category 15%. `placeOne` / `layout`: areas go next to the most similar area (pulled harder toward similar ones, gently pushed from unlike ones), at least `areaGap` (2.6 km) apart, with room for districts; children go near their parent and linked items, on flat land (slope < 0.14), not water, not overlapping; `terrain: 'hillside'` finds a slope above the parent (the P); `inside` keeps courses on the campus. Seeded by id; an item only sees items placed before it, so existing spots never move. `gridLand()` samples the baked `land.bin`.
+- Fixture result: Projects (ring campus + Spotter's track) on the south plain; Academics (Cal Poly, stadium, P on the hill above) next to it (linked); Personal (market hall) across the bays to the west.
+
+### Scale, camera, labels, hover
+- Landmarks 2.1-2.6x (P 6x), Spotter scene 1.5x, terrain trees 2.1x, plus Apple-Maps-style exaggeration up to 1.7x as you zoom out to region. Flat pads are computed at runtime from footprints (shader + CPU mirror).
+- Place fly-in fits the whole scene (pad + tallest piece), respecting the sheet inset. District views never closer than 1.3 km. Region view fits the grown land; heading puts the camera over the real coast looking inland; on portrait screens it turns so the island runs up the screen.
+- Labels larger via `world/world.css` (`.labels .lbl.*`; overrides map.css, UI agent's file untouched).
+- Hover: new event `hoverInfo: { id, kind, x, y, pointer? } | null` (canvas CSS px of the label anchor; re-sent when it moves). `hover` unchanged.
+
+### Perf (production, RTX 3060 via ANGLE D3D11, orbiting 5 s)
+- Desktop 1440x900: region 60 fps / 130 calls / 684k tris; district 60 / 82 / 680k; place 59 / 45 / 438k; growth animation 60 fps.
+- Phone 390x844 DPR 3 (capped 2) + 4x CPU throttle: region 56 / 95 / 379k; district 55 / 46 / 201k; place 56 / 40 / 375k; growth animation 36 fps (one ~170 ms hitch when trees rebuild at the end).
+- e2e (production, signed in): 2/2 pass, no page errors. Lint, typecheck, tests green.
+
+### Known gaps
+- Desktop region/district exceed 500k triangles (phone is under); trees are the bulk.
+- The Personal district (market hall on the flat plain) is plain-looking; no roads or town fill yet (PLAN: only user things exist).
+- Tree rebuild at the end of a growth causes a short hitch on slow CPUs.
+- No invented geography labels yet (the `geo` list is empty).
+- `world/world.css` and the UI agent's `map.css` both style `.lbl`; check at merge.

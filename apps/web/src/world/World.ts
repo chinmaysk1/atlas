@@ -154,7 +154,7 @@ export class World {
     this.ro.observe(canvas.parentElement ?? canvas);
     this.resize();
     // screenshot/perf scripts drive the engine through window.__atlas (dev, or ?atlasdebug in any build)
-    if (import.meta.env.DEV || /[?&]atlasdebug/.test(location.search)) (window as unknown as { __atlas: World }).__atlas = this;
+    if (import.meta.env.DEV || /[?&]atlasdebug(&|=|$)/.test(location.search)) (window as unknown as { __atlas: World }).__atlas = this;
   }
 
   // ---------- events ----------
@@ -405,6 +405,7 @@ export class World {
 
   /** Extra model scale for the current zoom (1 up close, up to 1.7 at region zoom). */
   private exaggeration = 1;
+  private growFrame = 0;
 
   /** Moves models with the ground and pops them in when their land first rises above the sea. */
   private updateRiding(now: number, instant = false) {
@@ -555,7 +556,7 @@ export class World {
     }
     if (!pts.length) pts.push(new THREE.Vector3(-1000, 0, -1000), new THREE.Vector3(1000, 0, 1000));
     const az = first ? this.seawardAz(first.x, first.z) : 0;
-    if (!portrait) return this.fitView(pts, 0.74, az, 0.86);
+    if (!portrait) return this.fitView(pts, 0.74, az, 0.92);
     // on a tall screen, turn the camera so the island's long side runs up the screen
     let best: View | null = null;
     for (const k of [0, -1, 1, -2, 2]) {
@@ -581,7 +582,8 @@ export class World {
     const p = this.placed.get(id)!;
     const portrait = this.size.w / this.size.h < 0.8;
     const az = this.areaAz.get(id) ?? this.seawardAz(p.x, p.z);
-    return this.fitView(pts, this.areaAz.has(id) ? 0.8 : 0.86, az, portrait ? 0.86 : 0.8, 900);
+    // never closer than ~1.3 km, so a lone landmark still shows its coast and hills
+    return this.fitView(pts, this.areaAz.has(id) ? 0.8 : 0.86, az, portrait ? 0.86 : 0.8, 1300);
   }
 
   private placeView(id: string): View {
@@ -993,8 +995,11 @@ export class World {
       this.growAnims = this.growAnims.filter((a) => !done.includes(a.id));
       this.syncGrowth();
       this.updateRiding(now);
-      this.drape();
-      this.labels.ground((x, z) => this.terrain.groundY(x, z));
+      // the P and labels follow the ground every few frames (each is hundreds of sea-level lookups)
+      if (++this.growFrame % 5 === 0) {
+        this.drape();
+        this.labels.ground((x, z) => this.terrain.groundY(x, z));
+      }
       if (done.length) {
         this.afterGrowth(false);
         for (const id of done) this.emit('grown', id);
