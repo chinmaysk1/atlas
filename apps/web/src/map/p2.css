@@ -308,7 +308,9 @@
   }
 }
 .map.phone .toasts {
-  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 56px);
+  /* the docked card owns the bottom on a phone: messages sit under the search row instead */
+  bottom: auto;
+  top: calc(max(16px, env(safe-area-inset-top)) + 100px);
   max-width: calc(100% - 32px);
 }
 

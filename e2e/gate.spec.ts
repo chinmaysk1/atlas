@@ -47,7 +47,7 @@ const T = { timeout: 30_000 };
 const saved = (p: Page) => expect(p.locator('.pcard .pc-acts .hint[data-saving="0"]')).toHaveText('Saved', T);
 
 test('gate: phone + desktop, add, search, edit live, offline sync, delete, restore, undo', async ({ browser }, info) => {
-  test.setTimeout(480_000); // the map renders in software GL here
+  test.setTimeout(900_000); // the map renders in software GL here
   test.skip(info.project.name !== 'gate', 'one run with its own two contexts');
   const errors: string[] = [];
   const run = Date.now().toString(36);
