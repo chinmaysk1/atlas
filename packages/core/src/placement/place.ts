@@ -82,6 +82,21 @@ function ground(land: Land, s: Spot, r: number, minHeight: number): Ground {
   return { ok, h: sum / n, slope: (hi - lo) / Math.max(1, 2 * r) };
 }
 
+/**
+ * How far the ground under a footprint is from a plane: RMS residual of a least-squares plane over
+ * a 5x5 grid, relative to r. Low = one even slope (a hillside letter reads as one flat sheet).
+ */
+function bumpiness(land: Land, s: Spot, r: number): number {
+  const pts: [number, number, number][] = [];
+  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) pts.push([(i / 2) * r, (j / 2) * r, land.height(s.x + (i / 2) * r, s.z + (j / 2) * r)]);
+  // symmetric grid: the plane fit separates into mean + two slopes
+  const n = pts.length, mh = pts.reduce((a, p) => a + p[2], 0) / n;
+  const sxx = pts.reduce((a, p) => a + p[0] * p[0], 0);
+  const gx = pts.reduce((a, p) => a + p[0] * p[2], 0) / sxx, gz = pts.reduce((a, p) => a + p[1] * p[2], 0) / sxx;
+  const rms = Math.sqrt(pts.reduce((a, p) => a + (p[2] - mh - gx * p[0] - gz * p[1]) ** 2, 0) / n);
+  return rms / Math.max(1, r);
+}
+
 const dist = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** Candidate spots on rings around a center, rotated by a per-item seed so ties break stably. */
@@ -196,6 +211,8 @@ export function placeOne(item: PlaceItem, placed: PlacedItem[], land: Land, opti
       const hc = Math.min(g.h, land.height(s.x, s.z));
       if (hc < parentH + 10) return;
       cost += Math.abs(g.slope - 0.35) * 2 - Math.min(1, (hc - parentH) / 120) * 0.5;
+      // one even slope, not a ridge or a gully (the letter must lie flat on it)
+      cost += bumpiness(land, s, item.radius) * 40;
     } else cost += (g.slope / o.maxSlope) * 0.3;
     cost += hash01(item.id, ci) * 1e-3;
     if (cost < bestCost) {
