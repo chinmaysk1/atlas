@@ -9,6 +9,10 @@ import {
   type ChangePasswordInput,
   type CreateLinkInput,
   type CreateNodeInput,
+  type CreateTokenInput,
+  type CreateTokenResult,
+  type McpSetup,
+  type TokenInfo,
   type LinkResult,
   type MergeResult,
   type MoveNodeInput,
@@ -241,6 +245,10 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     changePassword: (body: ChangePasswordInput) => call('changePassword', { body }),
     listSessions: async (): Promise<SessionInfo[]> => (await call('listSessions')).sessions,
     deleteSession: (id: string) => call('deleteSession', { params: { id } }),
+    listTokens: async (): Promise<TokenInfo[]> => (await call('listTokens')).tokens,
+    createToken: (body: CreateTokenInput): Promise<CreateTokenResult> => call('createToken', { body }),
+    revokeToken: async (id: string): Promise<TokenInfo> => (await call('deleteToken', { params: { id } })).token,
+    mcpSetup: (): Promise<McpSetup> => call('mcpSetup'),
 
     /** Sends an offline outbox batch. Safe to replay: each op carries its own `opId`. */
     sync: (ops: SyncOp[]): Promise<SyncResult> => call('sync', { body: { ops } }),

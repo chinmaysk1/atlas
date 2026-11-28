@@ -5,8 +5,7 @@ import type { z } from 'zod';
 import { suggestions } from '../db/schema';
 import { suggestionOp, type Suggestion, type SuggestionList, type SuggestionResult } from '../api/contract';
 import { KIND_LABEL, conflict, notFound, parseInput, quote, transact, type Ctx, type Exec, type TxCtx } from './core';
-import { createLinkTx } from './links';
-import { createNodeTx, mergeNodesTx, moveNodeTx, updateNodeTx } from './nodes';
+import { applyOpTx } from './ops';
 import { refsFor } from './tree';
 import { recordActivity } from './writes';
 
@@ -25,6 +24,11 @@ function touchedIds(op: SuggestionOp): string[] {
       return [op.link.src, op.link.dst];
     case 'merge':
       return [op.keep, ...op.merge];
+    case 'delete_node':
+    case 'restore_node':
+      return [op.id];
+    case 'unlink':
+      return [];
   }
 }
 
@@ -42,6 +46,12 @@ async function describeOp(x: Exec, op: SuggestionOp): Promise<string> {
       return `Link ${t(op.link.src)} and ${t(op.link.dst)}`;
     case 'merge':
       return `Merge ${op.merge.length} ${op.merge.length === 1 ? 'item' : 'items'} into ${t(op.keep)}`;
+    case 'delete_node':
+      return `Delete ${t(op.id)}`;
+    case 'restore_node':
+      return `Restore ${t(op.id)}`;
+    case 'unlink':
+      return 'Remove a link';
   }
 }
 
@@ -114,24 +124,7 @@ export function suggestionService(ctx: Ctx) {
       transact(ctx, actor, async (t) => {
         const row = await pending(t, id);
         const op = row.opJson as SuggestionOp;
-        let activityId: string | null = null;
-        switch (op.op) {
-          case 'create_node':
-            activityId = (await createNodeTx(t, op.node)).activityId;
-            break;
-          case 'update_node':
-            activityId = (await updateNodeTx(t, op.id, op.patch)).activityId;
-            break;
-          case 'move_node':
-            activityId = (await moveNodeTx(t, op.id, op.move)).activityId;
-            break;
-          case 'link':
-            activityId = (await createLinkTx(t, op.link)).activityId;
-            break;
-          case 'merge':
-            activityId = (await mergeNodesTx(t, { keep: op.keep, merge: op.merge })).activityId;
-            break;
-        }
+        const { activityId } = await applyOpTx(t, op);
         const [u] = await t.tx
           .update(suggestions)
           .set({ state: 'approved', resolvedAt: t.now })

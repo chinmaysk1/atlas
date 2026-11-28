@@ -38,6 +38,7 @@ import {
   type PlaceRow,
   type TxCtx,
 } from './core';
+import { purgeNodeTx } from './purge';
 import { crumbsFor, isWithin, loadNodes, refsFor, subtree, whereText } from './tree';
 import { emitLink, emitNode, recordActivity, revise, type UndoStep } from './writes';
 
@@ -555,6 +556,7 @@ export function nodeService(ctx: Ctx) {
     delete: (id: string, actor = 'you') => transact(ctx, actor, (t) => deleteNodeTx(t, id)),
     restore: (id: string, actor = 'you') => transact(ctx, actor, (t) => restoreNodeTx(t, id)),
     merge: (input: unknown, actor = 'you') => transact(ctx, actor, (t) => mergeNodesTx(t, input)),
+    purge: (id: string, actor = 'you') => transact(ctx, actor, (t) => purgeNodeTx(t, id)),
     revert: (id: string, revisionId: string, actor = 'you') => transact(ctx, actor, (t) => revertNodeTx(t, id, revisionId)),
     get: (id: string, depth = 1) => getNodeDetail(ctx.db, id, depth),
     list: (q: Parameters<typeof listNodes>[1]) => listNodes(ctx.db, q),
