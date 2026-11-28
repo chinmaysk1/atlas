@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SearchResult } from '@atlas/core/api';
 import type { WorldPlace } from '@atlas/core/api';
 import { engineEntity, enginePin, toEngineData, toLatLon } from '../data/frame';
-import { PALETTES } from '../world/palettes';
+import { defaultIslandStyle, islandStyleFromPalette, onIslandPreview, resolveIslandStyle, type IslandStyle } from '../world/islandStyles';
 import type { Accents, PaletteId, TapInfo, ZoomLevel } from '../world/types';
 import { World } from '../world/World';
 import { Icon } from './icons';
@@ -28,6 +28,17 @@ interface Style {
   palette: PaletteId;
   accents: Accents;
 }
+
+const useMedia = (q: string) => {
+  const [m, setM] = useState(() => matchMedia(q).matches);
+  useEffect(() => {
+    const mq = matchMedia(q);
+    const f = () => setM(mq.matches);
+    mq.addEventListener('change', f);
+    return () => mq.removeEventListener('change', f);
+  }, [q]);
+  return m;
+};
 
 const usePhone = () => {
   const q = '(max-width: 699px)';
@@ -64,7 +75,18 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   );
   const view: PlaceView = st.settings?.placeView ?? 'cards';
   const setView = useCallback((v: PlaceView) => updateSettings({ placeView: v }), []);
-  const pal = PALETTES[style.palette];
+  // UI4: the site theme (UI only) and the island style (world colors) are separate settings. Until
+  // Settings saves them (`theme`, `islandStyle`), both follow the old single palette.
+  const systemDark = useMedia('(prefers-color-scheme: dark)');
+  const s4 = st.settings as (typeof st.settings & { theme?: 'light' | 'dark' | 'system'; islandStyle?: IslandStyle }) | null;
+  const theme = s4?.theme ?? (style.palette === 'night' ? 'dark' : 'light');
+  const uiDark = theme === 'system' ? systemDark : theme === 'dark';
+  const [islandPreview, setIslandPreview] = useState<IslandStyle | null>(null);
+  useEffect(() => onIslandPreview(setIslandPreview), []);
+  const island: IslandStyle = islandPreview ?? s4?.islandStyle ?? (s4?.theme ? defaultIslandStyle(uiDark) : islandStyleFromPalette(style.palette));
+  const islandKey = JSON.stringify(island);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const pal = useMemo(() => resolveIslandStyle(island).palette, [islandKey]);
   const viewRef = useRef(view);
   viewRef.current = view;
   const [card, setCard] = useState<CardTarget | null>(null);
@@ -144,7 +166,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     offs.push(() => canvas.removeEventListener('dblclick', dbl));
     const s0 = getState();
     const data = toEngineData({ places: Object.values(s0.places), landmarks: s0.boot?.landmarks ?? [], pins: Object.values(s0.pins), links: s0.worldLinks, grown: s0.boot?.grown ?? [] });
-    void w.init(data, style.palette, style.accents);
+    void w.init(data, island, style.accents);
     w.setCompass(compassRef.current);
     if (import.meta.env.DEV) (window as unknown as { __atlas: World }).__atlas = w;
     return () => {
@@ -230,7 +252,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   useEffect(() => {
     const w = worldRef.current;
     if (w && ready) {
-      w.setPalette(style.palette);
+      w.setIslandStyle(JSON.parse(islandKey) as IslandStyle);
       w.setAccents(style.accents);
     }
     const r = document.documentElement.style;
@@ -238,7 +260,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     r.setProperty('--accent2', style.accents.secondary);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', pal.sky);
     document.body.style.background = pal.sky;
-  }, [style, ready, pal.sky]);
+  }, [style, ready, pal.sky, islandKey]);
 
   useEffect(() => {
     setCard(null);
@@ -388,7 +410,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   }, [noteId, back, card, quick, moving]);
 
   return (
-    <div ref={rootRef} className={`map${pal.dark ? ' dark' : ''}${pal.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={style.palette} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined} data-dragging={dragging ? '1' : undefined}>
+    <div ref={rootRef} className={`map${uiDark ? ' dark' : ''}${pal.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={style.palette} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined} data-dragging={dragging ? '1' : undefined}>
       <canvas ref={canvasRef} className="map-canvas" aria-label="Map" />
       <div ref={overlayRef} className="labels" />
       <SearchBar onPick={openResult} onAdded={(a: Added) => (a.grew ? showGrowth(a.placeId) : openResult({ id: a.nodeId, kind: 'note', placeId: a.placeId }))} onHighlight={highlight} />

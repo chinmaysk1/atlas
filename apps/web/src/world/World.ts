@@ -5,7 +5,8 @@ import { Arcs } from './arcs';
 import { AssetLoader, MaterialLibrary, mergeByMaterial, toFloat, type SceneRecipe } from './assets';
 import { CameraRig, type View } from './camera';
 import { Labels, type LabelDef } from './labels';
-import { PALETTES } from './palettes';
+import { PALETTES, type Palette } from './palettes';
+import { islandStyleFromPalette, resolveIslandStyle, type IslandStyle } from './islandStyles';
 import { Pins, type PinDef } from './pins';
 import { SoftArcs } from './softArcs';
 import { seaLevel, type Growth } from './sea';
@@ -110,6 +111,7 @@ export class World {
   private drapes: THREE.Mesh[] = [];
   private blobs: THREE.Mesh[] = [];
   private palette: PaletteId = 'day';
+  private island: Palette = PALETTES.day;
   private accents: Accents = { primary: '#0a84ff', secondary: '#34c759' };
   private level: ZoomLevel = 'region';
   private selected: string | null = null;
@@ -200,7 +202,7 @@ export class World {
   }
 
   // ---------- setup ----------
-  async init(data: WorldData, palette: PaletteId, accents: Accents) {
+  async init(data: WorldData, palette: PaletteId | IslandStyle, accents: Accents) {
     this.data = data;
     const base = this.opts.terrainUrl ?? '/world/terrain';
     await this.terrain.load(base, this.renderer);
@@ -240,7 +242,7 @@ export class World {
     this.buildPins();
     this.rebuildSoftArcs();
     this.rebuildTrees();
-    this.setPalette(palette);
+    this.setIslandStyle(palette);
     this.setAccents(accents);
     const first = this.regionView(true);
     this.rig.set(first);
@@ -886,11 +888,36 @@ export class World {
     this.emit('select', id);
   }
 
+  /** Legacy: one of the old palettes (day / golden / dusk / night), as the island style of that name. */
   setPalette(id: PaletteId) {
+    this.setIslandStyle(islandStyleFromPalette(id));
+  }
+
+  private styleKey = '';
+  /**
+   * The island style (UI4 item 10): the world's colors, independent of the site theme. A preset id
+   * (`ISLAND_STYLES`) or Custom: `{ base, colors: { landLow, landHigh, rock, sand, water, foliage } }`.
+   */
+  setIslandStyle(style: IslandStyle) {
+    const r = resolveIslandStyle(style);
+    if (r.key === this.styleKey) return;
+    this.styleKey = r.key;
+    this.island = r.palette;
+    this.applyPalette(r.palette, r.models, r.overrides);
+    this.emit('islandStyle', { dark: r.dark, sky: r.palette.sky });
+  }
+
+  /** The island style's palette now (dark, sky...). */
+  get islandPalette(): Palette {
+    return this.island;
+  }
+
+  private applyPalette(pal: Palette, models: PaletteId, overrides: Record<string, string>) {
+    const id = models;
     this.palette = id;
-    const pal = PALETTES[id];
     this.terrain.setPalette(pal);
     this.lib.setPalette(id);
+    this.lib.setOverrides(overrides);
     this.scene.background = new THREE.Color(pal.sky);
     (this.scene.fog as THREE.Fog).color.set(pal.horizon);
     this.hemi.color.set(pal.hemi[0]);
@@ -906,7 +933,7 @@ export class World {
     this.renderer.toneMappingExposure = pal.exposure;
     this.sunDir.copy(dir);
     this.catcherMat.opacity = pal.dark ? 0.35 : 0.2;
-    this.trees.setColors(`#${this.lib.get('tree-leaf').color.getHexString()}`, `#${this.lib.get('tree-trunk').color.getHexString()}`);
+    this.trees.setColors(pal.treeLeaf, `#${this.lib.get('tree-trunk').color.getHexString()}`);
     this.updatePads();
     this.updateDecal();
     this.glowBase = id === 'night' ? 0.32 : id === 'dusk' ? 0.12 : 0;
@@ -931,7 +958,7 @@ export class World {
   setAccents(a: Accents) {
     this.accents = a;
     this.lib.setAccents(a);
-    this.soft.setColor(a.primary, PALETTES[this.palette].dark);
+    this.soft.setColor(a.primary, this.island.dark);
   }
 
   /**
@@ -1412,7 +1439,7 @@ export class World {
     }
     // haze and fog follow the zoom
     const near = dist * 1.15 + 800, far = dist * 4 + 12000;
-    this.terrain.setHaze(near, far, PALETTES[this.palette].dark ? 0.6 : 0.62);
+    this.terrain.setHaze(near, far, this.island.dark ? 0.6 : 0.62);
     const fog = this.scene.fog as THREE.Fog;
     fog.near = near;
     fog.far = far * 1.3;

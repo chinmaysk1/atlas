@@ -40,6 +40,13 @@ export class MaterialLibrary {
     for (const m of this.mats.values()) this.style(m);
   }
 
+  /** Island-style colors that win over the palette for a few ground materials (grass, leaves, sand, water). */
+  private over: Record<string, string> = {};
+  setOverrides(o: Record<string, string>) {
+    this.over = { ...o };
+    for (const m of this.mats.values()) this.style(m);
+  }
+
   setAccents(a: Accents) {
     this.acc = a;
     for (const m of this.mats.values()) this.style(m);
@@ -47,7 +54,7 @@ export class MaterialLibrary {
 
   private style(m: THREE.MeshStandardMaterial) {
     const s = materialStyle(this.pal, m.name) ?? materialStyle(this.pal, 'white')!;
-    const color = m.name === 'accent' ? this.acc.primary : m.name === 'secondary' ? this.acc.secondary : s.color;
+    const color = m.name === 'accent' ? this.acc.primary : m.name === 'secondary' ? this.acc.secondary : (this.over[m.name] ?? s.color);
     m.color.set(color);
     m.roughness = s.roughness;
     m.metalness = s.metalness;

@@ -201,3 +201,23 @@ test.describe('ui4 world sizes', () => {
     expect(by['Cal Poly'].base).toBe(260);
   });
 });
+
+test.describe('ui4 world island styles', () => {
+  test('island styles are separate from the theme: presets and custom colors repaint the world', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'desktop');
+    await openMap(page);
+    const land = () => W(page, (w) => '#' + w.terrain.material.uniforms.uLand.value.getHexString());
+    await W(page, (w) => w.setIslandStyle('night'));
+    const night = await land();
+    await W(page, (w) => w.setIslandStyle('midnight'));
+    expect(await land()).not.toBe(night); // the new dark island is not the old blue-gray one
+    // the new dark default is green, not gray: g clearly above r and b
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(night.slice(i, i + 2), 16));
+    expect(g - Math.max(r, b)).toBeGreaterThan(12);
+    await W(page, (w) => w.setIslandStyle({ base: 'night', colors: { landLow: '#405060' } }));
+    expect(await land()).toBe('#405060');
+    expect(await W(page, (w) => w.islandPalette.dark)).toBe(true);
+    await W(page, (w) => w.setIslandStyle('day'));
+    expect(await W(page, (w) => w.islandPalette.dark)).toBe(false);
+  });
+});

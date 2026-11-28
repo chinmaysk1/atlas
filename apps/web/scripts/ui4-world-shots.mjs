@@ -188,6 +188,26 @@ if (want('sizes')) {
   await close(s);
 }
 
+// ---------- island styles (world colors, independent of the site theme)
+if (want('styles')) {
+  const s = await open(DESKTOP);
+  const { page } = s;
+  const ids = ['day', 'tropical', 'golden', 'dusk', 'night', 'midnight'];
+  for (const at of ['region', 'Projects']) {
+    await fly(page, at);
+    for (const id of ids) {
+      await W(page, (i) => window.__atlas.setIslandStyle(i), id);
+      await page.waitForTimeout(500);
+      await shot(page, `style-${id}-${at === 'region' ? 'region' : 'district'}-desktop${sfx}`);
+    }
+  }
+  // Custom: warmer sand, deeper water, olive hills on the dark island
+  await W(page, () => window.__atlas.setIslandStyle({ base: 'night', colors: { landHigh: '#4a5a2a', sand: '#8a7448', water: '#106a7a' } }));
+  await page.waitForTimeout(500);
+  await shot(page, `style-custom-district-desktop${sfx}`);
+  await close(s);
+}
+
 // ---------- phone
 if (want('phone')) {
   const s = await open(PHONE);

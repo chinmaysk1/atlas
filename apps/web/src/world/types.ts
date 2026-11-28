@@ -126,6 +126,8 @@ export interface WorldEvents {
   ready: void;
   /** Press-and-drag a place: live while dragging; `end` gives the drop spot (world m) and whether it is dry land. */
   placeDrag: PlaceDrag;
+  /** The island style changed (the UI's label colors follow `dark`). */
+  islandStyle: { dark: boolean; sky: string };
   /** focusItem(): the camera reached the place; sheets highlight the item. */
   focusItem: { placeId: string; itemId: string };
 }
