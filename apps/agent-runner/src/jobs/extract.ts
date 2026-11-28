@@ -90,6 +90,7 @@ export async function extractJob(ctx: JobContext): Promise<JobOutcome> {
     cwd: dir,
     allowedTools: PROPOSE_TOOLS,
     codexSandbox: 'read-only',
+    tier: ctx.tierFor(excerpts.length),
   });
   const made = Math.max(0, ((await atlas.call('list_suggestions', { state: 'pending' })).pendingCount as number) - before);
   if (!r.ok) return { result: 'error', message: `${r.cli} exited with ${r.code}${r.timedOut ? ' (timed out)' : ''}; ${made} proposals made; files left in the inbox` };

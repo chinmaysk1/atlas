@@ -1,6 +1,7 @@
 // Runner settings, all from the environment (infra/.env on the VM; see docs/P5-NOTES.md).
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_TIER_MODELS, type TierModels } from './tiers';
 
 export const JOB_NAMES = ['assets', 'canvas', 'extract', 'links'] as const;
 export type JobName = (typeof JOB_NAMES)[number];
@@ -28,7 +29,10 @@ export interface RunnerConfig {
   bins: Record<CliName, string[]>;
   /** Which CLIs a job may use, in order of preference (the next one is used while the first backs off). */
   order: Record<JobName, CliName[]>;
+  /** Per-CLI model override (RUNNER_CLAUDE_MODEL wins over the tiers). */
   models: Partial<Record<CliName, string>>;
+  /** Claude model alias per tier (see tiers.ts). */
+  tierModels: TierModels;
   codexHome: string;
   codexSandbox: string;
   disabled: Set<JobName>;
@@ -77,6 +81,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
     models: {
       ...(env.RUNNER_CLAUDE_MODEL ? { claude: env.RUNNER_CLAUDE_MODEL } : {}),
       ...(env.RUNNER_CODEX_MODEL ? { codex: env.RUNNER_CODEX_MODEL } : {}),
+    },
+    tierModels: {
+      light: env.RUNNER_MODEL_LIGHT || DEFAULT_TIER_MODELS.light,
+      medium: env.RUNNER_MODEL_MEDIUM || DEFAULT_TIER_MODELS.medium,
+      high: env.RUNNER_MODEL_HIGH || DEFAULT_TIER_MODELS.high,
     },
     codexHome: env.CODEX_HOME ?? join(home, '.codex'),
     codexSandbox: env.RUNNER_CODEX_SANDBOX ?? 'workspace-write',

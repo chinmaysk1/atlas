@@ -16,6 +16,8 @@ export interface CliRun {
   codexSandbox?: string;
   /** Extra read access (Claude --add-dir), e.g. the kit sources. */
   addDirs?: string[];
+  /** Claude model alias for this run (from the job's tier). */
+  model?: string;
 }
 
 export interface CliResult {
@@ -41,7 +43,7 @@ export function claudeArgs(cfg: RunnerConfig, run: CliRun, mcpConfigPath: string
     '--allowedTools',
     run.allowedTools.join(','),
     ...(run.addDirs ?? []).flatMap((d) => ['--add-dir', d]),
-    ...(cfg.models.claude ? ['--model', cfg.models.claude] : []),
+    ...((cfg.models.claude ?? run.model) ? ['--model', (cfg.models.claude ?? run.model)!] : []),
   ];
 }
 

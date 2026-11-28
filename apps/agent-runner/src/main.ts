@@ -21,7 +21,7 @@ function describe(): string {
     ...Object.entries(s.backoff).map(([c, b]) => `backoff ${c}: until ${b!.until} (${b!.strikes} strikes) ${b!.reason}`),
     ...JOB_NAMES.map((j) => {
       const x = s.jobs[j];
-      return `${j.padEnd(8)} ${cfg.disabled.has(j) ? '(disabled) ' : ''}${x ? `${x.result ?? '-'} at ${x.lastFinishedAt ?? x.lastStartedAt ?? '-'}: ${x.message}` : 'never ran'}`;
+      return `${j.padEnd(8)} ${cfg.disabled.has(j) ? '(disabled) ' : ''}${x ? `${x.model ? `[${x.model}] ` : ''}${x.result ?? '-'} at ${x.lastFinishedAt ?? x.lastStartedAt ?? '-'}: ${x.message}` : 'never ran'}`;
     }),
   ];
   return lines.join('\n');

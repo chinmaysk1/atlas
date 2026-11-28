@@ -1,0 +1,36 @@
+// Model tiers: which Claude model a job run uses. light/medium/high map to model aliases from the
+// environment (RUNNER_MODEL_LIGHT/MEDIUM/HIGH, default haiku/sonnet/opus; aliases track the latest models).
+// RUNNER_CLAUDE_MODEL, when set, overrides every tier. The rules live here, in one place:
+//   assets  high always (3D design)
+//   extract medium; high for a big batch (>= 20 excerpts, e.g. the first backfill)
+//   links   medium; light for <= 3 changed items; high for >= 25
+//   canvas  light; medium for > 8 new items to place
+//   escalation: if the job's previous run ended `error` (not limited/idle), one tier up (max high).
+import type { JobName } from './config';
+import type { JobResult } from './status';
+
+export const TIERS = ['light', 'medium', 'high'] as const;
+export type Tier = (typeof TIERS)[number];
+export type TierModels = Record<Tier, string>;
+
+export const DEFAULT_TIER_MODELS: TierModels = { light: 'haiku', medium: 'sonnet', high: 'opus' };
+
+export function baseTier(job: JobName, size = 0): Tier {
+  switch (job) {
+    case 'assets':
+      return 'high';
+    case 'extract':
+      return size >= 20 ? 'high' : 'medium';
+    case 'links':
+      return size >= 25 ? 'high' : size <= 3 ? 'light' : 'medium';
+    case 'canvas':
+      return size > 8 ? 'medium' : 'light';
+  }
+}
+
+/** The tier for this run: the base tier for the workload, one up after a run that ended in error. */
+export function pickTier(job: JobName, size: number, previous: JobResult | null | undefined): Tier {
+  const t = baseTier(job, size);
+  if (previous !== 'error') return t;
+  return TIERS[Math.min(TIERS.indexOf(t) + 1, TIERS.length - 1)]!;
+}

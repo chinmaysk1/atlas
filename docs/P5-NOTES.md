@@ -83,3 +83,7 @@ To switch jobs off: `RUNNER_DISABLE=canvas,links` in `.env`. Other knobs: `RUNNE
 - The Canvas cookie mount depends on how the keepalive writes the file (step 5).
 - `extract` reads an inbox folder until P6 defines the import path (or an MCP tool such as `list_imports`).
 - The preview has no Night view; STYLE.md §8 asks for Day and Night. The agent judges Night from the materials (window-lit share is checked).
+
+## P5 fixes (branch `p5-fixes`)
+- **Tools rule (assets):** `prompts/assets.md` has a "Tools" section: files only via Write/Edit (no heredocs/redirects), the only shell command is a bare `atlas-asset check`, a denied command is not a reason to stop, `preview.png` is read with Read. A retry after a missing `selfcheck.json` (or denied-permission output) repeats this as a hint (`TOOLS_HINT` in `src/jobs/assets.ts`). `Bash(atlas-asset check)` is allowed next to the prefix rule; Bash is not widened.
+- **Model tiers (`src/tiers.ts`):** `RUNNER_MODEL_LIGHT/MEDIUM/HIGH` (default haiku/sonnet/opus aliases); `RUNNER_CLAUDE_MODEL` still overrides all. assets: high; extract: medium, high at >= 20 excerpts; links: medium, light at <= 3 items, high at >= 25; canvas: light, medium at > 8 items. A previous run that ended `error` goes one tier up (max high). The tier+model is logged on "starting claude", stored as `jobs.<name>.model` (e.g. `high:opus`) and shown by `atlas-runner status`. Codex is unchanged.

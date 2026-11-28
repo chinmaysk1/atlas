@@ -76,6 +76,7 @@ export function canvasJob(deps: CanvasJobDeps = {}) {
       cwd: dir,
       allowedTools: PROPOSE_TOOLS,
       codexSandbox: 'read-only',
+      tier: ctx.tierFor(fresh.length),
     });
     const after = await known(ctx, fresh.map((i) => i.ref));
     const proposed = fresh.filter((i) => after.has(i.ref)).length;

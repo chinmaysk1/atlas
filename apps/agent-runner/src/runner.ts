@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PKG_DIR, type CliName, type JobName, type RunnerConfig } from './config';
+import { pickTier, type Tier } from './tiers';
 import { runCli, type CliResult } from './cli';
 import { backingOff, capLeft, clearBackoff, detectLimit, pickCli, recordLimit, useCap } from './limits';
 import { acquireLock } from './lock';
@@ -18,6 +19,8 @@ export interface InvokeOptions {
   allowedTools: string[];
   codexSandbox?: string;
   addDirs?: string[];
+  /** Model tier for this run (default: medium). */
+  tier?: Tier;
 }
 
 export interface InvokeResult extends CliResult {
@@ -35,6 +38,10 @@ export interface JobContext {
   /** Runs the job's CLI (falls through to the next allowed CLI on a limit hit). Throws LimitedError. */
   invoke(opts: InvokeOptions): Promise<InvokeResult>;
   status: StatusStore;
+  /** How the job's previous run ended (null if never), for tier escalation. */
+  prevResult: JobResult | null;
+  /** The tier for this run given the workload size (see tiers.ts). */
+  tierFor(size?: number): Tier;
 }
 
 export interface JobOutcome {
@@ -77,6 +84,7 @@ export async function runJob(name: JobName, deps: RunnerDeps): Promise<{ result:
     return { result: 'skipped', message };
   }
 
+  const prevResult = status.read().jobs[name]?.result ?? null;
   let cliRuns = 0;
   status.update((s) => {
     s.running = { job: name, cli: null, startedAt: started.toISOString(), pid: process.pid };
@@ -117,6 +125,8 @@ export async function runJob(name: JobName, deps: RunnerDeps): Promise<{ result:
       now,
       log,
       status,
+      prevResult,
+      tierFor: (size = 0) => pickTier(name, size, prevResult),
       ensureCli() {
         const s = status.read();
         if (capLeft(s, now(), config.capResetHour) <= 0 || !pickCli(order, s, now())) throw new LimitedError(whyLimited());
@@ -134,8 +144,11 @@ export async function runJob(name: JobName, deps: RunnerDeps): Promise<{ result:
             if (st.running) st.running.cli = cli;
           });
           cliRuns++;
-          log(`starting ${cli}`, { cwd: opts.cwd });
-          const r = await runCli(config, { cli, ...opts }, (line) => log(`${cli}> ${line}`));
+          const tier = opts.tier ?? 'medium';
+          const model = cli === 'claude' ? (config.models.claude ?? config.tierModels[tier]) : undefined;
+          if (model) status.update((st) => void (status.job(st, name).model = `${tier}:${model}`));
+          log(`starting ${cli}`, { cwd: opts.cwd, tier, ...(model ? { model } : {}) });
+          const r = await runCli(config, { cli, ...opts, ...(model ? { model } : {}) }, (line) => log(`${cli}> ${line}`));
           const hit = detectLimit(r.output, r.code, now());
           if (hit) {
             let until = '';

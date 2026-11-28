@@ -16,6 +16,8 @@ export interface JobStatus {
   /** CLI runs this job made in its last run. */
   cliRuns: number;
   lastOkAt: string | null;
+  /** Tier and Claude model of the last CLI run, e.g. "high:opus". */
+  model?: string;
 }
 
 export interface Backoff {

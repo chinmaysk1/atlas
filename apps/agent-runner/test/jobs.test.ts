@@ -65,6 +65,9 @@ describe('assets', () => {
     expect(inv[0]!.prompt).toMatch(/Kitchen/);
     expect(inv[0]!.argv).toEqual(expect.arrayContaining(['--add-dir', rig.cfg.worldDir]));
     expect(inv[0]!.argv.join(' ')).toMatch(/Bash\(atlas-asset:\*\)/);
+    expect(inv[0]!.argv.slice(inv[0]!.argv.indexOf('--model'), inv[0]!.argv.indexOf('--model') + 2)).toEqual(['--model', 'opus']);
+    expect(inv[0]!.prompt).toMatch(/ONLY with the Write and Edit tools/);
+    expect(rig.status.read().jobs.assets?.model).toBe('high:opus');
     expect(existsSync(join(inv[0]!.cwd, 'STYLE.md'))).toBe(true);
     // activity names the runner token
     const act = await rig.svc.activity.list({ limit: 5 });
@@ -99,6 +102,8 @@ describe('assets', () => {
     const [job] = await sql`SELECT status, error FROM asset_jobs`;
     expect(job).toMatchObject({ status: 'failed' });
     expect(job!.error).toMatch(/selfcheck.json is missing/);
+    // the retry prompt carries the tools hint
+    expect(rig.invocations()[1]!.prompt).toMatch(/If a shell command is denied, do not stop/);
   }, 180_000);
 
   it('a usage limit gives the claim back without spending an attempt', async () => {

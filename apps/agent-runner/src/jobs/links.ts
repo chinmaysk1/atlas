@@ -52,6 +52,7 @@ export async function linksJob(ctx: JobContext): Promise<JobOutcome> {
     cwd: dir,
     allowedTools: PROPOSE_TOOLS,
     codexSandbox: 'read-only',
+    tier: ctx.tierFor(items.length),
   });
   const after = (await atlas.call('list_suggestions', { state: 'pending' })).pendingCount as number;
   const made = Math.max(0, after - before);
