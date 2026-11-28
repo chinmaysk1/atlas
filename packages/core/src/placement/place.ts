@@ -25,6 +25,8 @@ export interface PlaceItem extends Similar {
   terrain?: 'flat' | 'hillside';
   /** Sits inside its parent's footprint (e.g. a course inside a campus); may overlap the parent. */
   inside?: boolean;
+  /** Prefers high ground (trails, viewpoints). */
+  high?: boolean;
 }
 
 export interface PlacedItem extends PlaceItem, Spot {}
@@ -56,7 +58,7 @@ export function hash01(s: string, salt = 0): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-interface Ground {
+export interface Ground {
   ok: boolean;
   /** Mean height under the footprint. */
   h: number;
@@ -65,6 +67,10 @@ interface Ground {
 }
 
 /** Samples a footprint: center, two rings. */
+export function groundUnder(land: Land, s: Spot, r: number, minHeight = 3): Ground {
+  return ground(land, s, r, minHeight);
+}
+
 function ground(land: Land, s: Spot, r: number, minHeight: number): Ground {
   const c = land.height(s.x, s.z);
   let ok = c > minHeight, sum = c, n = 1, lo = c, hi = c;
@@ -195,6 +201,7 @@ export function placeOne(item: PlaceItem, placed: PlacedItem[], land: Land, opti
       if (flat < 5) return;
       cost += (1 - flat / 12) * 0.6;
       if (!areas.length) cost += dist(s, o.start) / o.areaGap;
+      if (item.high) cost -= Math.min(1, g.h / 220) * 1.5;
       for (const { p, s: sim } of sims) {
         const d = dist(s, p) / o.areaGap;
         cost += (0.25 + sim * 2) * d; // pulled toward all areas, much harder toward similar ones
@@ -204,6 +211,7 @@ export function placeOne(item: PlaceItem, placed: PlacedItem[], land: Land, opti
       const reach = parent!.radius + item.radius + 200;
       cost += dist(s, parent!) / reach;
       for (const { p, s: sim } of sims) if (sim > 0) cost += (sim * 0.8 * dist(s, p)) / reach;
+      if (item.high) cost -= Math.min(1, g.h / 220) * 1.5;
     }
     if (hill) {
       // a real hillside above the parent: steep enough to read, not a cliff

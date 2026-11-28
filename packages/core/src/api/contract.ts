@@ -190,6 +190,10 @@ export const placeInput = z.object({
   scale: z.number().positive().nullish(),
   growRadiusM: z.number().positive().nullish(),
   footprintM: z.number().positive().nullish(),
+  /** P3: x/z is where the user clicked; the server checks it (land, flat, free) and moves it to the nearest good spot. */
+  fit: z.boolean().optional(),
+  /** P3: automatic placement prefers high ground (trails, viewpoints). */
+  high: z.boolean().optional(),
 });
 export type PlaceInput = z.infer<typeof placeInput>;
 
@@ -233,6 +237,8 @@ export const moveNodeInput = z.object({
   /** For places: where the user dropped it on the map. */
   x: z.number().optional(),
   z: z.number().optional(),
+  /** P3: check the drop spot (land, flat, free) and use the nearest good spot. */
+  fit: z.boolean().optional(),
 });
 export type MoveNodeInput = z.infer<typeof moveNodeInput>;
 
@@ -338,6 +344,10 @@ export const worldPlace = z.object({
   subtree: z.object({ notes: z.number().int(), openTasks: z.number().int() }),
   /** Latest notes and tasks in the subtree, newest first, at most 3 (for hover snippets). */
   recent: z.array(worldSnippet),
+  /** P3: no model yet; a placeholder marker shows until an agent builds one. */
+  placeholder: z.boolean().optional(),
+  /** P3: the custom model (glb) an agent built, once there is one. */
+  assetUrl: z.string().nullable().optional(),
 });
 export type WorldPlace = z.infer<typeof worldPlace>;
 

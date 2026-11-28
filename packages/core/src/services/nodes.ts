@@ -2,7 +2,9 @@
 // transaction (see `transact`). The `*Tx` functions compose inside a larger transaction (sync, approve).
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
-import { landmarks, links, nodes, places, revisions, sources } from '../db/schema';
+import { assetJobs, landmarks, links, nodes, places, revisions, sources } from '../db/schema';
+import { KIT, kitFor } from '../placement';
+import { AREA_GROW_R, autoSpot, fitSpot, loadMap, loadTerrain, newPlaceRadius } from './placing';
 import {
   createNodeInput,
   moveNodeInput,
@@ -125,25 +127,60 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
   if (isPlaceKind(input.kind)) {
     const pp = input.place ?? {};
     const parentPlace = parent ? await getPlace(t.tx, parent.id) : undefined;
-    const x = pp.x ?? parentPlace?.x;
-    const z = pp.z ?? parentPlace?.z;
-    if (x === undefined || z === undefined) throw badRequest('needs_position', 'Give the new area a position (x, z)');
     let address = pp.address;
     if (address) {
       if ((await uniqueAddress(t.tx, address)) !== address) throw conflict('address_taken', 'That address is already used');
     } else address = await uniqueAddress(t.tx, slugify(input.title));
+    // what it looks like: a scene, a kit piece (by its name's words), or a placeholder until an agent builds one
+    const modelled = input.kind !== 'district' && !pp.scene;
+    const kit = pp.kit !== undefined ? pp.kit : modelled ? kitFor(input.title) : null;
+    const placeholder = modelled && !kit && pp.kit === undefined;
+    const radius = pp.footprintM ?? (modelled ? newPlaceRadius(kit) : undefined);
+    let x = pp.x;
+    let z = pp.z;
+    let growRadiusM = pp.growRadiusM ?? (input.kind === 'area' ? AREA_GROW_R : null);
+    const terrain = input.kind === 'district' ? null : loadTerrain();
+    if (terrain && (x === undefined || pp.fit)) {
+      const map = await loadMap(t.tx);
+      const kind = input.kind === 'area' ? 'area' : 'place';
+      if (x !== undefined && z !== undefined) {
+        // a spot the user clicked: land, flat, free, else the nearest spot that is
+        const s = fitSpot(terrain, map, kind, { x, z }, radius ?? 40, parent?.id);
+        if (!s) throw conflict('no_room', 'No open, flat land near there. Try another spot.');
+        x = s.x;
+        z = s.z;
+      } else if (x === undefined && z === undefined) {
+        const s = autoSpot(terrain, map, { kind, title: input.title, words: input.bodyMd ? [input.bodyMd.slice(0, 200)] : [], parent: parent?.id, radius: radius ?? 40, high: pp.high ?? false }, address);
+        if (s) {
+          x = s.x;
+          z = s.z;
+          growRadiusM ??= s.growRadiusM;
+        }
+      }
+    }
+    x ??= parentPlace?.x;
+    z ??= parentPlace?.z;
+    if (x === undefined || z === undefined) throw badRequest('needs_position', 'Give the new area a position (x, z)');
     await t.tx.insert(places).values({
       nodeId: id,
       x,
       z,
       address,
       scene: pp.scene ?? null,
-      kit: pp.kit ?? null,
-      scale: pp.scale ?? null,
-      growRadiusM: pp.growRadiusM ?? null,
-      footprintM: pp.footprintM ?? null,
+      kit,
+      scale: pp.scale ?? (kit && KIT[kit] ? KIT[kit].scale : null),
+      growRadiusM,
+      footprintM: radius ?? null,
       placedBy: t.actor,
     });
+    if (placeholder) {
+      await t.tx.insert(assetJobs).values({
+        nodeId: id,
+        spec: { name: input.title, kind: input.kind, address, brief: `A small landmark for “${input.title}” in the house style (packages/world/STYLE.md).`, styleVersion: '1' },
+        createdAt: t.now,
+        updatedAt: t.now,
+      });
+    }
   }
 
   await revise(t, node, 'create');
@@ -254,6 +291,19 @@ export async function moveNodeTx(t: TxCtx, id: string, raw: unknown): Promise<Mu
   if (parent && (await isWithin(t.tx, id, parent.id))) throw badRequest('cycle', 'Cannot move something into itself');
   if ((input.x === undefined) !== (input.z === undefined)) throw badRequest('invalid', 'Give both x and z');
   const prevPlace = await getPlace(t.tx, id);
+  if (input.fit && prevPlace && input.x !== undefined && input.z !== undefined && row.kind !== 'district') {
+    // a drop on the map: land, flat, free (of everything but itself), else the nearest spot that is
+    const terrain = loadTerrain();
+    if (terrain) {
+      const map = await loadMap(t.tx);
+      const me = map.byId.get(id);
+      const others = { ...map, items: map.items.filter((i) => i.id !== id && i.parent !== id) };
+      const s = fitSpot(terrain, others, row.kind === 'area' ? 'area' : 'place', { x: input.x, z: input.z }, me?.radius ?? 40, row.parentId ?? undefined);
+      if (!s) throw conflict('no_room', 'No open, flat land near there. Try another spot.');
+      input.x = s.x;
+      input.z = s.z;
+    }
+  }
   const movesOnMap = input.x !== undefined && input.z !== undefined && !!prevPlace;
   const newParent = parent?.id ?? null;
   const parentChanged = newParent !== row.parentId;

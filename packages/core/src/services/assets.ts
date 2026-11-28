@@ -40,6 +40,12 @@ async function jobOut(x: Exec, r: JobRow): Promise<AssetJob> {
 
 export function assetService(ctx: Ctx) {
   return {
+    /** File path of a ready custom model's glb, or null. */
+    async glbPath(assetId: string): Promise<string | null> {
+      const [a] = await ctx.db.select({ glbPath: assets.glbPath, status: assets.status }).from(assets).where(eq(assets.id, assetId));
+      return a && a.status === 'ready' ? a.glbPath : null;
+    },
+
     async listJobs(status?: string): Promise<AssetJob[]> {
       const rows = await ctx.db
         .select()

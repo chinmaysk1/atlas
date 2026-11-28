@@ -1,7 +1,7 @@
 // GET /world: everything the World engine needs in one snapshot (places with positions, landmarks, pins,
 // place-level links, counts). Computed in memory from the live rows: a single-user brain is small.
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { landmarks, links, nodes, places, suggestions } from '../db/schema';
+import { assetJobs, landmarks, links, nodes, places, suggestions } from '../db/schema';
 import type {
   PlaceKind,
   WorldData,
@@ -112,6 +112,8 @@ export async function getWorld(x: Exec, seq: number): Promise<WorldData> {
     }
   }
 
+  // places waiting for an agent-built model show a placeholder
+  const waiting = new Set((await x.select({ nodeId: assetJobs.nodeId, status: assetJobs.status }).from(assetJobs)).filter((j) => j.nodeId && j.status !== 'done').map((j) => j.nodeId!));
   const worldPlaces: WorldPlace[] = [];
   for (const n of nodeRows) {
     if (!isPlaceKind(n.kind)) continue;
@@ -139,6 +141,8 @@ export async function getWorld(x: Exec, seq: number): Promise<WorldData> {
       counts: counts.get(n.id)!,
       subtree: subtree.get(n.id)!,
       recent: recent.get(n.id)!,
+      placeholder: !p.assetId && !p.kit && !p.scene && waiting.has(n.id),
+      assetUrl: p.assetId ? `/api/assets/${p.assetId}.glb` : null,
     });
   }
   const order = (id: string) => {

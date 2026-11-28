@@ -90,7 +90,11 @@ describe('create', () => {
     await expect(h.svc.nodes.create({ kind: 'note', title: 'x', parentId: '22222222-2222-4222-8222-222222222222' })).rejects.toMatchObject({ status: 404 });
     await expect(h.svc.nodes.create({ kind: 'district', title: 'x', parentId: spotter })).rejects.toMatchObject({ code: 'invalid_parent' });
     await expect(h.svc.nodes.create({ kind: 'area', title: 'x', parentId: spotter })).rejects.toMatchObject({ code: 'invalid_parent' });
-    await expect(h.svc.nodes.create({ kind: 'area', title: 'Nowhere' })).rejects.toMatchObject({ code: 'needs_position' });
+    // P3: no position -> the similarity layout picks one on the island (and the new area grows its land)
+    const auto = await h.svc.nodes.create({ kind: 'area', title: 'Nowhere' });
+    expect(auto.place).toMatchObject({ growRadiusM: 2800, address: 'nowhere' });
+    expect(Number.isFinite(auto.place!.x) && Number.isFinite(auto.place!.z)).toBe(true);
+    await h.svc.nodes.delete(auto.node.id);
   });
 
   it('gives new places a stable, never-reused address at the parent spot', async () => {

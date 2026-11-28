@@ -1,4 +1,5 @@
 // REST routes that only call the shared services (packages/core/src/services).
+import { readFile } from 'node:fs/promises';
 import type { Hono } from 'hono';
 import type { RouteName, Services } from '@atlas/core';
 import type { Env } from '../types';
@@ -42,4 +43,17 @@ export function brainRoutes(api: Hono<Env>, guards: Guards, svc: Services) {
   r('putSettings', async (_c, { body }) => svc.settings.put(body));
 
   r('sync', async (_c, { body }) => svc.sync.apply(body));
+
+  // P3: agent-built models (submitted through MCP), behind the session like everything else
+  api.get('/assets/:file', guards.requireAuth, async (c) => {
+    const m = /^([0-9a-f-]{36})\.glb$/.exec(c.req.param('file'));
+    const path = m ? await svc.assets.glbPath(m[1]!) : null;
+    if (!path) return c.json({ error: 'not_found' }, 404);
+    try {
+      const buf = await readFile(path);
+      return c.body(new Uint8Array(buf), 200, { 'content-type': 'model/gltf-binary', 'cache-control': 'private, max-age=31536000, immutable' });
+    } catch {
+      return c.json({ error: 'not_found' }, 404);
+    }
+  });
 }
