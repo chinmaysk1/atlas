@@ -159,16 +159,20 @@ export function createOutbox(client: AtlasClient, hooks: OutboxHooks) {
       counter = saved.reduce((m, r) => Math.max(m, r.n), 0);
       // anything added while we were loading goes after the saved ops
       rows = [...saved.filter((s) => !rows.some((r) => r.opId === s.opId)), ...rows];
-      addEventListener('online', onOnline);
-      addEventListener('offline', onOffline);
+      if (typeof addEventListener === 'function') {
+        addEventListener('online', onOnline);
+        addEventListener('offline', onOffline);
+      }
       emit();
       void flush();
     },
     stop() {
       stopped = true;
       clearTimeout(retry);
-      removeEventListener('online', onOnline);
-      removeEventListener('offline', onOffline);
+      if (typeof removeEventListener === 'function') {
+        removeEventListener('online', onOnline);
+        removeEventListener('offline', onOffline);
+      }
     },
     /** Queues an op. Edits to the same node that haven't gone out yet are merged into one op. */
     add(op: SyncOp, delayMs = 120) {

@@ -43,14 +43,6 @@ async function openMap(browser: Browser, opts: typeof DESKTOP | typeof PHONE, er
 const bar = (p: Page) => p.getByLabel('Search or add a thought');
 const T = { timeout: 30_000 };
 
-/** Types in the bar and opens the first row (a result, or the Add row when nothing matches). */
-async function searchAndOpen(p: Page, q: string) {
-  await bar(p).fill(q);
-  await expect(p.locator('.sdrop .sr', { hasText: q }).first()).toBeVisible(T);
-  await p.keyboard.press('Enter');
-  await bar(p).blur();
-}
-
 /** Waits until the card shows "Saved" (autosave finished). */
 const saved = (p: Page) => expect(p.locator('.pcard .pc-acts .hint[data-saving="0"]')).toHaveText('Saved', T);
 
