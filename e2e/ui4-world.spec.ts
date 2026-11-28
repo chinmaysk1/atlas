@@ -221,3 +221,20 @@ test.describe('ui4 world island styles', () => {
     expect(await W(page, (w) => w.islandPalette.dark)).toBe(false);
   });
 });
+
+test.describe('ui4 world focus', () => {
+  test('focusItem flies to the place (heading kept) and pulses the item in its sheet', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'desktop');
+    await openMap(page);
+    await fly(page, 'region');
+    const az0 = await W(page, (w) => w.rig.az);
+    const pid = (await idOf(page, 'CSC 365'))!;
+    const item = await page.evaluate(async (i) => ((await (await fetch(`/api/nodes/${i}?depth=1`)).json()) as A).children.find((c: A) => c.title === 'Homework 6').id, pid);
+    const got = page.evaluate(() => new Promise((res) => (window as A).__atlas.on('focusItem', res)));
+    await W(page, (w, a: string[]) => w.focusItem(a[0], a[1]), [pid, item]);
+    expect(await got).toEqual({ placeId: pid, itemId: item });
+    expect(await W(page, (w) => w.rig.az)).toBeCloseTo(az0, 5);
+    expect(await W(page, (w) => w.zoomLevel)).toBe('district');
+    await expect(page.locator(`.sh-row[data-item="${item}"].ui4-pulse`)).toBeAttached({ timeout: 5000 });
+  });
+});

@@ -73,3 +73,20 @@ html:has(.map) {
 .drag-hint.bad {
   color: #d70015;
 }
+
+/* ---- focusItem: the item just added (an approved suggestion) pulses in its sheet */
+@keyframes ui4-pulse {
+  0%,
+  100% {
+    background: transparent;
+    box-shadow: none;
+  }
+  20%,
+  60% {
+    background: color-mix(in srgb, var(--accent, #0a84ff) 18%, transparent);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent, #0a84ff) 55%, transparent);
+  }
+}
+.sh-row.ui4-pulse {
+  animation: ui4-pulse 2.2s ease-in-out;
+}

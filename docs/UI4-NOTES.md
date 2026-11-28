@@ -4,7 +4,7 @@
 Branch `ui4-world` in `~/atlas` (from `main` at f05f4ef). Brief: `docs/UI4-BRIEF.md` (Agent UI4-world). Order: 4, 1, 2, 3, 6, 10, 11, then 7.
 
 ### Resume point
-Items 4, 1, 2, 3, 6, 10 committed. Next: item 11 (`world.focusItem` + highlight event), then 7 (perf).
+Items 4, 1, 2, 3, 6, 10, 11 committed. Next: merge `ui4-panels`, wire its adapters to `setIslandStyle` / `focusItem`, then 7 (perf, incl. closing a place card), then shots + recordings + full suite.
 
 ### How to run
 - Build: `pnpm --filter @atlas/web build`. Stack (separate ports, the panels agent uses 4173/4176):
@@ -22,6 +22,7 @@ Items 4, 1, 2, 3, 6, 10 committed. Next: item 11 (`world.focusItem` + highlight 
 - 6 (sizes): `LEVEL_FOOTPRINT = { area: 260, place: 80 }` (radius m) in `packages/core/src/placement/kit.ts`. Engine: each owner's models form a size group scaled about its anchor; `n` = level base / the ensemble's natural radius (about its middle, from model bounds; the P decal moves/scales with its group), times the content steps (room-capped as before). Seeded landmarks are always the area level (dev fixtures give some to places). Agent/custom models and placeholders are normalized the same way. Server: spacing in `loadMap` and new places/areas use the level footprint; new asset jobs carry it in `spec.footprintM` (80 for places, 260 for areas). The runner's fallback (`apps/agent-runner/src/asset/build.ts`, 32 m when a job has none) is not mine; jobs always carry it now. `world.footprintOf(id)` for tests.
 - 10 (island styles, world side): `world/islandStyles.ts`: `ISLAND_STYLES` (Day, Tropical, Golden hour, Dusk, Night = the new greener dark default, Midnight blue = the old gray-blue night; each with `name`, `dark`, `swatch` [land, hills, sand, water], `swatchCss`, `colors`), `IslandStyle = id | { base, colors: { landLow, landHigh, rock, sand, water, foliage } }`, `resolveIslandStyle`, `defaultIslandStyle(dark)`, `islandStyleFromPalette(old)`, and the live preview API `previewIslandStyle(style | null)` (MapScreen listens via `onIslandPreview`; null ends the preview). World: `setIslandStyle(style)` (old `setPalette(id)` maps to it), `islandPalette`, event `islandStyle`. Material overrides for grass/leaves/sand/water (`MaterialLibrary.setOverrides`).
   - **For UI4-panels / the overseer (Settings):** MapScreen reads two new settings fields loosely, so nothing breaks before they exist: `theme: 'light' | 'dark' | 'system'` (UI only: the `.map.dark` class) and `islandStyle: IslandStyle` (world colors; label colors follow the island's darkness). Without them both follow the old `palette` (night → dark theme + the new Night island). Add both to `settingsSchema` in `packages/core/src/api/contract.ts` (+ server settings service) and save them from Settings; call `previewIslandStyle()` while a picker is open.
+- 11 (focus API): `world.focusItem(placeId, itemId)` flies to the place's district view (centered, 1.1-1.7 km, current heading, never dives into the scene) and emits `focusItem` on arrival. UI bridge `map/drag/focus.ts`: `focusOnMap(placeId, itemId)` from anywhere (Tray Approve), `onItemFocused`; MapScreen pulses the row (`.sh-row.ui4-pulse`, scrolls its list).
 - e2e ports: the panels agent also uses 4176/4180; use 4191/54391 for e2e.
 
 ### Perf (1440x900, RTX 3060, median ms / p95 / worst)

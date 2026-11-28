@@ -17,6 +17,7 @@ import { Sheet, type Detent, type Tab } from './Sheet';
 import { Toasts } from './Toasts';
 import { TrayButton } from './Tray';
 import { installZoomGestures } from './drag/gestures';
+import { itemFocused, onFocusRequest, pulseRow } from './drag/focus';
 import './map.css';
 import './cards.css';
 import './p2.css';
@@ -139,6 +140,11 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       }),
       w.on('ready', () => setReady(true)),
       w.on('tap', (t) => tapRef.current(t)),
+      w.on('focusItem', ({ placeId, itemId }) => {
+        void ensureLoaded(placeId);
+        pulseRow(itemId);
+        itemFocused(placeId, itemId);
+      }),
       w.on('placeDrag', (d) => {
         if (d.phase === 'start' || d.phase === 'move') {
           setQuick(null);
@@ -180,6 +186,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
 
   // every zoom gesture anywhere in the app goes to the map (never the browser's page zoom)
   useEffect(() => installZoomGestures(rootRef.current!, () => worldRef.current), []);
+  // focus an item from anywhere in the UI (approve a suggestion): fly there, then pulse its row
+  useEffect(() => onFocusRequest((placeId, itemId) => worldRef.current?.focusItem(placeId, itemId)), []);
   // press-and-drag a sheet's name moves its place (the sheet carries the place's name)
   useEffect(() => {
     const root = rootRef.current!;

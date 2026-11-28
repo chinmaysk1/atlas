@@ -1905,6 +1905,29 @@ export class World {
     this.pressPlace(id, e);
   }
 
+  // ---------- ui4: focus an item (approve a suggestion -> see the thing added) ----------
+  /**
+   * Flies to a place's district view (centered on the place, close enough for its in-map sheet, at the
+   * current heading: no automatic turn), then emits `focusItem` so the sheets can highlight the item.
+   * An area or district target flies to its own view first.
+   */
+  focusItem(placeId: string, itemId: string, ms = 1400) {
+    const p = this.placed.get(placeId);
+    if (!p) return;
+    const done = () => this.emit('focusItem', { placeId, itemId });
+    if (p.e.kind !== 'place') {
+      this.flyTo(placeId, ms);
+      setTimeout(done, ms + 60);
+      return;
+    }
+    if (this.selected) this.select(null);
+    this.terrain.prefetch(p.x, p.z, 1500, this.terrain.index.maxLevel - 1);
+    const target = new THREE.Vector3(p.x, this.terrain.groundY(p.x, p.z), p.z);
+    // as close as the district view gets, never close enough to dive into the place scene
+    const dist = THREE.MathUtils.clamp(Math.min(this.rig.dist, 1700), 1100, 1700);
+    this.rig.flyTo({ target, dist, polar: THREE.MathUtils.clamp(this.rig.polar, 0.6, 0.9), az: this.rig.az }, ms, done);
+  }
+
   // ---------- ui4: gestures from anywhere in the app ----------
   get canvas(): HTMLCanvasElement {
     return this.opts.canvas;
