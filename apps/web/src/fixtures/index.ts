@@ -1,5 +1,7 @@
 // Static fake data for the P1 look slice. Replaced by the real API in P2.
-import type { WorldData, WorldEntity } from '../world/types';
+import type { GeoLabel, WorldData, WorldEntity } from '../world/types';
+import { GROW_R, SCALES } from './items';
+import layout from './layout.json';
 
 export interface Note {
   id: string;
@@ -26,43 +28,41 @@ export interface PlaceInfo {
   connected: Connection[];
 }
 
-const RING = { lat: 35.3592, lon: -120.821 };
-const CAMPUS = { lat: 35.301, lon: -120.6628 };
-const MARKET = { lat: 35.2797, lon: -120.6627 };
+// Spots come from the similarity layout (packages/world/terrain/layout.ts -> layout.json).
+const GEO: GeoLabel[] = [];
 
+const L = layout as Record<string, { lat: number; lon: number }>;
+const at = (id: string) => ({ lat: L[id]!.lat, lon: L[id]!.lon });
+
+/** Areas in the order they were added: the island starts around the first and grows with each. */
 const entities: WorldEntity[] = [
-  // areas (anchor = center of the revealed land; label on the main landmark)
-  { id: 'projects', kind: 'area', name: 'Projects', lat: 35.3592, lon: -120.8177, revealRadius: 1750, labelAt: RING, labelY: 70 },
-  { id: 'academics', kind: 'area', name: 'Academics', lat: 35.3025, lon: -120.6605, revealRadius: 1650, labelAt: CAMPUS, labelY: 80 },
-  { id: 'personal', kind: 'area', name: 'Personal', ...MARKET, revealRadius: 1150, labelY: 80 },
+  // areas (anchor = center of the grown land; label on the main landmark)
+  { id: 'projects', kind: 'area', name: 'Projects', ...at('projects'), growRadius: GROW_R, labelAt: at('tech'), labelY: 90 },
+  { id: 'academics', kind: 'area', name: 'Academics', ...at('academics'), growRadius: GROW_R, labelAt: at('calpoly'), labelY: 100 },
+  { id: 'personal', kind: 'area', name: 'Personal', ...at('personal'), growRadius: GROW_R, labelAt: at('downtown'), labelY: 110 },
   // districts (labels float above their landmark)
-  { id: 'tech', kind: 'district', name: 'Tech district', parent: 'projects', ...RING, labelY: 95 },
-  { id: 'calpoly', kind: 'district', name: 'Cal Poly', parent: 'academics', ...CAMPUS, labelY: 150 },
-  { id: 'downtown', kind: 'district', name: 'Downtown SLO', parent: 'personal', ...MARKET, labelY: 95 },
+  { id: 'tech', kind: 'district', name: 'Tech district', parent: 'projects', ...at('tech'), labelY: 120 },
+  { id: 'calpoly', kind: 'district', name: 'Cal Poly', parent: 'academics', ...at('calpoly'), labelY: 150 },
+  { id: 'downtown', kind: 'district', name: 'Downtown', parent: 'personal', ...at('downtown'), labelY: 100 },
   // places
-  { id: 'spotter', kind: 'place', name: 'Spotter', parent: 'tech', lat: 35.3592, lon: -120.8144, scene: 'spotter' },
-  { id: 'atlas', kind: 'place', name: 'Atlas', parent: 'tech', ...RING },
-  { id: 'uiux', kind: 'place', name: 'UI/UX course', parent: 'calpoly', lat: 35.3016, lon: -120.6617 },
-  { id: 'csc365', kind: 'place', name: 'CSC 365', parent: 'calpoly', lat: 35.3005, lon: -120.6642 },
-  { id: 'market', kind: 'place', name: 'Farmers market', parent: 'downtown', ...MARKET },
+  { id: 'spotter', kind: 'place', name: 'Spotter', parent: 'tech', ...at('spotter'), scene: 'spotter', scale: SCALES.scene },
+  { id: 'atlas', kind: 'place', name: 'Atlas', parent: 'tech', ...at('atlas') },
+  { id: 'uiux', kind: 'place', name: 'UI/UX course', parent: 'calpoly', ...at('uiux') },
+  { id: 'csc365', kind: 'place', name: 'CSC 365', parent: 'calpoly', ...at('csc365') },
+  { id: 'market', kind: 'place', name: 'Farmers market', parent: 'downtown', ...at('market') },
 ];
 
 export const world: WorldData = {
   entities,
   landmarks: [
-    { asset: 'ring-campus', owner: 'atlas', ...RING },
-    { asset: 'calpoly-campus', owner: 'calpoly', ...CAMPUS, scale: 1.6 },
-    { asset: 'stadium-bowl', owner: 'calpoly', lat: 35.2984, lon: -120.665 },
-    { asset: 'p-letter', owner: 'calpoly', lat: 35.3085, lon: -120.653, scale: 3.2 },
-    { asset: 'market-hall', owner: 'market', ...MARKET },
+    { asset: 'ring-campus', owner: 'atlas', ...at('tech'), scale: SCALES['ring-campus'] },
+    { asset: 'calpoly-campus', owner: 'calpoly', ...at('calpoly'), scale: SCALES['calpoly-campus'] },
+    { asset: 'stadium-bowl', owner: 'calpoly', ...at('stadium'), scale: SCALES['stadium-bowl'] },
+    { asset: 'p-letter', owner: 'calpoly', ...at('p-letter'), scale: SCALES['p-letter'] },
+    { asset: 'market-hall', owner: 'market', ...at('downtown'), scale: SCALES['market-hall'] },
   ],
-  geo: [
-    { text: 'Morro Rock', lat: 35.3695, lon: -120.8684 },
-    { text: 'Morro Bay', lat: 35.35, lon: -120.849, water: true },
-    { text: 'Los Osos', lat: 35.3108, lon: -120.8325 },
-    { text: 'Bishop Peak', lat: 35.3025, lon: -120.6965 },
-    { text: 'Pacific Ocean', lat: 35.335, lon: -120.905, water: true },
-  ],
+  // invented, plain geography names (never the real island's)
+  geo: GEO,
   links: [
     { from: 'spotter', to: 'uiux' },
     { from: 'spotter', to: 'atlas' },
@@ -102,7 +102,7 @@ export const places: Record<string, PlaceInfo> = {
   atlas: {
     id: 'atlas',
     subtitle: 'Second brain map',
-    notes: [{ id: 'n4', title: 'Look slice', updated: 'Today', body: 'Terrain, palettes, light fog, labels, the three landmarks and the Spotter scene.' }],
+    notes: [{ id: 'n4', title: 'Look slice', updated: 'Today', body: 'The growing island, palettes, labels, the three landmarks and the Spotter scene.' }],
     tasks: [
       { id: 't4', title: 'Approve the look slice', done: false },
       { id: 't5', title: 'Set up the agent runner', done: false },
@@ -131,7 +131,7 @@ export const places: Record<string, PlaceInfo> = {
   },
   market: {
     id: 'market',
-    subtitle: 'Thursdays on Higuera St',
+    subtitle: 'Thursday evenings',
     notes: [{ id: 'n7', title: 'Stalls to visit', updated: 'Last week', body: 'Strawberries at the far end, the tamale stand, fresh bread.' }],
     tasks: [
       { id: 't9', title: 'Buy eggs and milk', done: false },

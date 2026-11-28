@@ -20,8 +20,12 @@ export interface WorldEntity {
   lon: number;
   /** Place scene recipe id (scenes/<id>.json), if the place has a detailed scene. */
   scene?: string;
-  /** Fog-of-war clearing radius in meters (areas and new places). */
+  /** Legacy (fog of war). Areas use growRadius now; kept so older data still type-checks. */
   revealRadius?: number;
+  /** Areas: how far (m) the island grows around the anchor. */
+  growRadius?: number;
+  /** Places with a scene: uniform scale of the scene (default 1). */
+  scale?: number;
   /** Label lift in meters above the ground. */
   labelY?: number;
   /** Where the label sits, if not at the anchor (e.g. on the area's landmark). */
@@ -68,10 +72,27 @@ export interface WorldData {
   geo: GeoLabel[];
   links: WorldLink[];
   pins: WorldPin[];
+  /** Areas that have grown land at start (default: all areas, in order). */
+  grown?: string[];
+}
+
+/** What the UI needs to show a hover card: the entity and where it sits on screen (CSS px, canvas-relative). */
+export interface HoverInfo {
+  id: string;
+  kind: EntityKind;
+  /** Screen point of the entity's label anchor. */
+  x: number;
+  y: number;
+  /** The pointer, if the hover came from the mouse (absent for label hovers). */
+  pointer?: { x: number; y: number };
 }
 
 export interface WorldEvents {
   hover: string | null;
+  /** Like `hover`, plus screen position; re-sent while the camera moves (at most once per frame). */
+  hoverInfo: HoverInfo | null;
+  /** An area finished growing (after grow()). */
+  grown: string;
   select: string | null;
   zoomLevel: ZoomLevel;
   pin: { pinId: string; placeId: string };

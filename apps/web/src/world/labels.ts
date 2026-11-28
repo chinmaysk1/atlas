@@ -34,6 +34,8 @@ export class Labels {
   hovered: string | null = null;
   onClick: ((id: string) => void) | null = null;
   onHover: ((id: string | null) => void) | null = null;
+  /** Extra visibility rule (e.g. only labels on land that has grown). */
+  visible: ((id: string) => boolean) | null = null;
 
   constructor(private root: HTMLElement) {}
 
@@ -90,7 +92,7 @@ export class Labels {
   update(camera: THREE.PerspectiveCamera, w: number, h: number, level: ZoomLevel, dist: number, focusArea: string | null) {
     const cand: { l: Label; x: number; y: number; p: number }[] = [];
     for (const l of this.list) {
-      let on = this.rule(l, level, dist, focusArea);
+      let on = this.rule(l, level, dist, focusArea) && (!this.visible || this.visible(l.id));
       let sx = 0, sy = 0;
       if (on) {
         this.v.copy(l.pos).project(camera);

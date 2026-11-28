@@ -4,17 +4,19 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Arcs } from './arcs';
 import { AssetLoader, MaterialLibrary, mergeByMaterial, toFloat, type SceneRecipe } from './assets';
 import { CameraRig, type View } from './camera';
-import { Clearings, fogUniforms } from './fog';
 import { Labels, type LabelDef } from './labels';
 import { PALETTES } from './palettes';
 import { Pins, type PinDef } from './pins';
-import { Terrain, toY } from './terrain';
+import { seaLevel, type Growth } from './sea';
+import { Terrain, type Flat } from './terrain';
 import { Trees } from './trees';
-import type { Accents, Insets, PaletteId, WorldData, WorldEntity, WorldEvents, WorldStats, ZoomLevel } from './types';
+import type { Accents, HoverInfo, Insets, PaletteId, WorldData, WorldEntity, WorldEvents, WorldStats, ZoomLevel } from './types';
+import './world.css';
 
 type Handler<T> = (v: T) => void;
-/** Pleasant headings for each area's district view (radians). */
-const AREA_AZ: Record<string, number> = { projects: 1.95, academics: -0.85, personal: -0.62 };
+/** Default growth radius of an area (m). */
+const GROW_R = 3400;
+const easeOutBack = (t: number) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 export interface WorldOptions {
@@ -22,6 +24,17 @@ export interface WorldOptions {
   overlay: HTMLElement;
   /** URL of the baked terrain folder. */
   terrainUrl?: string;
+}
+
+/** A model on the map that rides the ground as the island grows. */
+interface Riding {
+  o: THREE.Object3D;
+  owner: string;
+  area: string;
+  x: number;
+  z: number;
+  /** Pop-in start time when its land first rose above the sea; -1 = hidden, 1 = done. */
+  pop: number;
 }
 
 interface Placed {
@@ -32,6 +45,7 @@ interface Placed {
   heading: number;
   recipe?: SceneRecipe;
   scene?: THREE.Group;
+  scale?: number;
   pinSpots: Map<string, THREE.Vector3>;
 }
 
@@ -43,12 +57,19 @@ export class World {
   private lib = new MaterialLibrary();
   private assets = new AssetLoader(this.lib);
   private trees = new Trees();
-  private clearings = new Clearings();
+  /** Growth progress per area id (0..1), in the order areas were added. */
+  private growth = new Map<string, Growth>();
+  private growAnims: { id: string; from: number; t0: number; ms: number }[] = [];
+  private riding: Riding[] = [];
+  private regionDist = 9000;
+  private insets: Insets = { left: 0, bottom: 0 };
+  private hoverPointer: { x: number; y: number } | null = null;
+  private lastHoverInfo = '';
   private labels: Labels;
   private pins: Pins;
   private arcs: Arcs;
-  private lmBoxes: { owner: string; box: THREE.Box3 }[] = [];
-  private glows: THREE.Sprite[] = [];
+  private lmObjects: { owner: string; o: THREE.Object3D }[] = [];
+  private glows: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   private glowBase = 0;
   /** District headings that face a hillside letter (the P) so it reads upright. */
   private areaAz = new Map<string, number>();
@@ -77,7 +98,6 @@ export class World {
   private size = { w: 1, h: 1 };
   private ro: ResizeObserver;
   private compass: HTMLElement | null = null;
-  private anims: { c: { prog: number }; t0: number; ms: number }[] = [];
   private groundTick = 0;
   private lastInput = 0;
   private orbitSpec: { degPerSec: number } | null = null;
@@ -105,11 +125,15 @@ export class World {
     this.pins = new Pins(overlay);
     this.arcs = new Arcs(overlay, (id) => this.pick(id));
     this.labels.onClick = (id) => this.pick(id);
-    this.labels.onHover = (id) => this.setHover(id);
+    this.labels.onHover = (id) => {
+      this.hoverPointer = null;
+      this.setHover(id);
+    };
+    this.labels.visible = (id) => this.labelVisible(id);
     this.pins.onClick = (pinId, placeId) => this.emit('pin', { pinId, placeId });
     this.terrain.lodK = this.phone ? 2.6 : 3.0;
     this.terrain.buildBudgetMs = this.phone ? 4 : 6;
-    this.trees.cap = this.phone ? 220 : 380;
+    this.trees.cap = this.phone ? 900 : 1600;
 
     const pm = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -129,6 +153,8 @@ export class World {
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas.parentElement ?? canvas);
     this.resize();
+    // screenshot/perf scripts drive the engine through window.__atlas (dev, or ?atlasdebug in any build)
+    if (import.meta.env.DEV || /[?&]atlasdebug/.test(location.search)) (window as unknown as { __atlas: World }).__atlas = this;
   }
 
   // ---------- events ----------
@@ -150,24 +176,36 @@ export class World {
     await this.terrain.load(base, this.renderer);
     this.terrain.onNodeLoaded = () => (this.groundTick = 0);
     this.rig.bounds = this.terrain.index.root / 2 - 1500;
-    await this.trees.load(`${base}/${this.terrain.index.trees.file}`);
+    await this.trees.load(`${base}/${this.terrain.index.trees.file}`, this.terrain.index.hOffset);
     if (this.disposed) return;
 
     for (const e of data.entities) {
       const [x, z] = this.toXZ(e.lat, e.lon);
-      this.placed.set(e.id, { e, x, z, y: this.padY(x, z), heading: 0, pinSpots: new Map() });
+      this.placed.set(e.id, { e, x, z, y: 0, heading: 0, pinSpots: new Map() });
     }
-    // reveal areas and places
-    for (const e of data.entities) if (e.revealRadius) {
-      const p = this.placed.get(e.id)!;
-      this.clearings.add(p.x, p.z, e.revealRadius);
-    }
-    await Promise.all([...data.landmarks.map((l) => this.placeLandmark(l)), ...data.entities.filter((e) => e.scene).map((e) => this.buildScene(e))]);
+    // the island: every area lowers the sea around itself
+    const grown = new Set(data.grown ?? data.entities.filter((e) => e.kind === 'area').map((e) => e.id));
+    for (const e of data.entities)
+      if (e.kind === 'area') {
+        const p = this.placed.get(e.id)!;
+        this.growth.set(e.id, { x: p.x, z: p.z, r: e.growRadius ?? GROW_R, p: grown.has(e.id) ? 1 : 0 });
+      }
+    this.syncGrowth();
+    // models first (their footprints make the flat pads), then everything sits on the ground
+    const lms = await Promise.all(data.landmarks.map((l) => this.loadLandmark(l)));
+    const scenes = await Promise.all(data.entities.filter((e) => e.scene).map((e) => this.loadScene(e)));
+    if (this.disposed) return;
+    this.terrain.setFlats([...lms, ...scenes].flatMap((f) => (f ? [f] : [])));
+    for (const p of this.placed.values()) p.y = this.terrain.groundY(p.x, p.z);
+    for (const r of this.riding) this.finishRiding(r);
+    this.updateRiding(performance.now(), true);
+    this.drape();
     this.buildLabels();
     this.buildPins();
     this.rebuildTrees();
     this.setPalette(palette);
     this.setAccents(accents);
+    this.regionDist = this.regionView().dist;
     this.rig.set(this.regionView());
     this.applyLevel(true);
     this.last = performance.now();
@@ -180,29 +218,28 @@ export class World {
     return [(lon - ix.origin.lon) * ix.mPerDegLon, (ix.origin.lat - lat) * ix.mPerDegLat];
   }
 
-  private padY(x: number, z: number) {
-    const site = this.terrain.index.sites.find((s) => s.padH != null && Math.hypot(s.x - x, s.z - z) < (s.padR ?? 0) * 0.6);
-    return site ? toY(site.padH!) : this.terrain.groundY(x, z);
+  private syncGrowth() {
+    this.terrain.setGrowth([...this.growth.values()]);
   }
 
-  private async placeLandmark(l: WorldData['landmarks'][number]) {
+  /** Loads a landmark into a holder group that rides the ground. Returns its flat pad (if any). */
+  private async loadLandmark(l: WorldData['landmarks'][number]): Promise<Flat | null> {
     const src = await this.assets.load(l.asset);
-    let draped0 = false;
-    src.traverse((m) => (draped0 ||= !!m.userData.drape));
-    const o = draped0 ? src : mergeByMaterial(src);
+    let draped = false;
+    src.traverse((m) => (draped ||= !!m.userData.drape));
+    const o = draped ? src : mergeByMaterial(src);
     const [x, z] = this.toXZ(l.lat, l.lon);
-    const y = this.padY(x, z);
-    o.position.set(x, y, z);
     o.rotation.y = l.heading ?? 0;
     o.scale.setScalar(l.scale ?? 1);
-    let draped = false;
-    o.traverse((m) => (draped ||= !!m.userData.drape));
+    const holder = new THREE.Group();
+    holder.position.set(x, 0, z);
+    holder.add(o);
     if (draped && l.heading == null) {
-      // face the letter's top (-Z) uphill
-      const d = 30, gx = this.terrain.heightAt(x + d, z) - this.terrain.heightAt(x - d, z), gz = this.terrain.heightAt(x, z + d) - this.terrain.heightAt(x, z - d);
+      // face the letter's top (-Z) uphill, on the placement grid so it never changes as chunks stream
+      const d = 40, land = this.terrain.land;
+      const gx = land.height(x + d, z) - land.height(x - d, z), gz = land.height(x, z + d) - land.height(x, z - d);
       o.rotation.y = Math.atan2(-gx, -gz);
       this.areaAz.set(this.areaOf(l.owner), o.rotation.y);
-      o.position.y = 0;
     }
     o.traverse((m) => {
       if ((m as THREE.Mesh).isMesh) {
@@ -215,29 +252,46 @@ export class World {
         }
       }
     });
-    this.scene.add(o);
-    o.updateMatrixWorld(true);
-    this.drape();
+    holder.userData.draped = draped;
+    this.scene.add(holder);
+    this.riding.push({ o: holder, owner: l.owner, area: this.areaOf(l.owner), x, z, pop: -1 });
+    this.lmObjects.push({ owner: l.owner, o });
+    if (draped) return null;
+    // flat pad under the footprint
+    holder.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(o);
-    this.lmBoxes.push({ owner: l.owner, box });
-    if (!draped) {
-      this.castShadows(o);
-      this.addBlob(o);
-      this.addCatcher(o);
-      this.addGlow(box);
-    }
+    const sz = box.getSize(new THREE.Vector3());
+    const rad = Math.max(sz.x, sz.z) * 0.5;
+    return { x, z, r: rad * 1.02, blend: Math.max(60, rad * 0.6), h: Math.max(4, this.terrain.padHeight(x, z, rad)) };
   }
 
-  /** Soft warm light pool around a landmark, shown at night so landmarks read from afar. */
-  private addGlow(box: THREE.Box3) {
+  /** After the pads exist: set the holder on the ground and add shadows, blob and night glow. */
+  private finishRiding(r: Riding) {
+    const holder = r.o;
+    holder.position.y = holder.userData.draped ? 0 : this.terrain.groundY(r.x, r.z);
+    holder.updateMatrixWorld(true);
+    if (holder.userData.draped || holder.userData.scene) return;
+    const model = holder.children[0]!;
+    this.castShadows(model);
+    const box = new THREE.Box3().setFromObject(model);
+    this.addBlob(holder, box);
+    this.addCatcher(holder, box);
+    this.addGlow(holder, box);
+  }
+
+  /** Soft warm light pool on the ground around a landmark, shown at night so landmarks read from afar. */
+  private addGlow(holder: THREE.Object3D, box: THREE.Box3) {
     const s = box.getSize(new THREE.Vector3());
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffcf8a', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false }));
-    const r = Math.max(s.x, s.z) * 2.6;
-    sp.scale.set(r, r, 1);
-    sp.position.set((box.min.x + box.max.x) / 2, box.min.y + s.y * 0.6, (box.min.z + box.max.z) / 2);
-    sp.renderOrder = 6;
-    this.scene.add(sp);
-    this.glows.push(sp);
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: glowTexture(), color: '#ffcf8a', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false, polygonOffset: true, polygonOffsetFactor: -6 }),
+    );
+    const r = Math.max(s.x, s.z) * 1.7;
+    m.scale.set(r, 1, r);
+    m.position.set((box.min.x + box.max.x) / 2, box.min.y + 1.5, (box.min.z + box.max.z) / 2).sub(holder.position);
+    m.renderOrder = 6;
+    holder.add(m);
+    this.glows.push(m);
   }
 
   private castShadows(o: THREE.Object3D) {
@@ -247,32 +301,29 @@ export class World {
   }
 
   /** A transparent plane that only shows shadows, over the flat pad under a model. */
-  private addCatcher(o: THREE.Object3D, size?: { w: number; d: number }) {
-    const box = new THREE.Box3().setFromObject(o);
+  private addCatcher(holder: THREE.Object3D, box: THREE.Box3) {
     const s = box.getSize(new THREE.Vector3());
-    const w = size?.w ?? s.x * 1.3, d = size?.d ?? s.z * 1.3;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), this.catcherMat);
-    m.position.set((box.min.x + box.max.x) / 2, box.min.y + 0.04, (box.min.z + box.max.z) / 2);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(s.x * 1.3, s.z * 1.3).rotateX(-Math.PI / 2), this.catcherMat);
+    m.position.set((box.min.x + box.max.x) / 2, box.min.y + 0.04, (box.min.z + box.max.z) / 2).sub(holder.position);
     m.receiveShadow = true;
     m.renderOrder = 3;
-    this.scene.add(m);
+    holder.add(m);
   }
   private catcherMat = new THREE.ShadowMaterial({ opacity: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 
-  private addBlob(o: THREE.Object3D) {
-    const box = (o.userData.box as THREE.Box3 | undefined) ?? new THREE.Box3().setFromObject(o);
+  private addBlob(holder: THREE.Object3D, box: THREE.Box3) {
     const size = box.getSize(new THREE.Vector3());
     if (size.x < 1) return;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, fog: true }));
     m.scale.set(size.x * 1.45, 1, size.z * 1.45);
-    m.position.set((box.min.x + box.max.x) / 2, box.min.y + 0.25, (box.min.z + box.max.z) / 2);
+    m.position.set((box.min.x + box.max.x) / 2, box.min.y + 0.25, (box.min.z + box.max.z) / 2).sub(holder.position);
     m.renderOrder = 2;
     m.userData.base = m.position.clone();
-    this.scene.add(m);
+    holder.add(m);
     this.blobs.push(m);
   }
 
-  /** Lays drape meshes (the P) onto the terrain. Re-run as finer chunks arrive. */
+  /** Lays drape meshes (the P) onto the terrain. Re-run as finer chunks arrive and while land grows. */
   private drape() {
     for (const m of this.drapes) {
       const g = m.geometry;
@@ -292,15 +343,18 @@ export class World {
     }
   }
 
-  private async buildScene(e: WorldEntity) {
+  /** Builds a place scene (scaled) in a holder group. Returns its flat pad. */
+  private async loadScene(e: WorldEntity): Promise<Flat | null> {
     const recipe = this.assets.scenes[e.scene!];
-    if (!recipe) return;
+    if (!recipe) return null;
     const p = this.placed.get(e.id)!;
+    const k = e.scale ?? 1;
     p.recipe = recipe;
     p.heading = 0;
+    p.scale = k;
     const g = new THREE.Group();
-    g.position.set(p.x, p.y, p.z);
     g.rotation.y = p.heading;
+    g.scale.setScalar(k);
     const items = await Promise.all(recipe.items.map((it) => this.assets.load(it.asset).then((o) => ({ it, o }))));
     const raw = new THREE.Group();
     for (const { it, o } of items) {
@@ -320,10 +374,12 @@ export class World {
         this.pickables.push(m);
       }
     });
-    this.scene.add(g);
-    g.updateMatrixWorld(true);
-    for (const s of recipe.pins) p.pinSpots.set(s.slot, new THREE.Vector3(...s.pos).applyMatrix4(g.matrixWorld));
-    p.scene = g;
+    const holder = new THREE.Group();
+    holder.position.set(p.x, 0, p.z);
+    holder.userData.scene = true;
+    holder.add(g);
+    this.scene.add(holder);
+    p.scene = holder;
     {
       const c = new THREE.Mesh(new THREE.PlaneGeometry(recipe.pad.w * 1.15, recipe.pad.d * 1.15).rotateX(-Math.PI / 2), this.catcherMat);
       c.position.y = 0.04;
@@ -331,26 +387,49 @@ export class World {
       c.renderOrder = 3;
       g.add(c);
     }
-    this.addGlow(new THREE.Box3().setFromObject(merged));
-    if (shadowBox) {
-      const helper = new THREE.Object3D();
-      shadowBox.applyMatrix4(g.matrixWorld);
-      helper.userData.box = shadowBox;
-      this.addBlob(helper);
+    holder.updateMatrixWorld(true);
+    this.addGlow(holder, new THREE.Box3().setFromObject(merged));
+    if (shadowBox) this.addBlob(holder, shadowBox.applyMatrix4(g.matrixWorld));
+    this.riding.push({ o: holder, owner: e.id, area: this.areaOf(e.id), x: p.x, z: p.z, pop: -1 });
+    const rad = Math.hypot(recipe.pad.w, recipe.pad.d) * 0.5 * k;
+    return { x: p.x, z: p.z, r: rad, blend: Math.max(60, rad * 0.5), h: Math.max(4, this.terrain.padHeight(p.x, p.z, rad)) };
+  }
+
+  /** Pin anchors of a scene, in world space (they move with the ground). */
+  private scenePins(p: Placed) {
+    if (!p.recipe || !p.scene) return;
+    p.scene.updateMatrixWorld(true);
+    const g = p.scene.children[0]!;
+    for (const s of p.recipe.pins) p.pinSpots.set(s.slot, new THREE.Vector3(...s.pos).applyMatrix4(g.matrixWorld));
+  }
+
+  /** Extra model scale for the current zoom (1 up close, up to 1.7 at region zoom). */
+  private exaggeration = 1;
+
+  /** Moves models with the ground and pops them in when their land first rises above the sea. */
+  private updateRiding(now: number, instant = false) {
+    for (const r of this.riding) {
+      const g = this.growth.get(r.area);
+      const up = this.terrain.relAt(r.x, r.z) > 0.5 && (!g || g.p > 0.6);
+      if (up && r.pop < 0) r.pop = instant ? 1 : now;
+      if (!up) r.pop = -1;
+      const k = r.pop < 0 ? 0 : r.pop === 1 ? 1 : Math.min(1, (now - r.pop) / 650);
+      if (k >= 1) r.pop = 1;
+      r.o.visible = k > 0;
+      // Apple-Maps-style landmark exaggeration: models grow a little as you zoom out
+      const ex = r.o.userData.draped ? 1 : this.exaggeration;
+      r.o.scale.setScalar((k >= 1 ? 1 : Math.max(0.001, easeOutBack(k))) * ex);
+      if (!r.o.userData.draped) r.o.position.y = this.terrain.groundY(r.x, r.z);
     }
+    for (const p of this.placed.values()) p.y = this.terrain.groundY(p.x, p.z);
   }
 
   private buildLabels() {
-    const areaOf = (id: string): string | undefined => {
-      const e = this.placed.get(id)?.e;
-      if (!e) return undefined;
-      return e.kind === 'area' ? e.id : e.parent ? areaOf(e.parent) : undefined;
-    };
     const defs: LabelDef[] = [];
     for (const p of this.placed.values()) {
       const lift = p.e.labelY ?? (p.e.kind === 'area' ? 60 : p.e.kind === 'district' ? 45 : 4);
       const [lx, lz] = p.e.labelAt ? this.toXZ(p.e.labelAt.lat, p.e.labelAt.lon) : [p.x, p.z];
-      defs.push({ id: p.e.id, kind: p.e.kind, text: p.e.name, x: lx, z: lz, lift, clickable: true, area: areaOf(p.e.id) });
+      defs.push({ id: p.e.id, kind: p.e.kind, text: p.e.name, x: lx, z: lz, lift, clickable: true, area: this.areaOf(p.e.id) });
     }
     for (const g of this.data.geo) {
       const [x, z] = this.toXZ(g.lat, g.lon);
@@ -360,7 +439,32 @@ export class World {
     this.labels.ground((x, z) => this.terrain.groundY(x, z));
   }
 
+  /** Labels only for land that has grown: an area's own labels once it has risen, geo names on dry land (or water near land). */
+  private labelVisible(id: string): boolean {
+    if (id.startsWith('geo:')) {
+      const g = this.data.geo.find((q) => `geo:${q.text}` === id);
+      if (!g) return false;
+      const [x, z] = this.toXZ(g.lat, g.lon);
+      const rel = this.landRel(x, z);
+      return g.water ? rel < -2 && this.nearLand(x, z) : rel > 5;
+    }
+    const g = this.growth.get(this.areaOf(id));
+    return !g || g.p > 0.85;
+  }
+
+  /** Height above the local sea from the placement grid (stable while chunks stream). */
+  private landRel(x: number, z: number) {
+    return this.terrain.land.height(x, z) - seaLevel(x, z, this.terrain.growthList, this.terrain.seaTop);
+  }
+
+  private nearLand(x: number, z: number) {
+    for (let a = 0; a < 12; a++) for (const r of [600, 1200]) if (this.landRel(x + Math.cos(a * 0.52) * r, z + Math.sin(a * 0.52) * r) > 0) return true;
+    return false;
+  }
+
   private buildPins() {
+    for (const p of this.placed.values()) this.scenePins(p);
+    const boxes = this.lmObjects.map((l) => ({ owner: l.owner, box: new THREE.Box3().setFromObject(l.o) }));
     const defs: PinDef[] = [];
     const counts = new Map<string, number>();
     for (const pin of this.data.pins) {
@@ -373,8 +477,8 @@ export class World {
         const a = n * 2.1 + 0.6, r = n ? 30 : 0;
         const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
         // sit on the building under the place (landmark top), else just above the ground
-        const under = this.lmBoxes.find((b) => x >= b.box.min.x && x <= b.box.max.x && z >= b.box.min.z && z <= b.box.max.z);
-        const top = under ? Math.min(under.box.max.y, under.box.min.y + 40) + 4 : this.terrain.groundY(x, z) + 10;
+        const under = boxes.find((b) => x >= b.box.min.x && x <= b.box.max.x && z >= b.box.min.z && z <= b.box.max.z);
+        const top = under ? Math.min(under.box.max.y, under.box.min.y + 60) + 4 : this.terrain.groundY(x, z) + 10;
         pos = new THREE.Vector3(x, top, z);
       }
       defs.push({ id: pin.id, placeId: pin.placeId, title: pin.title, type: pin.type, done: pin.done, pos: pos.clone() });
@@ -383,8 +487,12 @@ export class World {
   }
 
   private rebuildTrees() {
-    const exclude = [...this.placed.values()].filter((p) => p.recipe).map((p) => ({ x: p.x, z: p.z, r: Math.max(p.recipe!.pad.w, p.recipe!.pad.d) * 0.75 }));
-    this.trees.rebuild(this.clearings, exclude);
+    const exclude = [...this.placed.values()].filter((p) => p.recipe).map((p) => ({ x: p.x, z: p.z, r: Math.max(p.recipe!.pad.w, p.recipe!.pad.d) * 0.75 * (p.scale ?? 1) }));
+    for (const l of this.lmObjects) {
+      const b = new THREE.Box3().setFromObject(l.o), s = b.getSize(new THREE.Vector3());
+      if (s.y > 3) exclude.push({ x: (b.min.x + b.max.x) / 2, z: (b.min.z + b.max.z) / 2, r: Math.max(s.x, s.z) * 0.62 });
+    }
+    this.trees.rebuild(this.terrain.growthList, this.terrain.seaTop, exclude);
   }
 
   // ---------- views ----------
@@ -395,13 +503,15 @@ export class World {
     target.y = this.terrain.groundY(target.x, target.z);
     const cam = new THREE.PerspectiveCamera(this.rig.camera.fov, this.size.w / this.size.h, 1, 1e6);
     const v = new THREE.Vector3();
+    // the rig centers the focus in the part of the screen the UI leaves free
+    const mx = margin * (1 - this.insets.left / this.size.w), my = margin * (1 - this.insets.bottom / this.size.h);
     const fits = (d: number) => {
       cam.position.copy(target).add(new THREE.Vector3().setFromSpherical(new THREE.Spherical(d, polar, az)));
       cam.lookAt(target);
       cam.updateMatrixWorld();
       return pts.every((p) => {
         v.copy(p).project(cam);
-        return v.z < 1 && Math.abs(v.x) < margin && v.y < margin - 0.1 && v.y > -margin;
+        return v.z < 1 && Math.abs(v.x) < mx && v.y < my - 0.1 && v.y > -my;
       });
     };
     let lo = minDist, hi = 90000;
@@ -414,49 +524,89 @@ export class World {
     return { target, dist: hi, polar, az };
   }
 
+  /** Heading that puts the camera over the water looking inland (mountains behind), for an area. */
+  private seawardAz(x: number, z: number): number {
+    let sx = 0, sz = 0;
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2, dx = Math.sin(a), dz = Math.cos(a);
+      let wet = 0;
+      // the real coast (not today's), so the camera heading stays put as the island grows
+      for (const r of [900, 1600, 2400, 3400]) wet += this.terrain.land.height(x + dx * r, z + dz * r) <= 0 ? 1 : 0;
+      sx += dx * wet;
+      sz += dz * wet;
+    }
+    return sx === 0 && sz === 0 ? 0 : Math.atan2(sx, sz);
+  }
+
   regionView(): View {
     const portrait = this.size.w / this.size.h < 0.8;
     const pts: THREE.Vector3[] = [];
-    for (const p of this.placed.values()) {
-      if (p.e.kind !== 'area') continue;
-      const r = (p.e.revealRadius ?? 1200) * 0.8;
-      for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]] as const) pts.push(new THREE.Vector3(p.x + dx, 0, p.z + dz));
+    let first: Growth | null = null;
+    for (const g of this.growth.values()) {
+      if (g.p <= 0) continue;
+      first ??= g;
+      // the grown land's outline: walk out from the anchor until the sea
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
+        let far = g.r * 0.3;
+        for (let r = g.r * 0.3; r <= g.r * 1.1; r += 120) if (this.landRel(g.x + dx * r, g.z + dz * r) > 0) far = r;
+        pts.push(new THREE.Vector3(g.x + dx * far, 0, g.z + dz * far));
+      }
     }
-    const rock = this.data.geo.find((g) => g.text === 'Morro Rock');
-    if (rock) {
-      const [x, z] = this.toXZ(rock.lat, rock.lon);
-      pts.push(new THREE.Vector3(x - 600, 0, z));
+    if (!pts.length) pts.push(new THREE.Vector3(-1000, 0, -1000), new THREE.Vector3(1000, 0, 1000));
+    const az = first ? this.seawardAz(first.x, first.z) : 0;
+    if (!portrait) return this.fitView(pts, 0.74, az, 0.86);
+    // on a tall screen, turn the camera so the island's long side runs up the screen
+    let best: View | null = null;
+    for (const k of [0, -1, 1, -2, 2]) {
+      const v = this.fitView(pts, 0.62, az + (k * Math.PI) / 4, 0.9);
+      if (!best || v.dist < best.dist * 0.97) best = v;
     }
-    return portrait ? this.fitView(pts, 0.6, 1.02, 0.86) : this.fitView(pts, 0.72, -0.1, 0.82);
+    return best!;
   }
 
   private areaView(id: string): View {
     const kids = new Set([id, ...[...this.placed.values()].filter((q) => this.areaOf(q.e.id) === id).map((q) => q.e.id)]);
     const pts: THREE.Vector3[] = [];
-    for (const b of this.lmBoxes) {
-      if (!kids.has(b.owner)) continue;
-      const { min, max } = b.box;
+    for (const l of this.lmObjects) {
+      if (!kids.has(l.owner)) continue;
+      const { min, max } = new THREE.Box3().setFromObject(l.o);
       for (const x of [min.x, max.x]) for (const z of [min.z, max.z]) pts.push(new THREE.Vector3(x, max.y, z), new THREE.Vector3(x, min.y, z));
     }
-    for (const q of this.placed.values()) if (q.e.kind === 'place' && kids.has(q.e.id)) pts.push(new THREE.Vector3(q.x, q.y + 40, q.z));
+    for (const q of this.placed.values()) {
+      if (!kids.has(q.e.id) || q.e.kind !== 'place') continue;
+      const r = q.recipe ? Math.max(q.recipe.pad.w, q.recipe.pad.d) * 0.5 * (q.scale ?? 1) : 30;
+      for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]] as const) pts.push(new THREE.Vector3(q.x + dx, q.y + 30, q.z + dz));
+    }
+    const p = this.placed.get(id)!;
     const portrait = this.size.w / this.size.h < 0.8;
-    const az = this.areaAz.get(id) ?? AREA_AZ[id] ?? -0.62;
-    return this.fitView(pts, this.areaAz.has(id) ? 0.78 : 0.9, az, portrait ? 0.84 : 0.78, 650);
+    const az = this.areaAz.get(id) ?? this.seawardAz(p.x, p.z);
+    return this.fitView(pts, this.areaAz.has(id) ? 0.8 : 0.86, az, portrait ? 0.86 : 0.8, 900);
   }
 
   private placeView(id: string): View {
     const p = this.placed.get(id)!;
-    // keep the scene's width in view on narrow (portrait) screens
-    const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(this.rig.camera.fov / 2)) * (this.size.w / this.size.h));
-    const fitW = (w: number) => (w * 0.5) / Math.tan(hfov / 2);
     if (p.recipe) {
+      // the recipe's fly-in direction, pulled back until the whole scene (pad + tallest piece) fits
+      const k = p.scale ?? 1;
       const { pos, target } = p.recipe.camera.flyIn;
-      const m = new THREE.Matrix4().makeRotationY(p.heading).setPosition(p.x, p.y, p.z);
+      const m = new THREE.Matrix4().makeRotationY(p.heading).scale(new THREE.Vector3(k, k, k)).setPosition(p.x, p.y, p.z);
       const P = new THREE.Vector3(...pos).applyMatrix4(m), T = new THREE.Vector3(...target).applyMatrix4(m);
-      const off = P.clone().sub(T), s = new THREE.Spherical().setFromVector3(off);
-      return { target: T, dist: Math.max(s.radius, fitW(p.recipe.pad.w * 1.05)), polar: s.phi, az: s.theta };
+      const s = new THREE.Spherical().setFromVector3(P.clone().sub(T));
+      const hw = (p.recipe.pad.w / 2) * k, hd = (p.recipe.pad.d / 2) * k;
+      const pts: THREE.Vector3[] = [];
+      const box = p.scene ? new THREE.Box3().setFromObject(p.scene) : null;
+      const top = box ? box.max.y : p.y + 12 * k;
+      for (const [dx, dz] of [[hw, hd], [-hw, hd], [hw, -hd], [-hw, -hd]] as const) {
+        const c = new THREE.Vector3(dx, 0, dz).applyAxisAngle(new THREE.Vector3(0, 1, 0), p.heading).add(new THREE.Vector3(p.x, p.y, p.z));
+        pts.push(c, c.clone().setY(Math.min(top, p.y + 14 * k)));
+      }
+      const v = this.fitView(pts, Math.min(s.phi, 1.0), s.theta, 0.82, s.radius);
+      v.target.y = p.y;
+      return v;
     }
-    return { target: new THREE.Vector3(p.x, p.y, p.z), dist: Math.max(520, fitW(300)), polar: 0.98, az: this.rig.az };
+    const pts = [[160, 0], [-160, 0], [0, 160], [0, -160]].map(([dx, dz]) => new THREE.Vector3(p.x + dx!, p.y + 20, p.z + dz!));
+    return this.fitView(pts, 0.95, this.rig.az, 0.8, 520);
   }
 
   // ---------- commands ----------
@@ -519,8 +669,6 @@ export class World {
     this.renderer.toneMappingExposure = pal.exposure;
     this.sunDir.copy(dir);
     this.catcherMat.opacity = pal.dark ? 0.35 : 0.2;
-    fogUniforms.uHaze.value.set(pal.haze);
-    fogUniforms.uFogAmt.value = pal.fogAmt;
     this.trees.setColors(`#${this.lib.get('tree-leaf').color.getHexString()}`, `#${this.lib.get('tree-trunk').color.getHexString()}`);
     this.updatePads();
     this.glowBase = id === 'night' ? 0.32 : id === 'dusk' ? 0.12 : 0;
@@ -535,7 +683,8 @@ export class World {
   private updatePads() {
     const pads = [...this.placed.values()].filter((p) => p.recipe).map((p) => {
       const r = p.recipe!.pad;
-      return { x: p.x, z: p.z, w: r.w, d: r.d, radius: r.radius, rot: p.heading, color: this.lib.get(r.ground).color.clone() };
+      const k = p.scale ?? 1;
+      return { x: p.x, z: p.z, w: r.w * k, d: r.d * k, radius: (r.radius ?? Math.min(r.w, r.d) * 0.28) * k, rot: p.heading, color: this.lib.get(r.ground).color.clone() };
     });
     this.terrain.setPads(pads);
   }
@@ -545,24 +694,52 @@ export class World {
     this.lib.setAccents(a);
   }
 
-  /** Reveals land around an entity or a point with the ~1.2 s animation. */
-  reveal(target: string | { lat: number; lon: number; radius: number }, ms = 1200) {
-    let x: number, z: number, r: number;
-    if (typeof target === 'string') {
-      const p = this.placed.get(target);
-      if (!p) return;
-      x = p.x;
-      z = p.z;
-      r = p.e.revealRadius ?? 900;
-    } else {
-      [x, z] = this.toXZ(target.lat, target.lon);
-      r = target.radius;
-    }
-    const c = this.clearings.add(x, z, r, 0);
-    this.anims.push({ c, t0: performance.now(), ms });
+  /**
+   * Grows an area's land: the sea around it drops over ~2 s, the land rises along real contours,
+   * beaches appear, then its landmarks pop up. Emits 'grown' when done.
+   */
+  grow(areaId: string, ms = 2200) {
+    const g = this.growth.get(areaId);
+    if (!g || g.p >= 1) return;
+    this.growAnims = this.growAnims.filter((a) => a.id !== areaId);
+    this.growAnims.push({ id: areaId, from: g.p, t0: performance.now(), ms });
+  }
+
+  /** Sets which areas have grown, instantly (no animation). Areas not listed are under water. */
+  setGrowth(areaIds: string[]) {
+    const on = new Set(areaIds);
+    this.growAnims = [];
+    for (const [id, g] of this.growth) g.p = on.has(id) ? 1 : 0;
+    this.syncGrowth();
+    this.afterGrowth(true);
+  }
+
+  /** Areas that have (fully) grown, in the order they were added. */
+  get grownAreas(): string[] {
+    return [...this.growth.entries()].filter(([, g]) => g.p >= 1).map(([id]) => id);
+  }
+
+  /** Growth progress (0..1) of an area. */
+  growthOf(areaId: string) {
+    return this.growth.get(areaId)?.p ?? 0;
+  }
+
+  /** Legacy name from the fog-of-war version: grows an area (points are ignored). */
+  reveal(target: string | { lat: number; lon: number; radius: number }, ms = 2200) {
+    if (typeof target === 'string') this.grow(this.areaOf(target), ms);
+  }
+
+  private afterGrowth(instant: boolean) {
+    this.updateRiding(performance.now(), instant);
+    this.drape();
+    this.labels.ground((x, z) => this.terrain.groundY(x, z));
+    this.rebuildTrees();
+    this.buildPins();
+    this.regionDist = this.regionView().dist;
   }
 
   setInsets(i: Insets) {
+    this.insets = { ...i };
     this.rig.setOffset(i.left / 2, -i.bottom / 2);
     // keep arc chips clear of the sheet, the search row and the zoom controls
     this.arcs.bounds = { l: i.left + 40, t: 80, r: 72, b: i.bottom + 40 };
@@ -635,10 +812,29 @@ export class World {
     this.opts.canvas.style.cursor = id ? 'pointer' : '';
     if (id) {
       const p = this.placed.get(id)!;
-      const r = p.e.kind === 'area' ? (p.e.revealRadius ?? 1500) * 0.95 : p.e.kind === 'district' ? 700 : 260;
+      const r = p.e.kind === 'area' ? (this.growth.get(id)?.r ?? GROW_R) * 0.42 : p.e.kind === 'district' ? 700 : 260;
       this.hoverTarget = { x: p.x, z: p.z, r };
     }
+    this.lastHoverInfo = '';
     this.emit('hover', id);
+    if (!id) this.emit('hoverInfo', null);
+  }
+
+  /** Sends hoverInfo with the hovered entity's on-screen anchor (its label point) when it moves. */
+  private emitHoverInfo() {
+    if (!this.hovered) return;
+    const p = this.placed.get(this.hovered);
+    if (!p) return;
+    const [lx, lz] = p.e.labelAt ? this.toXZ(p.e.labelAt.lat, p.e.labelAt.lon) : [p.x, p.z];
+    const lift = p.e.labelY ?? (p.e.kind === 'area' ? 60 : p.e.kind === 'district' ? 45 : 4);
+    const v = new THREE.Vector3(lx, this.terrain.groundY(lx, lz) + lift, lz).project(this.rig.camera);
+    const x = Math.round(((v.x + 1) / 2) * this.size.w), y = Math.round(((1 - v.y) / 2) * this.size.h);
+    const key = `${p.e.id}|${x}|${y}|${this.hoverPointer?.x ?? ''}|${this.hoverPointer?.y ?? ''}`;
+    if (key === this.lastHoverInfo) return;
+    this.lastHoverInfo = key;
+    const info: HoverInfo = { id: p.e.id, kind: p.e.kind, x, y };
+    if (this.hoverPointer) info.pointer = { ...this.hoverPointer };
+    this.emit('hoverInfo', info);
   }
 
   private onMove = (e: PointerEvent) => {
@@ -647,6 +843,7 @@ export class World {
   };
   private onLeave = () => {
     this.pointer = null;
+    this.hoverPointer = null;
     this.setHover(null);
   };
   private onDown = (e: PointerEvent) => {
@@ -664,7 +861,7 @@ export class World {
     this.ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.rig.camera);
     const hit = this.ray.intersectObjects(this.pickables, false)[0];
-    let owner = hit ? (hit.object.userData.owner as string) : null;
+    let owner = hit && hit.object.visible ? (hit.object.userData.owner as string) : null;
     if (owner) {
       // at region zoom, landmarks stand for their area
       const p = this.placed.get(owner);
@@ -678,7 +875,8 @@ export class World {
     let best: string | null = null, bd = Infinity;
     for (const p of this.placed.values()) {
       const d = Math.hypot(p.x - g.x, p.z - g.z);
-      const lim = this.level === 'region' ? (p.e.kind === 'area' ? (p.e.revealRadius ?? 1500) * 0.8 : 0) : p.e.kind === 'place' ? 140 : 0;
+      const gr = this.growth.get(p.e.id);
+      const lim = this.level === 'region' ? (p.e.kind === 'area' && gr && gr.p > 0.85 ? gr.r * 0.45 : 0) : p.e.kind === 'place' ? 160 * (p.scale ?? 1) : 0;
       if (d < lim && d < bd) {
         bd = d;
         best = p.e.id;
@@ -712,15 +910,15 @@ export class World {
     let lvl: ZoomLevel;
     const sel = this.selected ? this.placed.get(this.selected) : null;
     if (sel && Math.hypot(this.rig.target.x - sel.x, this.rig.target.z - sel.z) < 900 && d < 1900) lvl = 'place';
-    else lvl = d > 7600 ? 'region' : 'district';
+    else lvl = d > THREE.MathUtils.clamp(this.regionDist * 0.6, 3000, 7600) ? 'region' : 'district';
     if (lvl !== this.level || force) {
       this.level = lvl;
       this.pins.visible = lvl === 'place';
       this.emit('zoomLevel', lvl);
     }
     // zooming far into a place flies down into its scene
-    if (!this.rig.flying && lvl === 'district' && d < 560) {
-      let best: Placed | null = null, bd = 320;
+    if (!this.rig.flying && lvl === 'district' && d < 520) {
+      let best: Placed | null = null, bd = 360;
       for (const p of this.placed.values()) {
         if (p.e.kind !== 'place') continue;
         const dd = Math.hypot(this.rig.target.x - p.x, this.rig.target.z - p.z);
@@ -736,7 +934,7 @@ export class World {
   private focusArea(): string | null {
     let best: string | null = null, bd = Infinity;
     for (const p of this.placed.values()) {
-      if (p.e.kind !== 'area') continue;
+      if (p.e.kind !== 'area' || (this.growth.get(p.e.id)?.p ?? 1) <= 0) continue;
       const d = Math.hypot(this.rig.target.x - p.x, this.rig.target.z - p.z);
       if (d < bd) {
         bd = d;
@@ -783,16 +981,29 @@ export class World {
     this.last = now;
     this.frames.push(now);
     while (this.frames.length > 2 && now - this.frames[0]! > 2000) this.frames.shift();
-    fogUniforms.uTime.value = now / 1000;
 
-    // reveal animations
-    for (let i = this.anims.length - 1; i >= 0; i--) {
-      const a = this.anims[i]!, t = Math.min(1, (now - a.t0) / a.ms);
-      a.c.prog = ease(t);
-      this.clearings.sync();
-      if (t >= 1) {
-        this.anims.splice(i, 1);
-        this.rebuildTrees();
+    // growth animations: the sea drops, the land rises, models ride up and pop in
+    if (this.growAnims.length) {
+      const done: string[] = [];
+      for (const a of this.growAnims) {
+        const t = Math.min(1, (now - a.t0) / a.ms), g = this.growth.get(a.id)!;
+        g.p = a.from + (1 - a.from) * ease(t);
+        if (t >= 1) done.push(a.id);
+      }
+      this.growAnims = this.growAnims.filter((a) => !done.includes(a.id));
+      this.syncGrowth();
+      this.updateRiding(now);
+      this.drape();
+      this.labels.ground((x, z) => this.terrain.groundY(x, z));
+      if (done.length) {
+        this.afterGrowth(false);
+        for (const id of done) this.emit('grown', id);
+      }
+    } else {
+      const ex = 1 + 0.7 * THREE.MathUtils.smoothstep(this.rig.dist, 2600, 9000);
+      if (Math.abs(ex - this.exaggeration) > 0.004 || this.riding.some((r) => r.pop > 1)) {
+        this.exaggeration = ex;
+        this.updateRiding(now);
       }
     }
     // resume the slow orbit after a quiet spell in a place
@@ -823,8 +1034,12 @@ export class World {
     // hover
     if (this.pointer?.dirty && !this.rig.flying) {
       this.pointer.dirty = false;
-      this.setHover(this.hitTest(this.pointer.x, this.pointer.y));
+      const id = this.hitTest(this.pointer.x, this.pointer.y);
+      const rect = this.opts.canvas.getBoundingClientRect();
+      this.hoverPointer = id ? { x: Math.round(this.pointer.x - rect.left), y: Math.round(this.pointer.y - rect.top) } : null;
+      this.setHover(id);
     }
+    this.emitHoverInfo();
     this.hoverAmt += ((this.hovered ? 1 : 0) - this.hoverAmt) * Math.min(1, dt / 120);
     if (this.hoverTarget) this.terrain.setHover(this.hoverTarget.x, this.hoverTarget.z, this.hoverTarget.r, this.hoverAmt * (this.level === 'place' ? 0 : 1), this.accents.secondary);
 

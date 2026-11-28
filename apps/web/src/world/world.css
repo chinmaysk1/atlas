@@ -1,0 +1,21 @@
+/* Map label sizes (world-owned). Larger than iteration 1 so they read over the island at every zoom. */
+.labels .lbl.area {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  padding: 4px 11px;
+}
+.labels .lbl.district {
+  font-size: 15.5px;
+  font-weight: 650;
+}
+.labels .lbl.place {
+  font-size: 14px;
+}
+.labels .lbl.place i {
+  width: 10px;
+  height: 10px;
+}
+.labels .lbl.geo {
+  font-size: 12.5px;
+}
