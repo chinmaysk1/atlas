@@ -155,6 +155,28 @@ test('gate: phone + desktop, add, search, edit live, offline sync, delete, resto
   await expect(desk.locator('.pcard .pc-t')).not.toHaveText(undoTitle, T);
   await expect(phone.locator('.pcard')).not.toContainText(undoTitle, T);
 
+  // ---- MCP tokens (Settings): create one, see it listed, revoke it
+  await desk.getByRole('button', { name: 'Settings', exact: true }).click();
+  await desk.getByRole('button', { name: 'New token' }).click();
+  await desk.getByLabel('Token name').fill(`Gate ${run}`);
+  await desk.getByRole('radio', { name: 'Propose' }).click();
+  await desk.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(desk.getByTestId('token-secret')).toHaveText(/\S{16,}/, T);
+  await expect(desk.getByText('You won’t see this again.')).toBeVisible();
+  const row = desk.getByTestId('token-row').filter({ hasText: `Gate ${run}` });
+  await expect(row).toBeVisible(T);
+  await expect(row).toContainText('Propose');
+  await expect(row).toContainText('never used');
+  await shot(desk, 'tokens');
+  await desk.getByRole('button', { name: 'Setup' }).click();
+  await expect(desk.locator('.pp-snips pre').first()).toContainText('claude mcp add', T);
+  await row.getByRole('button', { name: `Revoke Gate ${run}` }).click();
+  await expect(row).toHaveCount(0, T);
+  // it stays gone after a reload of the list
+  await desk.getByRole('button', { name: 'Settings', exact: true }).click();
+  await desk.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(desk.getByTestId('token-row').filter({ hasText: `Gate ${run}` })).toHaveCount(0);
+
   // ---- 6. no page errors
   expect(errors).toEqual([]);
   await d.ctx.close();

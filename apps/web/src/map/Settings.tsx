@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, type SessionInfo } from '@atlas/core/api';
+import { Tokens } from './Tokens';
 import { atlas } from '../data/api';
 import { ago } from '../data/time';
 import { PALETTE_ORDER, PALETTES } from '../world/palettes';
@@ -201,6 +202,7 @@ export function SettingsButton(props: {
         </div>
         <Password />
         <Devices open={open} />
+        <Tokens open={open} />
       </div>
       <button className="glass sq" aria-label="Settings" title="Settings" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Icon.gear />

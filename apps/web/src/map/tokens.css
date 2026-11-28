@@ -1,0 +1,126 @@
+/* Settings: MCP tokens, and the verb on tray suggestions. */
+.pp-tokens {
+  padding: 0 14px;
+}
+.pp-tokens .why {
+  margin: 0 0 4px;
+  padding: 0;
+}
+.pp-tok {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+}
+.pp-tok .tt em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--accent);
+  margin: 0 3px 0 6px;
+}
+.pp-tok .tt .info,
+.pp-scope .info {
+  display: inline-grid;
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
+  color: var(--mute);
+  cursor: help;
+  outline: none;
+}
+.pp-tok .tt .info svg,
+.pp-scope .info svg {
+  width: 13px;
+  height: 13px;
+}
+.pp-tokens .row,
+.pp-secret .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.pp-secret {
+  margin: 4px 0 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--field);
+}
+.pp-secret code {
+  display: block;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  word-break: break-all;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.pp-secret .row .why {
+  flex: 1;
+  margin: 0;
+}
+.pp-newtok {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pp-newtok input {
+  box-sizing: border-box;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 9px;
+  background: var(--field);
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--fg);
+  outline: none;
+  user-select: text;
+}
+.pp-newtok .row {
+  justify-content: flex-end;
+}
+.pp-scope {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pp-scope .info {
+  margin-left: 4px;
+}
+.pp-snips {
+  margin-top: 8px;
+}
+.snip-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mute);
+  margin: 6px 0 3px;
+}
+.pp-snips pre {
+  margin: 0;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: var(--field);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 10.5px;
+  line-height: 1.45;
+  overflow-x: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.smeta .verb {
+  font-weight: 600;
+  color: var(--fg);
+}
+.smeta .verb.v-delete_node,
+.smeta .verb.v-unlink {
+  color: #ff453a;
+}
+
+.settings .panel {
+  width: 292px;
+}

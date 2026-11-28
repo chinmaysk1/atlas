@@ -16,6 +16,7 @@ import { TrayButton } from './Tray';
 import './map.css';
 import './cards.css';
 import './p2.css';
+import './tokens.css';
 
 interface Style {
   palette: PaletteId;

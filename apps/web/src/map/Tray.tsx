@@ -7,7 +7,18 @@ import { Icon } from './icons';
 import { approveSuggestion, dismissSuggestion, loadActivity, loadSuggestions, restoreFromActivity, undoActivity, useStore } from './store';
 
 const who = (a: string) => (a === 'you' ? 'You' : a);
-const avatar = (a: string) => <span className={`av ${who(a).toLowerCase()}`}>{who(a)[0]}</span>;
+/** A plain verb for what an agent's suggestion would do (the server also fills the title). */
+const VERB: Record<string, string> = {
+  create_node: 'Add',
+  update_node: 'Edit',
+  move_node: 'Move',
+  link: 'Link',
+  unlink: 'Unlink',
+  merge: 'Merge',
+  delete_node: 'Delete',
+  restore_node: 'Restore',
+};
+const avatar =(a: string) => <span className={`av ${who(a).toLowerCase()}`}>{who(a)[0]}</span>;
 
 function SuggestionRow({ s, onHover }: { s: Suggestion; onHover: (placeId: string | null) => void }) {
   const [busy, setBusy] = useState(false);
@@ -23,7 +34,7 @@ function SuggestionRow({ s, onHover }: { s: Suggestion; onHover: (placeId: strin
       <div className="sx">
         <div className="st">{s.title}</div>
         <div className="smeta">
-          {who(s.createdBy)} · {ago(s.createdAt)}
+          <b className={`verb v-${s.op.op}`}>{VERB[s.op.op] ?? 'Change'}</b> · {who(s.createdBy)} · {ago(s.createdAt)}
           {s.sourceRef ? ` · ${s.sourceRef}` : ''}
         </div>
         <div className="sw2">{s.reason}</div>
