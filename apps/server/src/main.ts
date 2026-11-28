@@ -1,5 +1,5 @@
 import { serve } from '@hono/node-server';
-import { migrate, users } from '@atlas/core';
+import { createServices, migrate, seedDatabase, users } from '@atlas/core';
 import { createApp } from './app';
 import { loadConfig } from './config';
 import { createDb } from './db';
@@ -20,9 +20,14 @@ for (let i = 0; ; i++) {
   }
 }
 
+// Production seed: the areas, districts and landmarks only. ATLAS_SEED_FIXTURES=true (dev / e2e) adds
+// the P1 fixture notes, tasks and links too. Does nothing once the database has any node.
+const seeded = await seedDatabase(db, { fixtures: process.env.ATLAS_SEED_FIXTURES === 'true' });
+if (seeded.seeded) console.log(`[atlas] seeded the world${seeded.fixtures ? ' with fixtures' : ''}`);
+
 const setupCode = new SetupCode(config.dataDir);
 if ((await db.select({ id: users.id }).from(users).limit(1)).length === 0) await setupCode.ensure();
 
-serve({ fetch: createApp({ db, config, setupCode }).fetch, port: config.port }, (info) =>
+serve({ fetch: createApp({ db, config, setupCode, services: createServices(db) }).fetch, port: config.port }, (info) =>
   console.log(`[atlas] listening on :${info.port}`),
 );

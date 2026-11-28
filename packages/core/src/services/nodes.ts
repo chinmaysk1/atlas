@@ -1,0 +1,564 @@
+// Node writes and reads. Each write: validate -> write -> revision -> activity(+undo) -> events, in one
+// transaction (see `transact`). The `*Tx` functions compose inside a larger transaction (sync, approve).
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { landmarks, links, nodes, places, revisions, sources } from '../db/schema';
+import {
+  createNodeInput,
+  moveNodeInput,
+  updateNodeInput,
+  mergeNodesInput,
+  type MergeResult,
+  type MutationResult,
+  type NodeDetail,
+  type NodeList,
+  type Revision,
+  type Source,
+  type Node,
+} from '../api/contract';
+import {
+  KIND_LABEL,
+  KIND_NOUN,
+  badRequest,
+  conflict,
+  idList,
+  isPlaceKind,
+  linkOut,
+  nodeOut,
+  notFound,
+  parseInput,
+  placeOut,
+  quote,
+  slugify,
+  toJson,
+  transact,
+  type Ctx,
+  type Exec,
+  type NodeRow,
+  type PlaceRow,
+  type TxCtx,
+} from './core';
+import { crumbsFor, isWithin, loadNodes, refsFor, subtree, whereText } from './tree';
+import { emitLink, emitNode, recordActivity, revise, type UndoStep } from './writes';
+
+const asDate = (s: string | null | undefined): Date | null => (s ? new Date(s) : null);
+
+async function getRow(x: Exec, id: string): Promise<NodeRow | undefined> {
+  const [r] = await x.select().from(nodes).where(eq(nodes.id, id));
+  return r;
+}
+async function mustLive(x: Exec, id: string, what = 'Item'): Promise<NodeRow> {
+  const r = await getRow(x, id);
+  if (!r) throw notFound(`${what} not found`);
+  if (r.deletedAt) throw conflict('deleted', `${what} is deleted. Restore it first.`);
+  return r;
+}
+async function getPlace(x: Exec, id: string): Promise<PlaceRow | undefined> {
+  const [r] = await x.select().from(places).where(eq(places.nodeId, id));
+  return r;
+}
+
+async function result(x: Exec, row: NodeRow, affected: string[], activityId: string | null): Promise<MutationResult> {
+  const p = await getPlace(x, row.id);
+  return { node: nodeOut(row), place: p ? placeOut(p) : null, affected: affected.length ? affected : [row.id], activityId };
+}
+
+/** Parent rules: areas are roots; districts sit in areas; places in areas/districts/places; items anywhere. */
+async function checkParent(x: Exec, kind: string, parentId: string | null | undefined): Promise<NodeRow | null> {
+  if (kind === 'area') {
+    if (parentId) throw badRequest('invalid_parent', 'An area has no parent');
+    return null;
+  }
+  if (!parentId) throw badRequest('parent_required', 'Choose where it goes');
+  const parent = await mustLive(x, parentId, 'Parent');
+  if (kind === 'district' && parent.kind !== 'area') throw badRequest('invalid_parent', 'A district goes in an area');
+  if (kind === 'place' && !isPlaceKind(parent.kind)) throw badRequest('invalid_parent', 'A place goes in an area or district');
+  return parent;
+}
+
+async function nextSort(x: Exec, parentId: string | null): Promise<number> {
+  const rows = await x.execute<{ s: number }>(
+    sql`SELECT coalesce(max(sort), 0) + 1 AS s FROM nodes WHERE parent_id IS NOT DISTINCT FROM ${parentId}`,
+  );
+  return Number(rows[0]?.s ?? 1);
+}
+
+async function uniqueAddress(x: Exec, wanted: string): Promise<string> {
+  for (let i = 1; ; i++) {
+    const cand = i === 1 ? wanted : `${wanted}-${i}`;
+    const hit = await x.execute(sql`SELECT 1 FROM places WHERE address = ${cand} LIMIT 1`);
+    if (!hit.length) return cand;
+  }
+}
+
+/* ------------------------------------------------------------------ create */
+
+export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResult> {
+  const input = parseInput(createNodeInput, raw);
+  const parent = await checkParent(t.tx, input.kind, input.parentId);
+  const id = input.id ?? randomUUID();
+  if (await getRow(t.tx, id)) throw conflict('exists', 'An item with that id already exists');
+
+  const status = input.status !== undefined ? input.status : input.kind === 'task' ? 'open' : null;
+  const [row] = await t.tx
+    .insert(nodes)
+    .values({
+      id,
+      kind: input.kind,
+      title: input.title,
+      bodyMd: input.bodyMd ?? '',
+      status,
+      priority: input.priority ?? 0,
+      dueAt: asDate(input.dueAt),
+      revisitAt: asDate(input.revisitAt),
+      parentId: parent?.id ?? null,
+      sort: input.sort ?? (await nextSort(t.tx, parent?.id ?? null)),
+      slot: input.slot ?? null,
+      createdBy: t.actor,
+      createdAt: t.now,
+      updatedAt: t.now,
+    })
+    .returning();
+  const node = row!;
+
+  if (isPlaceKind(input.kind)) {
+    const pp = input.place ?? {};
+    const parentPlace = parent ? await getPlace(t.tx, parent.id) : undefined;
+    const x = pp.x ?? parentPlace?.x;
+    const z = pp.z ?? parentPlace?.z;
+    if (x === undefined || z === undefined) throw badRequest('needs_position', 'Give the new area a position (x, z)');
+    let address = pp.address;
+    if (address) {
+      if ((await uniqueAddress(t.tx, address)) !== address) throw conflict('address_taken', 'That address is already used');
+    } else address = await uniqueAddress(t.tx, slugify(input.title));
+    await t.tx.insert(places).values({
+      nodeId: id,
+      x,
+      z,
+      address,
+      scene: pp.scene ?? null,
+      kit: pp.kit ?? null,
+      scale: pp.scale ?? null,
+      growRadiusM: pp.growRadiusM ?? null,
+      footprintM: pp.footprintM ?? null,
+      placedBy: t.actor,
+    });
+  }
+
+  await revise(t, node, 'create');
+  const crumbs = (await crumbsFor(t.tx, [id])).get(id) ?? [];
+  const act = await recordActivity(t, {
+    action: 'create',
+    target: node,
+    summary: `added ${KIND_LABEL[node.kind] ?? 'an item'} ${quote(node.title)}`,
+    where: whereText(crumbs),
+    undo: [{ t: 'soft_delete_node', id }],
+  });
+  await emitNode(t, 'created', node);
+  return result(t.tx, node, [id], act.id);
+}
+
+/* ------------------------------------------------------------------ update */
+
+interface Patch {
+  title?: string;
+  bodyMd?: string;
+  status?: string | null;
+  priority?: number;
+  dueAt?: string | null;
+  revisitAt?: string | null;
+  sort?: number;
+  slot?: string | null;
+}
+
+async function applyPatch(
+  t: TxCtx,
+  row: NodeRow,
+  patch: Patch,
+  how: { action: string; reason: string; summary?: (before: NodeRow, after: NodeRow) => string },
+): Promise<MutationResult> {
+  const set: Partial<typeof nodes.$inferInsert> = {};
+  const same = (a: Date | null, b: string | null | undefined) => (a ? a.toISOString() : null) === (b ?? null);
+  if (patch.title !== undefined && patch.title !== row.title) set.title = patch.title;
+  if (patch.bodyMd !== undefined && patch.bodyMd !== row.bodyMd) set.bodyMd = patch.bodyMd;
+  if (patch.status !== undefined && patch.status !== row.status) set.status = patch.status;
+  if (patch.priority !== undefined && patch.priority !== row.priority) set.priority = patch.priority;
+  if (patch.dueAt !== undefined && !same(row.dueAt, patch.dueAt)) set.dueAt = asDate(patch.dueAt);
+  if (patch.revisitAt !== undefined && !same(row.revisitAt, patch.revisitAt)) set.revisitAt = asDate(patch.revisitAt);
+  if (patch.sort !== undefined && patch.sort !== row.sort) set.sort = patch.sort;
+  if (patch.slot !== undefined && patch.slot !== row.slot) set.slot = patch.slot;
+  if (!Object.keys(set).length) return result(t.tx, row, [row.id], null); // nothing changed: no write
+
+  const [after] = await t.tx
+    .update(nodes)
+    .set({ ...set, updatedAt: t.now })
+    .where(eq(nodes.id, row.id))
+    .returning();
+  await revise(t, after!, how.reason);
+  const crumbs = (await crumbsFor(t.tx, [row.id])).get(row.id) ?? [];
+  const noun = KIND_NOUN[after!.kind] ?? 'item';
+  let summary: string;
+  if (how.summary) summary = how.summary(row, after!);
+  else if (set.status === 'done') summary = `completed ${quote(after!.title)}`;
+  else if (set.status === 'open' && row.status === 'done') summary = `reopened ${quote(after!.title)}`;
+  else if (set.title !== undefined) summary = `renamed ${noun} ${quote(row.title)} to ${quote(after!.title)}`;
+  else summary = `edited ${noun} ${quote(after!.title)}`;
+  const act = await recordActivity(t, {
+    action: how.action,
+    target: after!,
+    summary,
+    where: whereText(crumbs),
+    undo: [{ t: 'node_state', row: toJson(row) }],
+  });
+  await emitNode(t, how.action === 'revert' ? 'reverted' : 'updated', after!);
+  return result(t.tx, after!, [row.id], act.id);
+}
+
+export async function updateNodeTx(t: TxCtx, id: string, raw: unknown): Promise<MutationResult> {
+  const patch = parseInput(updateNodeInput, raw);
+  const row = await mustLive(t.tx, id);
+  return applyPatch(t, row, patch, { action: 'update', reason: 'update' });
+}
+
+export async function revertNodeTx(t: TxCtx, id: string, revisionId: string): Promise<MutationResult> {
+  const row = await mustLive(t.tx, id);
+  const [rev] = await t.tx
+    .select()
+    .from(revisions)
+    .where(and(eq(revisions.id, revisionId), eq(revisions.nodeId, id)));
+  if (!rev) throw notFound('Version not found');
+  const snap = rev.snapshotJson as Node;
+  return applyPatch(
+    t,
+    row,
+    {
+      title: snap.title,
+      bodyMd: snap.bodyMd,
+      status: snap.status,
+      priority: snap.priority,
+      dueAt: snap.dueAt,
+      revisitAt: snap.revisitAt,
+      slot: snap.slot,
+    },
+    { action: 'revert', reason: 'revert', summary: (_b, a) => `restored an earlier version of ${quote(a.title)}` },
+  );
+}
+
+/* ------------------------------------------------------------------ move */
+
+export async function moveNodeTx(t: TxCtx, id: string, raw: unknown): Promise<MutationResult> {
+  const input = parseInput(moveNodeInput, raw);
+  const row = await mustLive(t.tx, id);
+  const parent = await checkParent(t.tx, row.kind, input.parentId);
+  if (parent && (await isWithin(t.tx, id, parent.id))) throw badRequest('cycle', 'Cannot move something into itself');
+  if ((input.x === undefined) !== (input.z === undefined)) throw badRequest('invalid', 'Give both x and z');
+  const prevPlace = await getPlace(t.tx, id);
+  const movesOnMap = input.x !== undefined && input.z !== undefined && !!prevPlace;
+  const newParent = parent?.id ?? null;
+  const parentChanged = newParent !== row.parentId;
+  const sortChanged = input.sort !== undefined && input.sort !== row.sort;
+  const mapChanged = movesOnMap && (prevPlace!.x !== input.x || prevPlace!.z !== input.z);
+  if (!parentChanged && !sortChanged && !mapChanged) return result(t.tx, row, [id], null);
+
+  const [after] = await t.tx
+    .update(nodes)
+    .set({
+      parentId: newParent,
+      sort: input.sort ?? (parentChanged ? await nextSort(t.tx, newParent) : row.sort),
+      updatedAt: t.now,
+    })
+    .where(eq(nodes.id, id))
+    .returning();
+  const undo: UndoStep[] = [{ t: 'node_state', row: toJson(row) }];
+  if (mapChanged) {
+    undo.push({ t: 'place_state', row: prevPlace! });
+    await t.tx.update(places).set({ x: input.x!, z: input.z!, lat: null, lon: null }).where(eq(places.nodeId, id));
+  }
+  await revise(t, after!, 'move');
+  const crumbs = (await crumbsFor(t.tx, [id])).get(id) ?? [];
+  const summary = parentChanged
+    ? `moved ${quote(after!.title)} to ${quote(parent?.title ?? 'the top level')}`
+    : mapChanged
+      ? `moved ${quote(after!.title)} on the map`
+      : `reordered ${quote(after!.title)}`;
+  const act = await recordActivity(t, { action: 'move', target: after!, summary, where: whereText(crumbs), undo });
+  await emitNode(t, 'moved', after!);
+  if (mapChanged) {
+    const p = (await getPlace(t.tx, id))!;
+    t.events.push({ type: 'place', place: placeOut(p), node: nodeOut(after!) });
+  }
+  return result(t.tx, after!, [id], act.id);
+}
+
+/* ------------------------------------------------------------------ delete / restore */
+
+export async function deleteNodeTx(t: TxCtx, id: string): Promise<MutationResult> {
+  const row = await getRow(t.tx, id);
+  if (!row) throw notFound();
+  if (row.deletedAt) return result(t.tx, row, [id], null); // already deleted: replays are harmless
+  const ids = (await subtree(t.tx, id, { liveOnly: true })).map((s) => s.id);
+  const before = await loadNodes(t.tx, ids);
+  const after = await t.tx
+    .update(nodes)
+    .set({ deletedAt: t.now, updatedAt: t.now })
+    .where(inArray(nodes.id, ids))
+    .returning();
+  for (const r of after) await revise(t, r, 'delete');
+  const crumbs = (await crumbsFor(t.tx, [id])).get(id) ?? [];
+  const root = after.find((r) => r.id === id)!;
+  const extra = ids.length - 1;
+  const act = await recordActivity(t, {
+    action: 'delete',
+    target: root,
+    summary: `deleted ${KIND_NOUN[root.kind] ?? 'item'} ${quote(root.title)}${extra ? ` and ${extra} ${extra === 1 ? 'item' : 'items'} under it` : ''}`,
+    where: whereText(crumbs),
+    undo: before.map((r) => ({ t: 'node_state' as const, row: toJson(r) })),
+  });
+  for (const r of [root, ...after.filter((r) => r.id !== id)]) await emitNode(t, 'deleted', r, ids);
+  return result(t.tx, root, ids, act.id);
+}
+
+export async function restoreNodeTx(t: TxCtx, id: string): Promise<MutationResult> {
+  const row = await getRow(t.tx, id);
+  if (!row) throw notFound();
+  if (!row.deletedAt) return result(t.tx, row, [id], null);
+  if (row.parentId) {
+    const parent = await getRow(t.tx, row.parentId);
+    if (parent?.deletedAt) throw conflict('parent_deleted', 'Its parent is deleted too. Restore that first.');
+  }
+  const ids = (await subtree(t.tx, id, { deletedAt: row.deletedAt })).map((s) => s.id);
+  const before = await loadNodes(t.tx, ids);
+  const after = await t.tx
+    .update(nodes)
+    .set({ deletedAt: null, updatedAt: t.now })
+    .where(inArray(nodes.id, ids))
+    .returning();
+  for (const r of after) await revise(t, r, 'restore');
+  const crumbs = (await crumbsFor(t.tx, [id])).get(id) ?? [];
+  const root = after.find((r) => r.id === id)!;
+  const extra = ids.length - 1;
+  const act = await recordActivity(t, {
+    action: 'restore',
+    target: root,
+    summary: `restored ${KIND_NOUN[root.kind] ?? 'item'} ${quote(root.title)}${extra ? ` and ${extra} ${extra === 1 ? 'item' : 'items'} under it` : ''}`,
+    where: whereText(crumbs),
+    undo: before.map((r) => ({ t: 'node_state' as const, row: toJson(r) })),
+  });
+  for (const r of [root, ...after.filter((r) => r.id !== id)]) await emitNode(t, 'restored', r, ids);
+  return result(t.tx, root, ids, act.id);
+}
+
+/* ------------------------------------------------------------------ merge */
+
+export async function mergeNodesTx(t: TxCtx, raw: unknown): Promise<MergeResult> {
+  const input = parseInput(mergeNodesInput, raw);
+  const mergeIds = [...new Set(input.merge)];
+  if (mergeIds.includes(input.keep)) throw badRequest('invalid_merge', 'Cannot merge an item into itself');
+  const keep = await mustLive(t.tx, input.keep, 'Item to keep');
+  const merging: NodeRow[] = [];
+  for (const id of mergeIds) merging.push(await mustLive(t.tx, id, 'Item to merge'));
+  for (const m of merging) {
+    if (isPlaceKind(m.kind) !== isPlaceKind(keep.kind)) throw badRequest('invalid_merge', 'Places only merge with places');
+    if (await isWithin(t.tx, m.id, keep.id)) throw badRequest('invalid_merge', 'Cannot merge a parent into its own child');
+  }
+
+  const undo: UndoStep[] = [{ t: 'node_state', row: toJson(keep) }];
+  const moved: NodeRow[] = [];
+  const changedLinks: (typeof links.$inferSelect)[] = [];
+  const events: (() => Promise<void>)[] = [];
+
+  for (const m of merging) {
+    // children move to the kept item
+    const kids = await t.tx
+      .select()
+      .from(nodes)
+      .where(and(eq(nodes.parentId, m.id), isNull(nodes.deletedAt)));
+    for (const k of kids) {
+      undo.push({ t: 'node_state', row: toJson(k) });
+      const [u] = await t.tx
+        .update(nodes)
+        .set({ parentId: keep.id, updatedAt: t.now })
+        .where(eq(nodes.id, k.id))
+        .returning();
+      await revise(t, u!, 'move');
+      moved.push(u!);
+    }
+    // links re-point to the kept item (self-links and duplicates are dropped)
+    const mine = await t.tx
+      .select()
+      .from(links)
+      .where(and(isNull(links.deletedAt), sql`(${links.src} = ${m.id} OR ${links.dst} = ${m.id})`));
+    for (const l of mine) {
+      undo.push({ t: 'link_state', row: toJson(l) });
+      const src = l.src === m.id ? keep.id : l.src;
+      const dst = l.dst === m.id ? keep.id : l.dst;
+      const dupe =
+        src === dst ||
+        (
+          await t.tx
+            .select({ id: links.id })
+            .from(links)
+            .where(
+              and(
+                isNull(links.deletedAt),
+                eq(links.kind, l.kind),
+                l.kind === 'related'
+                  ? or(and(eq(links.src, src), eq(links.dst, dst)), and(eq(links.src, dst), eq(links.dst, src)))
+                  : and(eq(links.src, src), eq(links.dst, dst)),
+              ),
+            )
+        ).length > 0;
+      const [u] = await t.tx
+        .update(links)
+        .set(dupe ? { deletedAt: t.now, updatedAt: t.now } : { src, dst, updatedAt: t.now })
+        .where(eq(links.id, l.id))
+        .returning();
+      changedLinks.push(u!);
+    }
+    // sources and landmarks follow
+    for (const s of await t.tx.select().from(sources).where(eq(sources.nodeId, m.id))) {
+      undo.push({ t: 'source_owner', id: s.id, nodeId: m.id });
+      await t.tx.update(sources).set({ nodeId: keep.id }).where(eq(sources.id, s.id));
+    }
+    for (const lm of await t.tx.select().from(landmarks).where(eq(landmarks.ownerId, m.id))) {
+      undo.push({ t: 'landmark_owner', id: lm.id, ownerId: m.id });
+      await t.tx.update(landmarks).set({ ownerId: keep.id }).where(eq(landmarks.id, lm.id));
+    }
+    // the merged item goes to the trash
+    undo.push({ t: 'node_state', row: toJson(m) });
+    const [gone] = await t.tx
+      .update(nodes)
+      .set({ deletedAt: t.now, updatedAt: t.now })
+      .where(eq(nodes.id, m.id))
+      .returning();
+    await revise(t, gone!, 'merge');
+    events.push(() => emitNode(t, 'merged', gone!));
+  }
+  const [keptAfter] = await t.tx.update(nodes).set({ updatedAt: t.now }).where(eq(nodes.id, keep.id)).returning();
+  await revise(t, keptAfter!, 'merge');
+
+  const crumbs = (await crumbsFor(t.tx, [keep.id])).get(keep.id) ?? [];
+  const act = await recordActivity(t, {
+    action: 'merge',
+    target: keptAfter!,
+    summary: `merged ${merging.length} ${merging.length === 1 ? 'item' : 'items'} into ${quote(keep.title)}`,
+    where: whereText(crumbs),
+    undo,
+  });
+  for (const e of events) await e();
+  for (const k of moved) await emitNode(t, 'moved', k);
+  for (const l of changedLinks) emitLink(t, l.deletedAt ? 'deleted' : 'created', l);
+  await emitNode(t, 'updated', keptAfter!);
+  return { node: nodeOut(keptAfter!), merged: mergeIds, activityId: act.id };
+}
+
+/* ------------------------------------------------------------------ reads */
+
+export async function getNodeDetail(x: Exec, id: string, depth = 1): Promise<NodeDetail> {
+  const row = await getRow(x, id);
+  if (!row) throw notFound();
+  const sub = depth > 0 ? await subtree(x, id, { liveOnly: true, maxDepth: depth }) : [{ id, depth: 0 }];
+  const ids = sub.map((s) => s.id);
+  const rows = await loadNodes(x, ids);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const children = ids
+    .filter((i) => i !== id)
+    .map((i) => byId.get(i)!)
+    .sort((a, b) => a.sort - b.sort || a.createdAt.getTime() - b.createdAt.getTime());
+
+  const placeIds = rows.filter((r) => isPlaceKind(r.kind)).map((r) => r.id);
+  const placeRows = placeIds.length ? await x.select().from(places).where(inArray(places.nodeId, placeIds)) : [];
+
+  const linkRows = await x
+    .select()
+    .from(links)
+    .where(and(isNull(links.deletedAt), sql`(${links.src} IN ${idList(ids)} OR ${links.dst} IN ${idList(ids)})`));
+  const refs = await refsFor(x, [id, ...linkRows.flatMap((l) => [l.src, l.dst])]);
+  const liveLinks = linkRows.filter((l) => !refs[l.src]?.deletedAt && !refs[l.dst]?.deletedAt);
+  const srcRows = await x.select().from(sources).where(eq(sources.nodeId, id)).orderBy(desc(sources.at));
+  const crumbs = (await crumbsFor(x, [id])).get(id) ?? [];
+  return {
+    node: nodeOut(row),
+    place: placeRows.find((p) => p.nodeId === id) ? placeOut(placeRows.find((p) => p.nodeId === id)!) : null,
+    breadcrumb: crumbs,
+    children: children.map(nodeOut),
+    places: placeRows.map(placeOut),
+    links: liveLinks.map(linkOut),
+    refs,
+    sources: srcRows.map(
+      (s): Source => ({
+        id: s.id,
+        nodeId: s.nodeId,
+        tool: s.tool as Source['tool'],
+        sessionId: s.sessionId,
+        path: s.path,
+        excerpt: s.excerpt,
+        url: s.url,
+        at: s.at.toISOString(),
+      }),
+    ),
+  };
+}
+
+export async function listNodes(
+  x: Exec,
+  q: { parentId?: string; kinds?: string[]; status?: string; deleted?: string; limit?: number; cursor?: string },
+): Promise<NodeList> {
+  const limit = q.limit ?? 100;
+  const conds = [q.deleted === '1' ? isNotNull(nodes.deletedAt) : isNull(nodes.deletedAt)];
+  if (q.parentId) conds.push(eq(nodes.parentId, q.parentId));
+  if (q.kinds?.length) conds.push(inArray(nodes.kind, q.kinds));
+  if (q.status) conds.push(eq(nodes.status, q.status));
+  if (q.cursor) {
+    const [ts, cid] = Buffer.from(q.cursor, 'base64url').toString().split('|');
+    if (!ts || !cid) throw badRequest('invalid', 'Bad cursor');
+    conds.push(sql`(${nodes.updatedAt}, ${nodes.id}) < (${ts}::timestamptz, ${cid}::uuid)`);
+  }
+  const rows = await x
+    .select()
+    .from(nodes)
+    .where(and(...conds))
+    .orderBy(desc(nodes.updatedAt), desc(nodes.id))
+    .limit(limit + 1);
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    nodes: page.map(nodeOut),
+    nextCursor: rows.length > limit && last ? Buffer.from(`${last.updatedAt.toISOString()}|${last.id}`).toString('base64url') : null,
+  };
+}
+
+export async function listRevisions(x: Exec, id: string): Promise<Revision[]> {
+  if (!(await getRow(x, id))) throw notFound();
+  const rows = await x
+    .select()
+    .from(revisions)
+    .where(eq(revisions.nodeId, id))
+    .orderBy(desc(revisions.at), desc(revisions.id))
+    .limit(200);
+  return rows.map((r) => ({
+    id: r.id,
+    nodeId: r.nodeId,
+    snapshot: r.snapshotJson as Node,
+    reason: r.reason,
+    actor: r.actor,
+    at: r.at.toISOString(),
+  }));
+}
+
+/** Public, transactional entry points. */
+export function nodeService(ctx: Ctx) {
+  return {
+    create: (input: unknown, actor = 'you') => transact(ctx, actor, (t) => createNodeTx(t, input)),
+    update: (id: string, patch: unknown, actor = 'you') => transact(ctx, actor, (t) => updateNodeTx(t, id, patch)),
+    move: (id: string, input: unknown, actor = 'you') => transact(ctx, actor, (t) => moveNodeTx(t, id, input)),
+    delete: (id: string, actor = 'you') => transact(ctx, actor, (t) => deleteNodeTx(t, id)),
+    restore: (id: string, actor = 'you') => transact(ctx, actor, (t) => restoreNodeTx(t, id)),
+    merge: (input: unknown, actor = 'you') => transact(ctx, actor, (t) => mergeNodesTx(t, input)),
+    revert: (id: string, revisionId: string, actor = 'you') => transact(ctx, actor, (t) => revertNodeTx(t, id, revisionId)),
+    get: (id: string, depth = 1) => getNodeDetail(ctx.db, id, depth),
+    list: (q: Parameters<typeof listNodes>[1]) => listNodes(ctx.db, q),
+    revisions: (id: string) => listRevisions(ctx.db, id),
+  };
+}
+

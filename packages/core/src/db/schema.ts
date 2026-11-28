@@ -32,3 +32,5 @@ export const authThrottle = pgTable('auth_throttle', {
   windowStart: timestamp('window_start', { withTimezone: true }).notNull().defaultNow(),
   lockedUntil: timestamp('locked_until', { withTimezone: true }),
 });
+
+export * from './brain';

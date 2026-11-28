@@ -36,6 +36,8 @@ const server = spawn('pnpm', ['--filter', '@atlas/server', 'start'], {
     DATA_DIR: dataDir,
     WEB_DIST: resolve('apps/web/dist'),
     COOKIE_SECURE: 'false',
+    // dev/e2e only: the P1 fixture notes, tasks and links (production seeds areas + landmarks only)
+    ATLAS_SEED_FIXTURES: 'true',
   },
 });
 

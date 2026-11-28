@@ -1,8 +1,6 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
-import { users, sessions, authThrottle } from '@atlas/core';
-
-const schema = { users, sessions, authThrottle };
+import { schema } from '@atlas/core';
 
 export type Db = ReturnType<typeof createDb>['db'];
 

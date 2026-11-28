@@ -597,8 +597,8 @@ export const sseEvent = z.discriminatedUnion('type', [
 ]);
 export type SseEvent = z.infer<typeof sseEvent>;
 export type SseEventType = SseEvent['type'];
-/** Events a service emits (the bus fills in seq and at). */
-export type NewSseEvent = SseEvent extends infer E ? (E extends unknown ? Omit<E, 'seq' | 'at'> : never) : never;
+/** Events a service emits (the bus fills in seq, at and actor). */
+export type NewSseEvent = SseEvent extends infer E ? (E extends unknown ? Omit<E, 'seq' | 'at' | 'actor'> : never) : never;
 
 /* ------------------------------------------------------------------ route registry */
 

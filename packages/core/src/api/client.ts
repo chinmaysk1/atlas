@@ -35,7 +35,7 @@ import {
   type NodeKind,
 } from './contract';
 
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+export type FetchLike = (input: string, init?: RequestInit) => Response | Promise<Response>;
 
 export interface ClientOptions {
   /** Extra headers on every request (tests send `origin` and `cookie` here). */
