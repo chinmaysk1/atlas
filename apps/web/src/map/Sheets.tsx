@@ -39,7 +39,10 @@ function sheetIds(places: ReturnType<typeof getState>['places']): string[] {
 export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: SheetsProps) {
   const s = useStore();
   const on = ready && level !== 'region';
-  const ids = useMemo(() => (on ? sheetIds(s.places).filter((id) => id !== skip) : []), [on, s.places, skip]);
+  // UI4 #7: the sheet of the place whose card is open stays mounted (hidden), so closing the card doesn't rebuild it
+  const ids = useMemo(() => (on ? sheetIds(s.places) : []), [on, s.places]);
+  const skipRef = useRef(skip);
+  skipRef.current = skip;
   const els = useRef(new Map<string, HTMLElement>());
   const lines = useRef<SVGSVGElement>(null);
   const sides = useRef(new Map<string, Side>());
@@ -73,6 +76,10 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
       for (const id of ids) {
         const el = els.current.get(id);
         if (!el) continue;
+        if (id === skipRef.current) {
+          el.style.visibility = 'hidden';
+          continue;
+        }
         const a = world.anchorOf(id);
         if (a && a.front && a.shown && a.x > S.l - 20 && a.x < S.r + 20 && a.y > S.t - 10 && a.y < S.b + 10) cand.push({ id, el, ax: a.x, ay: a.y, r: Math.min(a.r, 170), w: el.offsetWidth, h: el.offsetHeight });
         else el.style.visibility = 'hidden';

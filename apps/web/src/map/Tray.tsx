@@ -5,6 +5,7 @@ import type { Activity, Suggestion } from '@atlas/core/api';
 import { ago } from '../data/time';
 import { Icon } from './icons';
 import { CloseX } from './ui4/CloseX';
+import { usePresence } from './ui4/presence';
 import { approveSuggestion, dismissSuggestion, loadActivity, loadSuggestions, restoreFromActivity, undoActivity, useStore } from './store';
 
 const who = (a: string) => (a === 'you' ? 'You' : a);
@@ -107,6 +108,8 @@ function ActivityRow({ a }: { a: Activity }) {
 
 export function TrayButton({ onHighlight, onFocus }: { onHighlight: (placeId: string | null) => void; onFocus?: (f: Focus) => void }) {
   const [open, setOpen] = useState(false);
+  // UI4 #7: the lists only render while the panel shows (or fades out), so a closed tray costs nothing
+  const shown = usePresence(open, 220).mounted;
   const [tab, setTab] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const st = useStore();
@@ -139,7 +142,7 @@ export function TrayButton({ onHighlight, onFocus }: { onHighlight: (placeId: st
           <CloseX onClick={() => setOpen(false)} />
         </div>
         <div className="rv-list">
-          {tab === 0 ? (
+          {!shown ? null : tab === 0 ? (
             st.suggestions.length ? (
               st.suggestions.map((s) => (
                 <SuggestionRow

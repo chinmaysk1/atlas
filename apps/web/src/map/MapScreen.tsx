@@ -19,6 +19,7 @@ import { CloseX } from './ui4/CloseX';
 import { Ui4Overlays } from './ui4/Overlays';
 import { applyIsland, useLook } from './ui4/look';
 import { focusItem } from './ui4/focus';
+import { useLast, usePresence } from './ui4/presence';
 import { installZoomGestures } from './drag/gestures';
 import './map.css';
 import './cards.css';
@@ -267,6 +268,11 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   }, [sheetOpen, phone, sheetH]);
 
   const closeCard = useCallback(() => setCard(null), []);
+  // UI4 #7: the card and the quick box animate out too
+  const cardP = usePresence(cardOpen && !!card);
+  const lastCard = useLast(cardOpen ? card : null);
+  const quickP = usePresence(!!quick);
+  const lastQuick = useLast(quick);
   const closeQuick = useCallback(() => setQuick(null), []);
   const openFromSheet = useCallback((placeId: string, itemId: string) => {
     setQuick(null);
@@ -386,8 +392,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       <Sheets world={worldRef.current} level={level} phone={phone} ready={ready} skip={cardOpen && card ? card.placeId : null} onOpen={openFromSheet} onMove={(id) => (setQuick(null), setMoving(id))} />
       {level === 'place' && <PinLinks />}
       <PinPreview enabled={view === 'cards' && level === 'place' && !phone} />
-      {cardOpen && card && <PlaceCard target={card} world={worldRef.current} phone={phone} onClose={closeCard} onFocus={(itemId) => setCard((c) => (c ? { ...c, itemId } : c))} />}
-      {quick && <QuickAdd q={quick} world={worldRef.current} phone={phone} onClose={closeQuick} />}
+      {cardP.mounted && lastCard && <PlaceCard target={lastCard} state={cardP.state} world={worldRef.current} phone={phone} onClose={closeCard} onFocus={(itemId) => setCard((c) => (c ? { ...c, itemId } : c))} />}
+      {quickP.mounted && lastQuick && <QuickAdd q={lastQuick} state={quickP.state} world={worldRef.current} phone={phone} onClose={closeQuick} />}
       {moving && (
         <div className="move-hint glass-strong" role="status">
           Click where {placeName(moving)} should go

@@ -224,8 +224,30 @@ function useContextMenus() {
   }, []);
 }
 
+/**
+ * UI4 #7: closed panels are `visibility: hidden` (their glass isn't composited every frame), so the first
+ * open would pay for rastering them. Warm them once, invisibly, a few seconds after start.
+ */
+function useWarmPanels() {
+  useEffect(() => {
+    const map = document.querySelector('.map');
+    if (!map) return;
+    let t2: ReturnType<typeof setTimeout> | undefined;
+    const t = setTimeout(() => {
+      map.classList.add('ui4-warm');
+      t2 = setTimeout(() => map.classList.remove('ui4-warm'), 700);
+    }, 4000);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(t2);
+      map.classList.remove('ui4-warm');
+    };
+  }, []);
+}
+
 export function Ui4Overlays() {
   useContextMenus();
+  useWarmPanels();
   return (
     <>
       <Menu />

@@ -300,9 +300,11 @@ interface CardProps {
   phone: boolean;
   onClose: () => void;
   onFocus: (itemId: string | null) => void;
+  /** UI4 #7: 'closing' while it animates out. */
+  state?: 'open' | 'closing';
 }
 
-export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps) {
+export function PlaceCard({ target, world, phone, onClose, onFocus, state = 'open' }: CardProps) {
   const s = useStore();
   const place = s.places[target.placeId];
   const ref = useRef<HTMLElement>(null);
@@ -451,7 +453,7 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
 
   return (
     <>
-      <section ref={ref} className={`pcard glass-strong${phone ? ' phone' : ''}`} style={{ visibility: 'hidden' }} aria-label={place.name} onPointerDown={(e) => e.stopPropagation()}>
+      <section ref={ref} className={`pcard glass-strong${phone ? ' phone' : ''}`} data-state={state} style={{ visibility: 'hidden' }} aria-label={place.name} onPointerDown={(e) => e.stopPropagation()}>
         <header className="pc-head">
           <div className="pc-titles">
             <h3>{place.name}</h3>

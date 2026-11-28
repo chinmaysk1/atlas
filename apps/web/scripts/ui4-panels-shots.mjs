@@ -24,7 +24,7 @@ const tag = FF ? '-firefox' : '';
 const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, ...(FF ? {} : { isMobile: true }) };
 const browser = FF
-  ? await firefox.launch({ headless: !process.argv.includes('--headed'), firefoxUserPrefs: { 'webgl.force-enabled': true, 'layers.acceleration.force-enabled': true } })
+  ? await firefox.launch({ headless: !process.argv.includes('--headed'), firefoxUserPrefs: { 'webgl.force-enabled': true, 'gfx.webrender.all': true, 'widget.windows.window_occlusion_tracking.enabled': false, 'dom.min_background_timeout_value': 4, 'dom.timeout.enable_budget_timer_throttling': false } })
   : await chromium.launch({ headless: !process.argv.includes('--headed'), args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--force_high_performance_gpu'] });
 const errors = [];
 let storage = null;
@@ -54,7 +54,7 @@ async function signIn() {
 
 async function open(opts, video) {
   await signIn();
-  const vdir = video ? join(OUT, '_video') : null;
+  const vdir = video && !process.argv.includes('--novideo') ? join(OUT, '_video') : null;
   const ctx = await browser.newContext({ ...opts, storageState: storage, ...(vdir ? { recordVideo: { dir: vdir, size: opts.viewport } } : {}) });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => {
@@ -69,6 +69,7 @@ async function open(opts, video) {
 }
 /** Closes a recording context and moves its webm to OUT/<name>.webm. */
 async function saveVideo(ctx, name) {
+  if (process.argv.includes('--novideo')) return ctx.close();
   await ctx.close();
   const dir = join(OUT, '_video');
   const f = readdirSync(dir).find((x) => x.endsWith('.webm'));
@@ -293,6 +294,90 @@ if (want('approve')) {
   console.log('  camera moved', Math.round(Math.hypot(cam1.x - cam0.x, cam1.z - cam0.z)), 'm');
   await page.waitForTimeout(1500);
   await saveVideo(ctx, 'approve-fly-pulse');
+}
+
+if (want('motion')) {
+  // a menu opening and closing (tray, settings, search, quick add, card), recorded; plus frame timing of the panel animations
+  const { ctx, page } = await open(DESKTOP, true);
+  await fly(page, 'Academics');
+  const frames = async (label, act) => {
+    await page.evaluate(() => {
+      window.__ft = [];
+      window.__lt = [];
+      window.__po?.disconnect();
+      try {
+        window.__po = new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__lt.push(Math.round(e.duration))));
+        window.__po.observe({ type: 'longtask' });
+      } catch {
+        /* Firefox: no longtask */
+      }
+      let last = performance.now();
+      const f = (t) => {
+        window.__ft.push(t - last);
+        last = t;
+        if (window.__ft.length < 40) requestAnimationFrame(f);
+      };
+      requestAnimationFrame(f);
+    });
+    await act();
+    await page.waitForTimeout(700);
+    const [ft, lt] = await page.evaluate(() => [window.__ft.slice(1), window.__lt]);
+    const s = [...ft].sort((a, b) => a - b);
+    console.log(`  ${label}: median ${s[s.length >> 1]?.toFixed(1)} ms, worst ${s[s.length - 1]?.toFixed(1)} ms over ${s.length} frames; long tasks: ${lt.join(', ') || 'none'}`);
+  };
+  await frames('tray open', () => page.click('.tray > .sq'));
+  await page.waitForTimeout(150);
+  await shot(page, 'motion-tray-mid-desktop');
+  await frames('tray close', () => page.click('.tray .ui4-x'));
+  await frames('settings open', () => page.click('.settings > .sq'));
+  await frames('settings close', () => page.click('.settings .ui4-x'));
+  await frames('settings open again', () => page.click('.settings > .sq'));
+  await frames('settings close again', () => page.click('.settings .ui4-x'));
+  await frames('search open', () => page.click('.search input'));
+  await page.keyboard.type('quiz');
+  await page.waitForTimeout(500);
+  await frames('search close', () => page.click('.search .ui4-x'));
+  const row = await firstRow(page);
+  if (row) {
+    await frames('card open', () => page.mouse.click(row.x - 40, row.y));
+    await shot(page, 'motion-card-desktop');
+    await frames('card close', () => page.click('.pcard .x'));
+  }
+  await saveVideo(ctx, 'menus-open-close');
+}
+
+if (want('phone')) {
+  const { ctx, page } = await open(PHONE);
+  await fly(page, 'Projects');
+  await shot(page, 'phone-sheets');
+  const spot = await idOf(page, 'Spotter');
+  const more = page.locator(`.msheet[data-place="${spot}"] .sh-ib[aria-label^="More"]`);
+  if (await more.count()) {
+    await more.tap();
+    await page.waitForTimeout(300);
+    await shot(page, 'phone-place-menu');
+    await page.keyboard.press('Escape');
+  }
+  await page.locator('.settings > .sq').tap();
+  await page.waitForTimeout(400);
+  await shot(page, 'phone-settings');
+  await page.locator('.settings .ui4-x').tap();
+  await page.locator('.tray > .sq').tap();
+  await page.waitForTimeout(400);
+  await shot(page, 'phone-tray');
+  await page.locator('.tray .ui4-x').tap();
+  await page.locator('.search input').tap();
+  await page.keyboard.type('brake');
+  await page.waitForTimeout(500);
+  await shot(page, 'phone-search');
+  await page.locator('.search .ui4-x').tap();
+  const row = await firstRow(page, spot);
+  if (row) {
+    await page.touchscreen.tap(row.x, row.y);
+    await page.waitForTimeout(600);
+    await shot(page, 'phone-card');
+  }
+  await ctx.close();
 }
 
 await browser.close();
