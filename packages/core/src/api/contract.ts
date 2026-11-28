@@ -1,0 +1,852 @@
+// The Atlas HTTP contract: zod schemas + inferred types for every entity, every route under /api, and
+// the SSE event union. Written first by P2-api; P2-web builds against it. Changes must be backward
+// compatible (add, never rename) and are logged in docs/P2-NOTES.md under "Contract changes".
+//
+// Conventions
+// - All routes live under `/api` (paths below are relative to it) and use the session cookie.
+//   Mutating routes (`csrf: true`) also need `Origin` = our own origin and `x-csrf-token` (from GET /me).
+// - Dates are ISO 8601 strings. Ids are UUIDs. World coordinates x/z are meters (same frame as the
+//   P1 layout); lat/lon are optional extras.
+// - Errors are `{ error: <code>, message?: string, fields?: Record<string,string[]> }`.
+// - Every successful node/link write returns `activityId` so the UI can offer "Undo".
+import { z } from 'zod';
+
+export const API_VERSION = 1;
+
+/* ------------------------------------------------------------------ primitives */
+
+export const uuid = z.string().uuid();
+export const isoDate = z.string().datetime({ offset: true });
+/** Who did it: `you` for the web app, later a token name (Claude, Codex, Importer...). */
+export const actor = z.string().min(1).max(64);
+export const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+export const NODE_KINDS = ['area', 'district', 'place', 'project', 'idea', 'task', 'note', 'someday', 'decision'] as const;
+export const nodeKind = z.enum(NODE_KINDS);
+export const nodeStatus = z.enum(['open', 'done', 'archived']);
+export const LINK_KINDS = ['related', 'supports', 'part_of', 'blocks', 'mentions'] as const;
+export const linkKind = z.enum(LINK_KINDS);
+export const linkState = z.enum(['approved', 'suggested', 'dismissed']);
+export const suggestionState = z.enum(['pending', 'approved', 'dismissed']);
+export const paletteId = z.enum(['day', 'golden', 'dusk', 'night']);
+export const placeView = z.enum(['cards', 'sheet']);
+/** Kinds that are places on the map (they have a `places` row with x/z). */
+export const PLACE_KINDS = ['area', 'district', 'place'] as const;
+export const placeKind = z.enum(PLACE_KINDS);
+export type NodeKind = z.infer<typeof nodeKind>;
+export type NodeStatus = z.infer<typeof nodeStatus>;
+export type LinkKind = z.infer<typeof linkKind>;
+export type LinkState = z.infer<typeof linkState>;
+export type SuggestionState = z.infer<typeof suggestionState>;
+export type PaletteId = z.infer<typeof paletteId>;
+export type PlaceView = z.infer<typeof placeView>;
+export type PlaceKind = z.infer<typeof placeKind>;
+
+/* ------------------------------------------------------------------ entities */
+
+export const node = z.object({
+  id: uuid,
+  kind: nodeKind,
+  title: z.string(),
+  bodyMd: z.string(),
+  status: nodeStatus.nullable(),
+  /** 0 (none) .. 3 (high) */
+  priority: z.number().int().min(0).max(3),
+  dueAt: isoDate.nullable(),
+  revisitAt: isoDate.nullable(),
+  /** Containment tree. Null only for areas. */
+  parentId: uuid.nullable(),
+  sort: z.number(),
+  /** Where its pin sits in the place scene (recipe slot name), if chosen. */
+  slot: z.string().nullable(),
+  createdBy: actor,
+  createdAt: isoDate,
+  updatedAt: isoDate,
+  deletedAt: isoDate.nullable(),
+});
+export type Node = z.infer<typeof node>;
+
+export const place = z.object({
+  nodeId: uuid,
+  x: z.number(),
+  z: z.number(),
+  lat: z.number().nullable(),
+  lon: z.number().nullable(),
+  footprintM: z.number().nullable(),
+  /** Stable slug, never reused (even after a delete). */
+  address: z.string(),
+  revealRadiusM: z.number().nullable(),
+  /** Areas: how far (m) the island grows around the anchor. */
+  growRadiusM: z.number().nullable(),
+  /** Place scene recipe id (e.g. `spotter`). */
+  scene: z.string().nullable(),
+  /** Kit / landmark model of the place itself (e.g. `market-hall`). */
+  kit: z.string().nullable(),
+  /** Uniform scale of the scene / model. */
+  scale: z.number().nullable(),
+  /** Label anchor if it is not the place itself, and its lift above the ground (m). */
+  labelX: z.number().nullable(),
+  labelZ: z.number().nullable(),
+  labelY: z.number().nullable(),
+  /** A custom (generated) asset, once one exists. */
+  assetId: uuid.nullable(),
+  placedBy: actor,
+});
+export type Place = z.infer<typeof place>;
+
+/** A step in a breadcrumb. */
+export const crumb = z.object({ id: uuid, title: z.string(), kind: nodeKind });
+export type Crumb = z.infer<typeof crumb>;
+
+/** A small description of any node (used for link ends, search hits, suggestions). */
+export const nodeRef = z.object({
+  id: uuid,
+  kind: nodeKind,
+  title: z.string(),
+  status: nodeStatus.nullable(),
+  parentId: uuid.nullable(),
+  deletedAt: isoDate.nullable(),
+  /** Nearest ancestor-or-self that is a place/district/area: where it sits on the map. */
+  placeId: uuid.nullable(),
+  /** Ancestors, outermost first (not including the node itself). */
+  breadcrumb: z.array(crumb),
+});
+export type NodeRef = z.infer<typeof nodeRef>;
+
+export const link = z.object({
+  id: uuid,
+  src: uuid,
+  dst: uuid,
+  kind: linkKind,
+  reason: z.string().nullable(),
+  state: linkState,
+  createdBy: actor,
+  createdAt: isoDate,
+  updatedAt: isoDate,
+  deletedAt: isoDate.nullable(),
+});
+export type Link = z.infer<typeof link>;
+
+export const source = z.object({
+  id: uuid,
+  nodeId: uuid,
+  tool: z.enum(['codex', 'claude', 'canvas', 'manual']),
+  sessionId: z.string().nullable(),
+  path: z.string().nullable(),
+  excerpt: z.string(),
+  url: z.string().nullable(),
+  at: isoDate,
+});
+export type Source = z.infer<typeof source>;
+
+export const revision = z.object({
+  id: uuid,
+  nodeId: uuid,
+  /** The node as it was after the change. */
+  snapshot: node,
+  /** What caused it: create | update | move | delete | restore | merge | revert | undo. */
+  reason: z.string(),
+  actor,
+  at: isoDate,
+});
+export type Revision = z.infer<typeof revision>;
+
+export const activity = z.object({
+  id: uuid,
+  seq: z.number().int(),
+  actor,
+  /** create | update | move | delete | restore | merge | link | unlink | revert | undo | approve | dismiss */
+  action: z.string(),
+  targetId: uuid.nullable(),
+  targetKind: nodeKind.nullable(),
+  targetTitle: z.string().nullable(),
+  /** Plain sentence, e.g. `added a task “Buy eggs”`. */
+  summary: z.string(),
+  /** Breadcrumb text of where it happened, e.g. `Projects › Tech district › Spotter`. */
+  where: z.string().nullable(),
+  /** True if POST /activity/:id/undo would work now (one of the last 20 actions, not yet undone). */
+  undoable: z.boolean(),
+  undoneAt: isoDate.nullable(),
+  at: isoDate,
+});
+export type Activity = z.infer<typeof activity>;
+
+/* ------------------------------------------------------------------ inputs (declared before the suggestion op uses them) */
+
+const title = z.string().trim().min(1).max(300);
+const bodyMd = z.string().max(200_000);
+
+/** Optional map placement for new area/district/place nodes (P2: defaults to the parent's spot). */
+export const placeInput = z.object({
+  x: z.number().optional(),
+  z: z.number().optional(),
+  address: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]*$/)
+    .max(80)
+    .optional(),
+  scene: z.string().max(64).nullish(),
+  kit: z.string().max(64).nullish(),
+  scale: z.number().positive().nullish(),
+  growRadiusM: z.number().positive().nullish(),
+  footprintM: z.number().positive().nullish(),
+});
+export type PlaceInput = z.infer<typeof placeInput>;
+
+export const createNodeInput = z.object({
+  /** Offline clients choose the id so later queued ops can refer to it. */
+  id: uuid.optional(),
+  kind: nodeKind,
+  title,
+  bodyMd: bodyMd.optional(),
+  /** Defaults to `open` for tasks, null otherwise. */
+  status: nodeStatus.nullish(),
+  priority: z.number().int().min(0).max(3).optional(),
+  dueAt: isoDate.nullish(),
+  revisitAt: isoDate.nullish(),
+  /** Required for everything except areas. */
+  parentId: uuid.nullish(),
+  sort: z.number().optional(),
+  slot: z.string().max(64).nullish(),
+  place: placeInput.optional(),
+});
+export type CreateNodeInput = z.input<typeof createNodeInput>;
+
+export const updateNodeInput = z
+  .object({
+    title: title.optional(),
+    bodyMd: bodyMd.optional(),
+    status: nodeStatus.nullable().optional(),
+    priority: z.number().int().min(0).max(3).optional(),
+    dueAt: isoDate.nullable().optional(),
+    revisitAt: isoDate.nullable().optional(),
+    sort: z.number().optional(),
+    slot: z.string().max(64).nullable().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: 'Nothing to change' });
+export type UpdateNodeInput = z.input<typeof updateNodeInput>;
+
+export const moveNodeInput = z.object({
+  /** New home. Null only for areas. */
+  parentId: uuid.nullable(),
+  sort: z.number().optional(),
+  /** For places: where the user dropped it on the map. */
+  x: z.number().optional(),
+  z: z.number().optional(),
+});
+export type MoveNodeInput = z.infer<typeof moveNodeInput>;
+
+export const mergeNodesInput = z.object({ keep: uuid, merge: z.array(uuid).min(1).max(50) });
+export type MergeNodesInput = z.infer<typeof mergeNodesInput>;
+
+export const createLinkInput = z.object({
+  id: uuid.optional(),
+  src: uuid,
+  dst: uuid,
+  kind: linkKind.default('related'),
+  reason: z.string().max(500).nullish(),
+});
+export type CreateLinkInput = z.input<typeof createLinkInput>;
+
+/* ------------------------------------------------------------------ suggestions */
+
+/** The exact operation a suggestion applies when approved. */
+export const suggestionOp = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('create_node'), node: createNodeInput }),
+  z.object({ op: z.literal('update_node'), id: uuid, patch: updateNodeInput }),
+  z.object({ op: z.literal('move_node'), id: uuid, move: moveNodeInput }),
+  z.object({ op: z.literal('link'), link: createLinkInput }),
+  z.object({ op: z.literal('merge'), keep: uuid, merge: z.array(uuid).min(1) }),
+]);
+export type SuggestionOp = z.input<typeof suggestionOp>;
+
+export const suggestion = z.object({
+  id: uuid,
+  op: suggestionOp,
+  /** Plain one-line title of what it would do (what the tray shows). */
+  title: z.string(),
+  reason: z.string(),
+  /** Where the idea came from (a session, a Canvas item...). */
+  sourceRef: z.string().nullable(),
+  createdBy: actor,
+  state: suggestionState,
+  createdAt: isoDate,
+  resolvedAt: isoDate.nullable(),
+  /** The nodes the op touches, so the map can preview it on hover. */
+  refs: z.array(nodeRef),
+});
+export type Suggestion = z.infer<typeof suggestion>;
+
+export const settings = z.object({
+  palette: paletteId,
+  primary: hexColor,
+  secondary: hexColor,
+  placeView,
+  updatedAt: isoDate,
+});
+export type Settings = z.infer<typeof settings>;
+export const settingsPatch = z.object({
+  palette: paletteId.optional(),
+  primary: hexColor.optional(),
+  secondary: hexColor.optional(),
+  placeView: placeView.optional(),
+});
+export type SettingsPatch = z.infer<typeof settingsPatch>;
+
+/* ------------------------------------------------------------------ world */
+
+export const worldSnippet = z.object({
+  id: uuid,
+  title: z.string(),
+  /** First line of the body, plain text. */
+  snippet: z.string(),
+  type: z.enum(['note', 'task']),
+  /** The place/district/area it sits in. */
+  placeId: uuid,
+  updatedAt: isoDate,
+});
+export type WorldSnippet = z.infer<typeof worldSnippet>;
+
+export const worldPlace = z.object({
+  id: uuid,
+  kind: placeKind,
+  name: z.string(),
+  /** First line of the node's body (a short description). */
+  subtitle: z.string(),
+  parentId: uuid.nullable(),
+  x: z.number(),
+  z: z.number(),
+  lat: z.number().nullable(),
+  lon: z.number().nullable(),
+  address: z.string(),
+  scene: z.string().nullable(),
+  kit: z.string().nullable(),
+  scale: z.number().nullable(),
+  growRadiusM: z.number().nullable(),
+  footprintM: z.number().nullable(),
+  labelX: z.number().nullable(),
+  labelZ: z.number().nullable(),
+  labelY: z.number().nullable(),
+  /** Notes and tasks directly in this place. */
+  counts: z.object({ notes: z.number().int(), openTasks: z.number().int(), doneTasks: z.number().int() }),
+  /** Same, for this place and everything under it (areas/districts). */
+  subtree: z.object({ notes: z.number().int(), openTasks: z.number().int() }),
+  /** Latest notes and tasks in the subtree, newest first, at most 3 (for hover snippets). */
+  recent: z.array(worldSnippet),
+});
+export type WorldPlace = z.infer<typeof worldPlace>;
+
+export const worldLandmark = z.object({
+  id: uuid,
+  asset: z.string(),
+  /** Clicking the model selects this node. */
+  ownerId: uuid,
+  x: z.number(),
+  z: z.number(),
+  lat: z.number().nullable(),
+  lon: z.number().nullable(),
+  scale: z.number().nullable(),
+  /** Radians (three.js rotY). */
+  heading: z.number().nullable(),
+});
+export type WorldLandmark = z.infer<typeof worldLandmark>;
+
+export const worldPin = z.object({
+  /** The note/task node id. */
+  id: uuid,
+  placeId: uuid,
+  slot: z.string().nullable(),
+  title: z.string(),
+  snippet: z.string(),
+  type: z.enum(['note', 'task']),
+  done: z.boolean(),
+  updatedAt: isoDate,
+});
+export type WorldPin = z.infer<typeof worldPin>;
+
+export const worldLink = z.object({
+  /** Place-level ends (the nearest place/district/area of each end of the link). */
+  from: uuid,
+  to: uuid,
+  /** How many links join the two. */
+  count: z.number().int(),
+  /** The first of them, for navigation. */
+  linkId: uuid,
+});
+export type WorldLink = z.infer<typeof worldLink>;
+
+export const worldData = z.object({
+  places: z.array(worldPlace),
+  landmarks: z.array(worldLandmark),
+  pins: z.array(worldPin),
+  links: z.array(worldLink),
+  /** Area ids that have grown land, in the order they were added. */
+  grown: z.array(uuid),
+  counts: z.object({ places: z.number().int(), notes: z.number().int(), openTasks: z.number().int(), suggestions: z.number().int() }),
+  /** Last SSE seq at the time of the snapshot: events after it are newer. */
+  seq: z.number().int(),
+  generatedAt: isoDate,
+});
+export type WorldData = z.infer<typeof worldData>;
+
+/* ------------------------------------------------------------------ node routes: outputs */
+
+export const mutationResult = z.object({
+  node: node,
+  place: place.nullable(),
+  /** Ids of every node the write touched (descendants of a delete/restore, etc.), including `node`. */
+  affected: z.array(uuid),
+  /** The activity row this write made (use it for Undo). Null if nothing changed. */
+  activityId: uuid.nullable(),
+});
+export type MutationResult = z.infer<typeof mutationResult>;
+
+export const linkResult = z.object({
+  link: link,
+  /** False if an identical live link already existed (nothing was written). */
+  created: z.boolean(),
+  activityId: uuid.nullable(),
+});
+export type LinkResult = z.infer<typeof linkResult>;
+
+export const mergeResult = z.object({
+  node: node,
+  merged: z.array(uuid),
+  activityId: uuid.nullable(),
+});
+export type MergeResult = z.infer<typeof mergeResult>;
+
+export const nodeDetail = z.object({
+  node: node,
+  place: place.nullable(),
+  breadcrumb: z.array(crumb),
+  /** Live descendants down to `depth` levels (flat; use parentId to nest). */
+  children: z.array(node),
+  /** Place rows of the node and of the returned children that are places. */
+  places: z.array(place),
+  /** Live links touching the node or any returned child. */
+  links: z.array(link),
+  /** Both ends of every link, by id (title, kind, breadcrumb, map place). */
+  refs: z.record(nodeRef),
+  sources: z.array(source),
+});
+export type NodeDetail = z.infer<typeof nodeDetail>;
+
+export const nodeList = z.object({ nodes: z.array(node), nextCursor: z.string().nullable() });
+export type NodeList = z.infer<typeof nodeList>;
+
+/* ------------------------------------------------------------------ search + placement */
+
+export const searchResult = z.object({
+  id: uuid,
+  kind: nodeKind,
+  title: z.string(),
+  /** A short excerpt around the match (plain text). */
+  snippet: z.string(),
+  status: nodeStatus.nullable(),
+  score: z.number(),
+  /** Why it is in the list: a text match, a fuzzy title match, or a link from a match. */
+  via: z.enum(['text', 'title', 'link']),
+  /** For `via: link`: the title of the match it is linked from. */
+  viaTitle: z.string().nullable(),
+  breadcrumb: z.array(crumb),
+  /** The place/district/area to highlight on the map. */
+  placeId: uuid.nullable(),
+  updatedAt: isoDate,
+});
+export type SearchResult = z.infer<typeof searchResult>;
+
+export const homeSuggestion = z.object({
+  nodeId: uuid,
+  title: z.string(),
+  kind: nodeKind,
+  breadcrumb: z.array(crumb),
+  /** Plain reason, e.g. `Mentions “voice”; Spotter holds your voice work`. */
+  reason: z.string(),
+  /** 0..1 */
+  score: z.number(),
+});
+export type HomeSuggestion = z.infer<typeof homeSuggestion>;
+
+export const linkSuggestion = z.object({
+  nodeId: uuid,
+  title: z.string(),
+  kind: nodeKind,
+  breadcrumb: z.array(crumb),
+  linkKind: linkKind,
+  reason: z.string(),
+  score: z.number(),
+});
+export type LinkSuggestion = z.infer<typeof linkSuggestion>;
+
+export const suggestHomeInput = z.object({
+  text: z.string().trim().min(1).max(2000),
+  kind: z.enum(['note', 'task', 'idea', 'project', 'decision', 'someday']).default('note'),
+});
+export type SuggestHomeInput = z.input<typeof suggestHomeInput>;
+export const suggestHomeResult = z.object({
+  /** Null only if there are no places yet. */
+  home: homeSuggestion.nullable(),
+  /** Up to 2 other homes. */
+  alternates: z.array(homeSuggestion).max(2),
+  /** Up to 3 existing items worth linking. */
+  links: z.array(linkSuggestion).max(3),
+});
+export type SuggestHomeResult = z.infer<typeof suggestHomeResult>;
+
+/* ------------------------------------------------------------------ sync (offline outbox) */
+
+const opId = z.string().min(8).max(80);
+export const syncOp = z.discriminatedUnion('op', [
+  z.object({ opId, op: z.literal('create_node'), node: createNodeInput }),
+  z.object({ opId, op: z.literal('update_node'), id: uuid, patch: updateNodeInput }),
+  z.object({ opId, op: z.literal('move_node'), id: uuid, move: moveNodeInput }),
+  z.object({ opId, op: z.literal('delete_node'), id: uuid }),
+  z.object({ opId, op: z.literal('restore_node'), id: uuid }),
+  z.object({ opId, op: z.literal('create_link'), link: createLinkInput }),
+  z.object({ opId, op: z.literal('delete_link'), id: uuid }),
+]);
+export type SyncOp = z.input<typeof syncOp>;
+
+export const syncBody = z.object({ ops: z.array(syncOp).min(1).max(200) });
+export type SyncBody = z.input<typeof syncBody>;
+
+export const syncOpResult = z.object({
+  opId: z.string(),
+  /** ok: applied now. duplicate: this opId was applied before (same result returned). error: not applied. */
+  status: z.enum(['ok', 'duplicate', 'error']),
+  result: z.union([mutationResult, linkResult]).nullable(),
+  error: z.object({ code: z.string(), message: z.string() }).nullable(),
+});
+export type SyncOpResult = z.infer<typeof syncOpResult>;
+export const syncResult = z.object({ results: z.array(syncOpResult), serverTime: isoDate });
+export type SyncResult = z.infer<typeof syncResult>;
+
+/* ------------------------------------------------------------------ activity, suggestions, account */
+
+export const activityList = z.object({ activity: z.array(activity) });
+export const undoResult = z.object({
+  /** The action that was undone (now `undoneAt` is set). */
+  undone: activity,
+  /** The new activity row that records the undo. */
+  activity: activity,
+  affected: z.array(uuid),
+});
+export type UndoResult = z.infer<typeof undoResult>;
+
+export const suggestionList = z.object({ suggestions: z.array(suggestion), pendingCount: z.number().int() });
+export type SuggestionList = z.infer<typeof suggestionList>;
+export const suggestionResult = z.object({ suggestion, activityId: uuid.nullable() });
+export type SuggestionResult = z.infer<typeof suggestionResult>;
+
+export const changePasswordInput = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: z.string().min(10, 'At least 10 characters').max(200),
+});
+export type ChangePasswordInput = z.infer<typeof changePasswordInput>;
+
+export const sessionInfo = z.object({
+  /** Opaque id (safe to show); pass it to DELETE /sessions/:id. */
+  id: z.string(),
+  userAgent: z.string().nullable(),
+  createdAt: isoDate,
+  lastSeenAt: isoDate,
+  current: z.boolean(),
+});
+export type SessionInfo = z.infer<typeof sessionInfo>;
+
+export const meResponse = z.object({
+  setupRequired: z.boolean(),
+  user: z.object({ id: uuid, username: z.string() }).nullable(),
+  csrfToken: z.string().nullable(),
+});
+export const okResponse = z.object({ ok: z.literal(true) });
+export const errorResponse = z.object({
+  error: z.string(),
+  message: z.string().optional(),
+  fields: z.record(z.array(z.string())).optional(),
+  retryAfter: z.number().optional(),
+});
+export type ErrorResponse = z.infer<typeof errorResponse>;
+
+/* ------------------------------------------------------------------ SSE events */
+
+const base = { seq: z.number().int(), at: isoDate, actor };
+export const NODE_EVENT_OPS = ['created', 'updated', 'moved', 'deleted', 'restored', 'merged', 'reverted'] as const;
+
+export const sseEvent = z.discriminatedUnion('type', [
+  /** Sent first on every connection. `seq` is the newest event so far. */
+  z.object({ ...base, type: z.literal('hello') }),
+  /** A node changed. `node` is the full row after the change; `affected` lists cascaded ids. */
+  z.object({
+    ...base,
+    type: z.literal('node'),
+    op: z.enum(NODE_EVENT_OPS),
+    node,
+    place: place.nullable(),
+    affected: z.array(uuid),
+  }),
+  /** A place row changed on its own (moved on the map, restyled). */
+  z.object({ ...base, type: z.literal('place'), place, node }),
+  z.object({ ...base, type: z.literal('link'), op: z.enum(['created', 'deleted', 'restored']), link }),
+  z.object({ ...base, type: z.literal('suggestion'), op: z.enum(['created', 'approved', 'dismissed']), suggestion }),
+  z.object({ ...base, type: z.literal('activity'), activity }),
+  z.object({ ...base, type: z.literal('settings'), settings }),
+  /** The server cannot replay what you missed: refetch (GET /world, open cards). */
+  z.object({ ...base, type: z.literal('resync') }),
+]);
+export type SseEvent = z.infer<typeof sseEvent>;
+export type SseEventType = SseEvent['type'];
+/** Events a service emits (the bus fills in seq and at). */
+export type NewSseEvent = SseEvent extends infer E ? (E extends unknown ? Omit<E, 'seq' | 'at'> : never) : never;
+
+/* ------------------------------------------------------------------ route registry */
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export interface RouteDef {
+  method: HttpMethod;
+  /** Relative to /api. `:name` segments are filled from `params`. */
+  path: string;
+  /** Needs a signed-in session. */
+  auth: boolean;
+  /** Needs Origin + x-csrf-token. */
+  csrf: boolean;
+  params?: z.ZodTypeAny;
+  query?: z.ZodTypeAny;
+  body?: z.ZodTypeAny;
+  res: z.ZodTypeAny;
+  /** Server-sent events (the client uses `subscribe`, not `call`). */
+  stream?: true;
+}
+
+const idParam = z.object({ id: uuid });
+const csvOf = <T extends z.ZodTypeAny>(item: T) =>
+  z
+    .string()
+    .transform((s) =>
+      s
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(item));
+
+export const routes = {
+  /* existing auth routes (P0) */
+  health: { method: 'GET', path: '/health', auth: false, csrf: false, res: z.object({ ok: z.boolean() }) },
+  me: { method: 'GET', path: '/me', auth: false, csrf: false, res: meResponse },
+  setup: {
+    method: 'POST',
+    path: '/setup',
+    auth: false,
+    csrf: true,
+    body: z.object({ setupCode: z.string(), username: z.string(), password: z.string() }),
+    res: okResponse,
+  },
+  login: {
+    method: 'POST',
+    path: '/login',
+    auth: false,
+    csrf: true,
+    body: z.object({ username: z.string(), password: z.string() }),
+    res: okResponse,
+  },
+  logout: { method: 'POST', path: '/logout', auth: true, csrf: true, res: okResponse },
+
+  /* world */
+  world: { method: 'GET', path: '/world', auth: true, csrf: false, res: worldData },
+
+  /* nodes */
+  listNodes: {
+    method: 'GET',
+    path: '/nodes',
+    auth: true,
+    csrf: false,
+    query: z.object({
+      parentId: uuid.optional(),
+      kinds: csvOf(nodeKind).optional(),
+      status: nodeStatus.optional(),
+      /** `1` returns only soft-deleted nodes (trash). */
+      deleted: z.enum(['0', '1']).optional(),
+      limit: z.coerce.number().int().min(1).max(200).optional(),
+      cursor: z.string().optional(),
+    }),
+    res: nodeList,
+  },
+  getNode: {
+    method: 'GET',
+    path: '/nodes/:id',
+    auth: true,
+    csrf: false,
+    params: idParam,
+    query: z.object({ depth: z.coerce.number().int().min(0).max(3).optional() }),
+    res: nodeDetail,
+  },
+  createNode: { method: 'POST', path: '/nodes', auth: true, csrf: true, body: createNodeInput, res: mutationResult },
+  mergeNodes: { method: 'POST', path: '/nodes/merge', auth: true, csrf: true, body: mergeNodesInput, res: mergeResult },
+  patchNode: {
+    method: 'PATCH',
+    path: '/nodes/:id',
+    auth: true,
+    csrf: true,
+    params: idParam,
+    body: updateNodeInput,
+    res: mutationResult,
+  },
+  moveNode: {
+    method: 'POST',
+    path: '/nodes/:id/move',
+    auth: true,
+    csrf: true,
+    params: idParam,
+    body: moveNodeInput,
+    res: mutationResult,
+  },
+  deleteNode: { method: 'DELETE', path: '/nodes/:id', auth: true, csrf: true, params: idParam, res: mutationResult },
+  restoreNode: {
+    method: 'POST',
+    path: '/nodes/:id/restore',
+    auth: true,
+    csrf: true,
+    params: idParam,
+    res: mutationResult,
+  },
+  listRevisions: {
+    method: 'GET',
+    path: '/nodes/:id/revisions',
+    auth: true,
+    csrf: false,
+    params: idParam,
+    res: z.object({ revisions: z.array(revision) }),
+  },
+  restoreRevision: {
+    method: 'POST',
+    path: '/nodes/:id/revisions/:rev/restore',
+    auth: true,
+    csrf: true,
+    params: z.object({ id: uuid, rev: uuid }),
+    res: mutationResult,
+  },
+
+  /* links */
+  createLink: { method: 'POST', path: '/links', auth: true, csrf: true, body: createLinkInput, res: linkResult },
+  deleteLink: {
+    method: 'DELETE',
+    path: '/links/:id',
+    auth: true,
+    csrf: true,
+    params: idParam,
+    res: z.object({ link: link, activityId: uuid.nullable() }),
+  },
+
+  /* search + placement */
+  search: {
+    method: 'GET',
+    path: '/search',
+    auth: true,
+    csrf: false,
+    query: z.object({
+      q: z.string().max(200),
+      types: csvOf(nodeKind).optional(),
+      under: uuid.optional(),
+      limit: z.coerce.number().int().min(1).max(50).optional(),
+    }),
+    res: z.object({ results: z.array(searchResult) }),
+  },
+  suggestHome: {
+    method: 'POST',
+    path: '/suggest-home',
+    auth: true,
+    csrf: true,
+    body: suggestHomeInput,
+    res: suggestHomeResult,
+  },
+
+  /* activity */
+  activity: {
+    method: 'GET',
+    path: '/activity',
+    auth: true,
+    csrf: false,
+    query: z.object({ since: isoDate.optional(), limit: z.coerce.number().int().min(1).max(200).optional() }),
+    res: activityList,
+  },
+  undo: { method: 'POST', path: '/activity/:id/undo', auth: true, csrf: true, params: idParam, res: undoResult },
+
+  /* suggestions */
+  listSuggestions: {
+    method: 'GET',
+    path: '/suggestions',
+    auth: true,
+    csrf: false,
+    query: z.object({ state: suggestionState.optional() }),
+    res: suggestionList,
+  },
+  approveSuggestion: {
+    method: 'POST',
+    path: '/suggestions/:id/approve',
+    auth: true,
+    csrf: true,
+    params: idParam,
+    res: suggestionResult,
+  },
+  dismissSuggestion: {
+    method: 'POST',
+    path: '/suggestions/:id/dismiss',
+    auth: true,
+    csrf: true,
+    params: idParam,
+    res: suggestionResult,
+  },
+
+  /* settings */
+  getSettings: { method: 'GET', path: '/settings', auth: true, csrf: false, res: settings },
+  putSettings: { method: 'PUT', path: '/settings', auth: true, csrf: true, body: settingsPatch, res: settings },
+
+  /* account */
+  changePassword: {
+    method: 'POST',
+    path: '/account/password',
+    auth: true,
+    csrf: true,
+    body: changePasswordInput,
+    res: okResponse,
+  },
+  listSessions: {
+    method: 'GET',
+    path: '/sessions',
+    auth: true,
+    csrf: false,
+    res: z.object({ sessions: z.array(sessionInfo) }),
+  },
+  deleteSession: {
+    method: 'DELETE',
+    path: '/sessions/:id',
+    auth: true,
+    csrf: true,
+    params: z.object({ id: z.string().min(1).max(128) }),
+    res: okResponse,
+  },
+
+  /* live + offline */
+  events: { method: 'GET', path: '/events', auth: true, csrf: false, res: sseEvent, stream: true },
+  sync: { method: 'POST', path: '/sync', auth: true, csrf: true, body: syncBody, res: syncResult },
+} as const satisfies Record<string, RouteDef>;
+
+export type Routes = typeof routes;
+export type RouteName = keyof Routes;
+type In<S> = S extends z.ZodTypeAny ? z.input<S> : undefined;
+type Out<S> = S extends z.ZodTypeAny ? z.output<S> : undefined;
+/** What a caller sends for a route (params, query, body). */
+export type RouteRequest<K extends RouteName> = {
+  params: In<Routes[K] extends { params: infer P } ? P : undefined>;
+  query: In<Routes[K] extends { query: infer Q } ? Q : undefined>;
+  body: In<Routes[K] extends { body: infer B } ? B : undefined>;
+};
+/** What the server parses (after transforms and defaults). */
+export type RouteInput<K extends RouteName> = {
+  params: Out<Routes[K] extends { params: infer P } ? P : undefined>;
+  query: Out<Routes[K] extends { query: infer Q } ? Q : undefined>;
+  body: Out<Routes[K] extends { body: infer B } ? B : undefined>;
+};
+export type RouteResponse<K extends RouteName> = z.output<Routes[K]['res']>;

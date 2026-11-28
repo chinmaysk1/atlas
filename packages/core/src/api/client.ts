@@ -1,0 +1,319 @@
+// Typed client for the Atlas API. The web app uses only this. Works anywhere `fetch` does (browser, Node,
+// or `app.request` in tests). Adds the CSRF token to writes (fetching it from GET /me when needed) and
+// turns error responses into `ApiError`.
+import type { z } from 'zod';
+import {
+  routes,
+  sseEvent,
+  type Activity,
+  type ChangePasswordInput,
+  type CreateLinkInput,
+  type CreateNodeInput,
+  type LinkResult,
+  type MergeResult,
+  type MoveNodeInput,
+  type MutationResult,
+  type NodeDetail,
+  type NodeList,
+  type RouteName,
+  type RouteRequest,
+  type RouteResponse,
+  type SearchResult,
+  type SessionInfo,
+  type Settings,
+  type SettingsPatch,
+  type SseEvent,
+  type SuggestHomeResult,
+  type Suggestion,
+  type SuggestionList,
+  type SyncOp,
+  type SyncResult,
+  type UndoResult,
+  type UpdateNodeInput,
+  type WorldData,
+  type Revision,
+  type NodeKind,
+} from './contract';
+
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+export interface ClientOptions {
+  /** Extra headers on every request (tests send `origin` and `cookie` here). */
+  headers?: Record<string, string>;
+  /** Parse every response with its zod schema (off by default). */
+  validate?: boolean;
+  /** A CSRF token you already have (from GET /me). */
+  csrfToken?: string | null;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message?: string,
+    readonly fields?: Record<string, string[]>,
+    readonly retryAfter?: number,
+  ) {
+    super(message ?? code);
+    this.name = 'ApiError';
+  }
+  /** True for network-level failures too (status 0): the caller should queue the write offline. */
+  get isNetwork() {
+    return this.status === 0;
+  }
+}
+
+export interface SubscribeOptions {
+  /** Resume after this event seq (sent as Last-Event-ID). */
+  lastEventId?: number;
+  /** Called each time the stream opens. `reconnected` is true after a drop: refetch what you cache. */
+  onOpen?: (info: { reconnected: boolean }) => void;
+  /** Called when the stream drops (it will retry unless you unsubscribed). */
+  onClose?: (error?: unknown) => void;
+  /** Validate every event with zod (off by default). */
+  validate?: boolean;
+  /** Stop reconnecting (default true). */
+  reconnect?: boolean;
+}
+
+/** Minimal Server-Sent Events parser: feed it text chunks, get complete messages. */
+export function createSseParser(onMessage: (m: { id?: string; event: string; data: string }) => void) {
+  let buf = '';
+  let id: string | undefined;
+  let event = 'message';
+  let data: string[] = [];
+  const flush = () => {
+    if (data.length) onMessage({ id, event, data: data.join('\n') });
+    event = 'message';
+    data = [];
+  };
+  return {
+    push(text: string) {
+      buf += text;
+      let i: number;
+      while ((i = buf.search(/\r\n|\n|\r/)) >= 0) {
+        const line = buf.slice(0, i);
+        const eol = buf.slice(i).startsWith('\r\n') ? 2 : 1;
+        // a lone \r at the very end may be half of \r\n: wait for more
+        if (eol === 1 && buf[i] === '\r' && i + 1 === buf.length) return;
+        buf = buf.slice(i + eol);
+        if (line === '') flush();
+        else if (line.startsWith(':')) continue;
+        else {
+          const c = line.indexOf(':');
+          const field = c < 0 ? line : line.slice(0, c);
+          let value = c < 0 ? '' : line.slice(c + 1);
+          if (value.startsWith(' ')) value = value.slice(1);
+          if (field === 'data') data.push(value);
+          else if (field === 'event') event = value;
+          else if (field === 'id') id = value;
+        }
+      }
+    },
+  };
+}
+
+const IDLE_MS = 70_000; // the server pings every 25 s
+
+export function createClient(fetchImpl: FetchLike, base = '', options: ClientOptions = {}) {
+  let csrf: string | null = options.csrfToken ?? null;
+  const api = `${base.replace(/\/$/, '')}/api`;
+
+  async function raw(name: RouteName, req: { params?: unknown; query?: unknown; body?: unknown }): Promise<Response> {
+    const def = routes[name] as (typeof routes)[RouteName];
+    let path: string = def.path;
+    for (const [k, v] of Object.entries((req.params ?? {}) as Record<string, string>)) {
+      path = path.replace(`:${k}`, encodeURIComponent(v));
+    }
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries((req.query ?? {}) as Record<string, unknown>)) {
+      if (v === undefined || v === null || v === '') continue;
+      qs.set(k, Array.isArray(v) ? v.join(',') : String(v));
+    }
+    const url = `${api}${path}${qs.size ? `?${qs}` : ''}`;
+    const headers: Record<string, string> = { accept: 'application/json', ...options.headers };
+    const init: RequestInit = { method: def.method, headers, credentials: 'same-origin' };
+    if (def.csrf) {
+      if (!csrf && name !== 'login' && name !== 'setup') await me();
+      if (csrf) headers['x-csrf-token'] = csrf;
+    }
+    if (req.body !== undefined) {
+      headers['content-type'] = 'application/json';
+      init.body = JSON.stringify(req.body);
+    }
+    try {
+      return await fetchImpl(url, init);
+    } catch (err) {
+      throw new ApiError(0, 'network', err instanceof Error ? err.message : 'Network error');
+    }
+  }
+
+  async function call<K extends RouteName>(name: K, req: Partial<RouteRequest<K>> = {}): Promise<RouteResponse<K>> {
+    let res = await raw(name, req);
+    if (res.status === 403 && routes[name].csrf && name !== 'login' && name !== 'setup') {
+      const body = (await res.clone().json().catch(() => null)) as { error?: string } | null;
+      if (body?.error === 'bad_csrf') {
+        csrf = null;
+        await me();
+        res = await raw(name, req);
+      }
+    }
+    const text = await res.text();
+    let json: unknown = null;
+    if (text) {
+      try {
+        json = JSON.parse(text);
+      } catch {
+        /* not JSON */
+      }
+    }
+    if (!res.ok) {
+      const e = (json ?? {}) as { error?: string; message?: string; fields?: Record<string, string[]>; retryAfter?: number };
+      throw new ApiError(res.status, e.error ?? `http_${res.status}`, e.message, e.fields, e.retryAfter);
+    }
+    if (options.validate) return (routes[name].res as z.ZodTypeAny).parse(json) as RouteResponse<K>;
+    return json as RouteResponse<K>;
+  }
+
+  async function me() {
+    const m = await call('me');
+    csrf = m.csrfToken;
+    return m;
+  }
+
+  const client = {
+    /** Generic typed call by route name (the methods below are thin wrappers). */
+    call,
+    /** The current CSRF token, if known. */
+    get csrfToken() {
+      return csrf;
+    },
+    setCsrfToken(t: string | null) {
+      csrf = t;
+    },
+
+    health: () => call('health'),
+    me,
+    setup: (body: { setupCode: string; username: string; password: string }) => call('setup', { body }),
+    login: async (body: { username: string; password: string }) => {
+      const r = await call('login', { body });
+      csrf = null; // new session, new token
+      return r;
+    },
+    logout: async () => {
+      const r = await call('logout');
+      csrf = null;
+      return r;
+    },
+
+    world: (): Promise<WorldData> => call('world'),
+
+    listNodes: (q: { parentId?: string; kinds?: NodeKind[]; status?: 'open' | 'done' | 'archived'; deleted?: boolean; limit?: number; cursor?: string } = {}): Promise<NodeList> =>
+      call('listNodes', { query: { ...q, kinds: q.kinds?.join(','), deleted: q.deleted === undefined ? undefined : q.deleted ? '1' : '0' } }),
+    getNode: (id: string, depth = 1): Promise<NodeDetail> => call('getNode', { params: { id }, query: { depth } }),
+    createNode: (body: CreateNodeInput): Promise<MutationResult> => call('createNode', { body }),
+    patchNode: (id: string, body: UpdateNodeInput): Promise<MutationResult> => call('patchNode', { params: { id }, body }),
+    moveNode: (id: string, body: MoveNodeInput): Promise<MutationResult> => call('moveNode', { params: { id }, body }),
+    deleteNode: (id: string): Promise<MutationResult> => call('deleteNode', { params: { id } }),
+    restoreNode: (id: string): Promise<MutationResult> => call('restoreNode', { params: { id } }),
+    mergeNodes: (keep: string, merge: string[]): Promise<MergeResult> => call('mergeNodes', { body: { keep, merge } }),
+    listRevisions: async (id: string): Promise<Revision[]> => (await call('listRevisions', { params: { id } })).revisions,
+    restoreRevision: (id: string, rev: string): Promise<MutationResult> => call('restoreRevision', { params: { id, rev } }),
+
+    createLink: (body: CreateLinkInput): Promise<LinkResult> => call('createLink', { body }),
+    deleteLink: (id: string) => call('deleteLink', { params: { id } }),
+
+    search: async (q: string, o: { types?: NodeKind[]; under?: string; limit?: number } = {}): Promise<SearchResult[]> =>
+      (await call('search', { query: { q, types: o.types?.join(','), under: o.under, limit: o.limit } })).results,
+    suggestHome: (text: string, kind: 'note' | 'task' | 'idea' | 'project' | 'decision' | 'someday' = 'note'): Promise<SuggestHomeResult> =>
+      call('suggestHome', { body: { text, kind } }),
+
+    activity: async (o: { since?: string; limit?: number } = {}): Promise<Activity[]> => (await call('activity', { query: o })).activity,
+    undo: (id: string): Promise<UndoResult> => call('undo', { params: { id } }),
+
+    listSuggestions: (state?: 'pending' | 'approved' | 'dismissed'): Promise<SuggestionList> => call('listSuggestions', { query: { state } }),
+    approveSuggestion: (id: string) => call('approveSuggestion', { params: { id } }),
+    dismissSuggestion: (id: string) => call('dismissSuggestion', { params: { id } }),
+
+    getSettings: (): Promise<Settings> => call('getSettings'),
+    putSettings: (body: SettingsPatch): Promise<Settings> => call('putSettings', { body }),
+
+    changePassword: (body: ChangePasswordInput) => call('changePassword', { body }),
+    listSessions: async (): Promise<SessionInfo[]> => (await call('listSessions')).sessions,
+    deleteSession: (id: string) => call('deleteSession', { params: { id } }),
+
+    /** Sends an offline outbox batch. Safe to replay: each op carries its own `opId`. */
+    sync: (ops: SyncOp[]): Promise<SyncResult> => call('sync', { body: { ops } }),
+
+    /**
+     * Opens the live event stream and keeps it open (reconnects with backoff, resumes from the last
+     * seen event). Returns a function that closes it.
+     */
+    subscribe(onEvent: (e: SseEvent) => void, o: SubscribeOptions = {}): () => void {
+      let stopped = false;
+      let lastId = o.lastEventId;
+      let attempt = 0;
+      let opened = false;
+      let current: AbortController | null = null;
+
+      const run = async () => {
+        while (!stopped) {
+          const ac = new AbortController();
+          current = ac;
+          let idle: ReturnType<typeof setTimeout> | undefined;
+          const bump = () => {
+            clearTimeout(idle);
+            idle = setTimeout(() => ac.abort(), IDLE_MS);
+          };
+          let failure: unknown;
+          try {
+            const headers: Record<string, string> = { accept: 'text/event-stream', ...options.headers };
+            if (lastId !== undefined) headers['last-event-id'] = String(lastId);
+            const res = await fetchImpl(`${api}/events`, { headers, credentials: 'same-origin', signal: ac.signal });
+            if (!res.ok || !res.body) throw new ApiError(res.status, `http_${res.status}`);
+            attempt = 0;
+            o.onOpen?.({ reconnected: opened });
+            opened = true;
+            bump();
+            const reader = res.body.getReader();
+            const dec = new TextDecoder();
+            const parser = createSseParser((m) => {
+              if (m.id !== undefined && /^\d+$/.test(m.id)) lastId = Number(m.id);
+              try {
+                const ev = JSON.parse(m.data) as SseEvent;
+                onEvent(o.validate ? sseEvent.parse(ev) : ev);
+              } catch {
+                /* ignore a malformed message */
+              }
+            });
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              bump();
+              parser.push(dec.decode(value, { stream: true }));
+            }
+          } catch (err) {
+            failure = err;
+            if (err instanceof ApiError && err.status === 401) stopped = true;
+          } finally {
+            clearTimeout(idle);
+          }
+          if (stopped) break;
+          o.onClose?.(failure);
+          if (o.reconnect === false) break;
+          attempt++;
+          await new Promise((r) => setTimeout(r, Math.min(10_000, 400 * 2 ** Math.min(attempt, 5))));
+        }
+      };
+      void run();
+      return () => {
+        stopped = true;
+        current?.abort();
+      };
+    },
+  };
+  return client;
+}
+
+export type AtlasClient = ReturnType<typeof createClient>;
+export type { Suggestion };
