@@ -124,6 +124,19 @@ export interface WorldEvents {
   pin: { pinId: string; placeId: string };
   tap: TapInfo;
   ready: void;
+  /** Press-and-drag a place: live while dragging; `end` gives the drop spot (world m) and whether it is dry land. */
+  placeDrag: PlaceDrag;
+  /** focusItem(): the camera reached the place; sheets highlight the item. */
+  focusItem: { placeId: string; itemId: string };
+}
+
+export interface PlaceDrag {
+  id: string;
+  phase: 'start' | 'move' | 'end' | 'cancel';
+  /** The ground under the pointer is dry land (a valid drop). */
+  ok: boolean;
+  /** Ground point under the pointer (world m). */
+  ground: { x: number; z: number } | null;
 }
 
 /** Screen space the UI covers, so the camera keeps the focus visible. */

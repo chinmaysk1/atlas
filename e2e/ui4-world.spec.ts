@@ -136,3 +136,52 @@ test.describe('ui4 world drag', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe('ui4 world move', () => {
+  test.setTimeout(300_000);
+  test('press-and-drag a place to move it; Esc cancels', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'desktop');
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await openMap(page);
+    await fly(page, 'Projects');
+    const id = (await idOf(page, 'Spotter'))!;
+    const placeOf = () => page.evaluate(async (i) => ((await (await fetch('/api/world')).json()) as A).places.find((p: A) => p.id === i), id);
+    const before = await placeOf();
+    const point = () =>
+      W(page, (w, i: string) => {
+        const a = w.anchorOf(i);
+        for (let r = 0; r < 140; r += 6)
+          for (let k = 0; k < 16; k++) {
+            const x = a.x + Math.cos((k / 16) * Math.PI * 2) * r, y = a.y + Math.sin((k / 16) * Math.PI * 2) * r;
+            if (w.placeModelAt(x, y) === i) return { x, y };
+          }
+        return null;
+      }, id);
+    const glide = async (a: { x: number; y: number }, dx: number, dy: number) => {
+      for (let i = 1; i <= 15; i++) await page.mouse.move(a.x + (dx * i) / 15, a.y + (dy * i) / 15);
+    };
+    // Esc puts it back
+    let p0 = (await point())!;
+    expect(p0).not.toBeNull();
+    const x0 = await W(page, (w, i: string) => w.placed.get(i).x, id);
+    await page.mouse.move(p0.x, p0.y);
+    await page.mouse.down();
+    await glide(p0, 120, -30);
+    await expect(page.locator('.drag-hint')).toContainText('Drop to move Spotter');
+    expect(await W(page, (w) => w.draggingPlace)).toBe(id);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(page.locator('.drag-hint')).toBeHidden();
+    expect(await W(page, (w, i: string) => w.placed.get(i).x, id)).toBeCloseTo(x0, 3);
+    // drag and drop: the server keeps the new spot
+    p0 = (await point())!;
+    await page.mouse.move(p0.x, p0.y);
+    await page.mouse.down();
+    await glide(p0, 200, -50);
+    await page.mouse.up();
+    await expect.poll(async () => Math.hypot((await placeOf()).x - before.x, (await placeOf()).z - before.z), T).toBeGreaterThan(40);
+    expect(await W(page, (w) => w.rig.flying)).toBe(false);
+    expect(errors).toEqual([]);
+  });
+});

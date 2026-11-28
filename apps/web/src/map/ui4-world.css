@@ -56,3 +56,20 @@ html:has(.map) {
   font-weight: 400;
   opacity: 0.7;
 }
+
+/* ---- press-and-drag a place (model, label or sheet name) to move it */
+.map:not(.phone) .msheet .sh-head,
+.map:not(.phone)[data-level='district'] .lbl.place,
+.map:not(.phone)[data-level='place'] .lbl.place {
+  cursor: grab;
+}
+.map[data-dragging='1'],
+.map[data-dragging='1'] * {
+  cursor: grabbing !important;
+}
+.drag-hint {
+  pointer-events: none;
+}
+.drag-hint.bad {
+  color: #d70015;
+}

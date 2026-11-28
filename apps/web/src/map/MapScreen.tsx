@@ -73,6 +73,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const [quick, setQuick] = useState<Quick | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
+  // press-and-drag a place (its model, label or sheet name): live while the button is held
+  const [dragging, setDragging] = useState<{ id: string; ok: boolean } | null>(null);
   const movingRef = useRef(moving);
   movingRef.current = moving;
   const tapRef = useRef<(t: TapInfo) => void>(() => {});
@@ -115,6 +117,27 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       }),
       w.on('ready', () => setReady(true)),
       w.on('tap', (t) => tapRef.current(t)),
+      w.on('placeDrag', (d) => {
+        if (d.phase === 'start' || d.phase === 'move') {
+          setQuick(null);
+          setDragging((cur) => (cur && cur.id === d.id && cur.ok === d.ok ? cur : { id: d.id, ok: d.ok }));
+          return;
+        }
+        setDragging(null);
+        if (d.phase !== 'end') return;
+        if (!d.ok || !d.ground) return toast('Pick a spot on land.');
+        const id = d.id;
+        void movePlace(id, d.ground.x, d.ground.z).then((err) => {
+          if (!err) return;
+          toast(err, { tone: 'error' });
+          // back to where the server has it
+          const p = getState().places[id];
+          if (p) {
+            const ll = toLatLon(p.x, p.z);
+            worldRef.current?.moveEntity(id, ll.lat, ll.lon);
+          }
+        });
+      }),
     ];
     const dbl = () => setQuick(null);
     canvas.addEventListener('dblclick', dbl);
@@ -135,6 +158,19 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
 
   // every zoom gesture anywhere in the app goes to the map (never the browser's page zoom)
   useEffect(() => installZoomGestures(rootRef.current!, () => worldRef.current), []);
+  // press-and-drag a sheet's name moves its place (the sheet carries the place's name)
+  useEffect(() => {
+    const root = rootRef.current!;
+    const down = (e: PointerEvent) => {
+      const t = e.target as HTMLElement;
+      const head = t.closest?.<HTMLElement>('.msheet .sh-head');
+      if (!head || t.closest('button, input')) return;
+      const id = head.closest<HTMLElement>('.msheet')?.dataset.place;
+      if (id) worldRef.current?.pressPlaceFromUI(id, e);
+    };
+    root.addEventListener('pointerdown', down);
+    return () => root.removeEventListener('pointerdown', down);
+  }, []);
   // hovering a place's in-map sheet lights up its arcs, like hovering the place itself
   useEffect(() => {
     const root = rootRef.current!;
@@ -352,7 +388,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   }, [noteId, back, card, quick, moving]);
 
   return (
-    <div ref={rootRef} className={`map${pal.dark ? ' dark' : ''}${pal.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={style.palette} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined}>
+    <div ref={rootRef} className={`map${pal.dark ? ' dark' : ''}${pal.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={style.palette} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined} data-dragging={dragging ? '1' : undefined}>
       <canvas ref={canvasRef} className="map-canvas" aria-label="Map" />
       <div ref={overlayRef} className="labels" />
       <SearchBar onPick={openResult} onAdded={(a: Added) => (a.grew ? showGrowth(a.placeId) : openResult({ id: a.nodeId, kind: 'note', placeId: a.placeId }))} onHighlight={highlight} />
@@ -383,6 +419,12 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       <PinPreview enabled={view === 'cards' && level === 'place' && !phone} />
       {cardOpen && card && <PlaceCard target={card} world={worldRef.current} phone={phone} onClose={closeCard} onFocus={(itemId) => setCard((c) => (c ? { ...c, itemId } : c))} />}
       {quick && <QuickAdd q={quick} world={worldRef.current} phone={phone} onClose={closeQuick} />}
+      {dragging && (
+        <div className={`move-hint drag-hint glass-strong${dragging.ok ? '' : ' bad'}`} role="status">
+          {dragging.ok ? `Drop to move ${placeName(dragging.id)}` : 'Not here: drop it on land'}
+          <span className="lk-esc">Esc cancels</span>
+        </div>
+      )}
       {moving && (
         <div className="move-hint glass-strong" role="status">
           Click where {placeName(moving)} should go

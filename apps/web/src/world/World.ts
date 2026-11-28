@@ -11,7 +11,7 @@ import { SoftArcs } from './softArcs';
 import { seaLevel, type Growth } from './sea';
 import { Terrain, type Flat } from './terrain';
 import { Trees } from './trees';
-import type { Accents, HoverInfo, Insets, PaletteId, WorldData, WorldEntity, WorldEvents, WorldPin, WorldStats, ZoomLevel } from './types';
+import type { Accents, HoverInfo, Insets, PaletteId, PlaceDrag, WorldData, WorldEntity, WorldEvents, WorldPin, WorldStats, ZoomLevel } from './types';
 import './world.css';
 
 type Handler<T> = (v: T) => void;
@@ -151,6 +151,10 @@ export class World {
       this.setHover(id);
     };
     this.labels.visible = (id) => this.labelVisible(id);
+    this.labels.onPress = (id, e) => {
+      if (e.pointerType !== 'touch' && e.button === 0 && this.placed.get(id)?.e.kind === 'place' && this.level !== 'region') this.pressPlace(id, e);
+    };
+    this.rig.claim = this.claimPointer;
     this.pins.onClick = (pinId, placeId) => this.emit('pin', { pinId, placeId });
     this.terrain.lodK = this.phone ? 2.6 : 3.0;
     this.terrain.buildBudgetMs = this.phone ? 4 : 6;
@@ -992,7 +996,8 @@ export class World {
     if (id === this.hovered) return;
     this.hovered = id;
     this.labels.hovered = id;
-    this.opts.canvas.style.cursor = id ? 'pointer' : '';
+    // a place can be dragged to move it (district zoom and closer)
+    this.opts.canvas.style.cursor = id ? (this.level !== 'region' && this.placed.get(id)?.e.kind === 'place' ? 'grab' : 'pointer') : '';
     if (id) {
       const p = this.placed.get(id)!;
       const r = p.e.kind === 'area' ? (this.growth.get(id)?.r ?? GROW_R) * 0.42 : p.e.kind === 'district' ? 700 : 260;
@@ -1627,6 +1632,195 @@ export class World {
     this.quietHover = true;
     this.setHover(id);
     this.quietHover = false;
+  }
+
+  // ---------- ui4: press-and-drag a place to move it ----------
+  private mv: { id: string; pid: number; x0: number; y0: number; live: boolean; from: { x: number; z: number }; at: { x: number; z: number } | null; ok: boolean; touch: boolean; timer: number } | null = null;
+
+  /** The place whose model is under a screen point (district zoom and closer), if any. */
+  private placeModelAt(cx: number, cy: number): string | null {
+    if (this.level === 'region') return null;
+    const r = this.opts.canvas.getBoundingClientRect();
+    this.ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    this.ray.setFromCamera(this.ndc, this.rig.camera);
+    const hit = this.ray.intersectObjects(this.pickables, false).find((h) => h.object.visible);
+    const owner = hit?.object.userData.owner as string | undefined;
+    return owner && this.placed.get(owner)?.e.kind === 'place' ? owner : null;
+  }
+
+  /** The camera asks before it pans: a press on a place's model drags the place instead (touch: after a long press). */
+  private claimPointer = (e: PointerEvent): boolean => {
+    if (this.mv) return true;
+    if (e.pointerType === 'touch') {
+      const id = this.placeModelAt(e.clientX, e.clientY);
+      if (id) this.pressPlace(id, e);
+      return false;
+    }
+    if (e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+    const id = this.placeModelAt(e.clientX, e.clientY);
+    if (!id) return false;
+    this.pressPlace(id, e);
+    return true;
+  };
+
+  private pressPlace(id: string, e: PointerEvent) {
+    const p = this.placed.get(id);
+    if (!p || this.mv) return;
+    const touch = e.pointerType === 'touch';
+    this.mv = { id, pid: e.pointerId, x0: e.clientX, y0: e.clientY, live: false, from: { x: p.x, z: p.z }, at: null, ok: false, touch, timer: touch ? window.setTimeout(() => this.goLive(), 450) : 0 };
+    addEventListener('pointermove', this.mvMove, { passive: false });
+    addEventListener('pointerup', this.mvUp);
+    addEventListener('pointercancel', this.mvCancelEv);
+    addEventListener('keydown', this.mvKey, true);
+    addEventListener('contextmenu', this.mvCtx, true);
+    addEventListener('pointerdown', this.mvDown, true);
+  }
+
+  private goLive() {
+    const m = this.mv;
+    if (!m || m.live) return;
+    m.live = true;
+    if (m.touch) {
+      this.rig.release(m.pid);
+      navigator.vibrate?.(12);
+    }
+    try {
+      this.opts.canvas.setPointerCapture(m.pid);
+    } catch {
+      /* the pointer may already be up */
+    }
+    this.setHover(null);
+    this.opts.canvas.style.cursor = 'grabbing';
+    this.emitDrag('start');
+  }
+
+  private emitDrag(phase: PlaceDrag['phase']) {
+    const m = this.mv;
+    if (m) this.emit('placeDrag', { id: m.id, phase, ok: m.ok, ground: m.at ? { ...m.at } : null });
+  }
+
+  private mvMove = (e: PointerEvent) => {
+    const m = this.mv;
+    if (!m || e.pointerId !== m.pid) return;
+    if (!m.live) {
+      const d = Math.hypot(e.clientX - m.x0, e.clientY - m.y0);
+      if (m.touch) {
+        if (d > 8) this.endDrag(); // it was a pan
+        return;
+      }
+      if (d <= 5) return;
+      this.goLive();
+    }
+    e.preventDefault();
+    const g = this.groundAt(e.clientX, e.clientY);
+    if (!g) return;
+    m.at = g;
+    m.ok = this.terrain.relAt(g.x, g.z) > 0.5;
+    this.dragEntityTo(m.id, g.x, g.z);
+    this.emitDrag('move');
+  };
+
+  private mvUp = (e: PointerEvent) => {
+    const m = this.mv;
+    if (!m || e.pointerId !== m.pid) return;
+    if (!m.live) return this.endDrag();
+    // a click right after the drop must not act on what is under it
+    const swallow = (c: MouseEvent) => c.stopPropagation();
+    addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => removeEventListener('click', swallow, true), 0);
+    if (m.at && m.ok) {
+      // back to where it was, then a full move (pads, pins, trees) to the drop spot; the UI saves it
+      this.dragEntityTo(m.id, m.from.x, m.from.z);
+      const ix = this.terrain.index;
+      this.moveEntity(m.id, ix.origin.lat - m.at.z / ix.mPerDegLat, ix.origin.lon + m.at.x / ix.mPerDegLon);
+    } else this.dragEntityTo(m.id, m.from.x, m.from.z);
+    this.emitDrag('end');
+    this.endDrag();
+  };
+
+  private mvCancelEv = (e: PointerEvent) => {
+    const m = this.mv;
+    if (!m || e.pointerId !== m.pid) return;
+    if (m.live) this.cancelPlaceDrag();
+    else this.endDrag();
+  };
+  private mvKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !this.mv?.live) return;
+    e.stopPropagation();
+    this.cancelPlaceDrag();
+  };
+  private mvCtx = (e: MouseEvent) => {
+    if (!this.mv?.live) return;
+    e.preventDefault();
+    this.cancelPlaceDrag();
+  };
+  private mvDown = (e: PointerEvent) => {
+    if (this.mv?.live && e.button === 2) this.cancelPlaceDrag();
+  };
+
+  /** Esc / right click: the place goes back. */
+  cancelPlaceDrag() {
+    const m = this.mv;
+    if (!m) return;
+    if (m.live) {
+      this.dragEntityTo(m.id, m.from.x, m.from.z);
+      this.emitDrag('cancel');
+    }
+    this.endDrag();
+  }
+
+  /** The place being dragged right now, if any. */
+  get draggingPlace(): string | null {
+    return this.mv?.live ? this.mv.id : null;
+  }
+
+  private endDrag() {
+    const m = this.mv;
+    if (!m) return;
+    clearTimeout(m.timer);
+    try {
+      this.opts.canvas.releasePointerCapture(m.pid);
+    } catch {
+      /* not captured */
+    }
+    this.opts.canvas.style.cursor = '';
+    this.mv = null;
+    removeEventListener('pointermove', this.mvMove);
+    removeEventListener('pointerup', this.mvUp);
+    removeEventListener('pointercancel', this.mvCancelEv);
+    removeEventListener('keydown', this.mvKey, true);
+    removeEventListener('contextmenu', this.mvCtx, true);
+    removeEventListener('pointerdown', this.mvDown, true);
+  }
+
+  /** Live preview while dragging: the place's models, label and arcs follow (pads, pins, trees wait for the drop). */
+  private dragEntityTo(id: string, x: number, z: number) {
+    const p = this.placed.get(id);
+    if (!p) return;
+    const dx = x - p.x, dz = z - p.z;
+    if (!dx && !dz) return;
+    p.x = x;
+    p.z = z;
+    for (const r of this.riding)
+      if (r.owner === id) {
+        r.x += dx;
+        r.z += dz;
+        if (r.flat) r.flat = { ...r.flat, x: r.flat.x + dx, z: r.flat.z + dz };
+      }
+    const g = this.groups.get(id);
+    if (g) {
+      g.x += dx;
+      g.z += dz;
+    }
+    this.updateRiding(performance.now(), true);
+    this.labels.moveTo(id, x, z, this.terrain.groundY(x, z));
+    this.rebuildSoftArcs();
+  }
+
+  /** A press on a sheet's name drags its place too (the sheet carries the place's name). */
+  pressPlaceFromUI(id: string, e: PointerEvent) {
+    if (e.pointerType === 'touch' || e.button !== 0 || this.placed.get(id)?.e.kind !== 'place' || this.level === 'region') return;
+    this.pressPlace(id, e);
   }
 
   // ---------- ui4: gestures from anywhere in the app ----------

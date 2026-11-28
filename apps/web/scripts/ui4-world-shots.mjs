@@ -103,43 +103,74 @@ if (want('arcs')) {
 }
 
 // ---------- drag-to-link onto an off-screen place through an edge chip (no zoom change)
-async function dragTo(page, from, to, steps = 24, hold = null) {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
+/** Moves the (held) mouse to a point in small steps. */
+async function glide(page, from, to, steps = 16, ms = 25) {
   for (let i = 1; i <= steps; i++) {
     await page.mouse.move(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps);
-    await page.waitForTimeout(25);
-    if (hold && i === Math.round(steps * 0.6)) await hold();
+    await page.waitForTimeout(ms);
   }
+  return to;
 }
 if (want('link')) {
-  const s = await open(DESKTOP, VIDEO ? 'link' : null);
+  const s = await open(DESKTOP, VIDEO);
   const { page } = s;
   await fly(page, 'Projects');
-  await page.waitForTimeout(400);
-  const row = page.locator('.msheet[aria-label="Spotter"] .sh-row', { hasText: 'Release checklist' });
+  const row = page.locator('.msheet[aria-label="Spotter"] .sh-row', { hasText: 'Settings redesign' });
   await row.hover();
   await page.waitForTimeout(400);
   await shot(page, `link-grip-hover-desktop${sfx}`);
   const b = await row.boundingBox();
-  const start = { x: b.x + 60, y: b.y + b.height / 2 };
-  await page.mouse.move(start.x, start.y);
+  let at = { x: b.x + 60, y: b.y + b.height / 2 };
+  await page.mouse.move(at.x, at.y);
   await page.mouse.down();
-  for (let i = 1; i <= 8; i++) await page.mouse.move(start.x + i * 12, start.y - i * 8), await page.waitForTimeout(30);
-  await page.waitForTimeout(300);
+  at = await glide(page, at, { x: at.x + 90, y: at.y - 60 }, 8, 30);
+  await page.waitForTimeout(400);
   await shot(page, `link-drag-edge-chips-desktop${sfx}`);
   const chip = page.locator('.ct-chip.lk[data-edge="1"]', { hasText: 'Farmers market' });
   const c = await chip.boundingBox();
   if (c) {
-    const p0 = { x: start.x + 96, y: start.y - 64 };
-    for (let i = 1; i <= 20; i++) await page.mouse.move(p0.x + ((c.x + c.width / 2 - p0.x) * i) / 20, p0.y + ((c.y + c.height / 2 - p0.y) * i) / 20), await page.waitForTimeout(25);
-    await page.waitForTimeout(300);
+    at = await glide(page, at, { x: c.x + c.width / 2, y: c.y + c.height / 2 }, 24, 30);
+    await page.waitForTimeout(400);
     await shot(page, `link-drag-over-chip-desktop${sfx}`);
   }
   await page.mouse.up();
-  await page.waitForTimeout(1200);
+  await page.waitForTimeout(1500);
   await shot(page, `link-done-desktop${sfx}`);
   await close(s, VIDEO ? `link-edge-chip${sfx}` : null);
+}
+
+// ---------- press-and-drag a place to move it
+/** A screen point on a place's model (scans around its anchor). */
+const modelPoint = (page, id) =>
+  W(page, (i) => {
+    const w = window.__atlas, a = w.anchorOf(i);
+    for (let r = 0; r < 120; r += 6)
+      for (let k = 0; k < 16; k++) {
+        const x = a.x + Math.cos((k / 16) * Math.PI * 2) * r, y = a.y + Math.sin((k / 16) * Math.PI * 2) * r;
+        if (w.placeModelAt(x, y) === i) return { x, y };
+      }
+    return null;
+  }, id);
+if (want('move')) {
+  const s = await open(DESKTOP, VIDEO);
+  const { page } = s;
+  await fly(page, 'Projects');
+  const id = await idOf(page, 'Spotter');
+  const p0 = await modelPoint(page, id);
+  if (!p0) console.log('  no model point for Spotter');
+  else {
+    await page.mouse.move(p0.x, p0.y);
+    await page.waitForTimeout(300);
+    await page.mouse.down();
+    const at = await glide(page, p0, { x: p0.x + 140, y: p0.y - 40 }, 20, 30);
+    await page.waitForTimeout(200);
+    await shot(page, `move-dragging-desktop${sfx}`);
+    await glide(page, at, { x: p0.x + 260, y: p0.y - 70 }, 20, 30);
+    await page.mouse.up();
+    await page.waitForTimeout(2500);
+    await shot(page, `move-dropped-desktop${sfx}`);
+  }
+  await close(s, VIDEO ? `move-drag${sfx}` : null);
 }
 
 // ---------- phone

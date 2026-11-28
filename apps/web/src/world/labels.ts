@@ -45,6 +45,8 @@ export class Labels {
   obstacles: [number, number, number, number][] = [];
   onClick: ((id: string) => void) | null = null;
   onHover: ((id: string | null) => void) | null = null;
+  /** Pointer down on a clickable label (press-and-drag a place). */
+  onPress: ((id: string, e: PointerEvent) => void) | null = null;
   /** Extra visibility rule (e.g. only labels on land that has grown). */
   visible: ((id: string) => boolean) | null = null;
 
@@ -71,6 +73,7 @@ export class Labels {
           e.stopPropagation();
           this.onClick?.(d.id);
         });
+        el.addEventListener('pointerdown', (e) => this.onPress?.(d.id, e));
         el.addEventListener('pointerenter', () => this.onHover?.(d.id));
         el.addEventListener('pointerleave', () => this.onHover?.(null));
       }
@@ -85,6 +88,15 @@ export class Labels {
       l.w = l.el.offsetWidth;
       l.h = l.el.offsetHeight;
     }
+  }
+
+  /** Moves one label's anchor (a place being dragged). */
+  moveTo(id: string, x: number, z: number, y: number) {
+    const l = this.list.find((q) => q.id === id);
+    if (!l) return;
+    l.x = x;
+    l.z = z;
+    l.pos.set(x, y + l.lift, z);
   }
 
   /** Re-reads ground heights (as terrain detail streams in). */

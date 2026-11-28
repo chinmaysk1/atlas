@@ -28,6 +28,8 @@ export class CameraRig {
   ground: (x: number, z: number) => number = () => 0;
   orbit: { degPerSec: number } | null = null;
   enabled = true;
+  /** Asked on every pointer down on the canvas: true = the pointer is someone else's (e.g. drag a place). */
+  claim: ((e: PointerEvent) => boolean) | null = null;
 
   private el: HTMLElement;
   private pointers = new Map<number, { x: number; y: number; type: string; button: number }>();
@@ -123,6 +125,20 @@ export class CameraRig {
     this.wheel(e);
   }
 
+  /** Lets go of a pointer (a long-press turned it into a place drag): no pan, no inertia. */
+  release(pointerId: number) {
+    if (!this.pointers.delete(pointerId)) return;
+    this.vel.set(0, 0);
+    this.mode = this.pointers.size ? this.mode : 'none';
+    this.grab = null;
+    this.pinch0 = null;
+    try {
+      this.el.releasePointerCapture(pointerId);
+    } catch {
+      /* not captured */
+    }
+  }
+
   /** Pointer events forwarded from the overlay (a two-finger pinch that started on a label or sheet). */
   forwardPointer(phase: 'down' | 'move' | 'up', e: PointerEvent) {
     if (phase === 'down') this.down(e);
@@ -147,6 +163,7 @@ export class CameraRig {
 
   private down = (e: PointerEvent) => {
     if (!this.enabled) return;
+    if (this.pointers.size === 0 && this.claim?.(e)) return;
     try {
       this.el.setPointerCapture(e.pointerId);
     } catch {
