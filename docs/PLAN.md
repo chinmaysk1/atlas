@@ -19,6 +19,19 @@ A private app (desktop browser + iPhone, one user) that works as the user's seco
 - **Review format:** the next P1 iteration is reviewed on a Lavish page (screenshots), not on the live server.
 - **P1 APPROVED (user, 2026-11-27 20:28, review page v2: every section "Looks right").** Place view **B: in-map cards** chosen over the side sheet. From P2 on, reading, adding and editing notes and tasks happens in the in-map card (desktop) and the docked card (phone). The side-sheet setting may stay as a fallback but gets no new work. Wherever later sections say "sheet", read "card".
 
+## 1b. Interaction redesign (user, 2026-11-27 ~22:40). OVERRIDES §1a and §1 where they conflict.
+
+The world stays interactive, but the main job is tracking notes and tasks, and that must be fast and visible.
+- **Always-on sheets at district zoom.** Every place shows an in-map sheet next to it with ALL its notes and tasks, newest first. Tasks have checkboxes, long lists scroll inside the sheet, and the sheet ends in "+ Add". No hover or click needed: at a glance you see everything in the district. Sheets avoid each other and the HUD. On phone they compact (scrollable, smaller), but the content stays visible.
+- **Click to create.**
+  - Click an existing area or place → an inline box right at the click (Note / Task, Enter saves into that place's sheet, Esc cancels).
+  - Click empty island land → a new category right there. Zoomed out to the island, it's a new top-level area. Zoomed into a district, it's a new place in that district at the click point.
+  - The search bar still adds with automatic similarity placement.
+  - Controls stay dynamic: click on a thing acts on it, click on land creates, drag from an item links, and drag on empty space pans.
+- **Labels stay visible at every zoom** (they never vanish when zoomed far in; they shrink or declutter instead).
+- **No automatic camera rotation.** No orbit in place scenes (it broke drag-to-link) and no automatic heading changes on fly-ins or in the region view. The heading only changes when the user rotates. Drag-to-link stays.
+- **Landmarks keep a fixed size at every zoom** (the zoom-out exaggeration is removed). Instead, size follows content in gentle steps: normal up to ~5 items, growing in a few visible steps to at most ~2x at 50+ items.
+
 ## 1. Locked decisions (don't re-litigate)
 
 **World and look**

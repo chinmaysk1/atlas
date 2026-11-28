@@ -8,7 +8,15 @@ P1 (look), P2 (core loop) and P4's server side are on `main` and live. P3 makes 
    - add a thought whose best home is a NEW place → the land rises if needed (animation) → a kit model or a placeholder appears with its caption → the model swaps in later without a reload;
    - a second open client sees the same thing live (SSE), with no "Reload" toast.
 
-## Agent P3-growth (Opus medium). `~/atlas`, branch `p3-growth` from `main`
+## Interaction redesign (user feedback 2026-11-27, PLAN §1b). DO THIS FIRST, it is the priority
+- Always-on in-map sheets per place at district zoom: all notes + tasks, checkboxes, scroll inside, "+ Add". They avoid each other and the HUD, with a compact phone variant. This replaces "click a pin to open a card" as the main way to read. The existing card can stay for editing one item in full.
+- Click an area/place → inline Note/Task box at the click (Enter saves into that place's sheet). Click empty land → new top-level area (island zoom) or new place in the district (district zoom) at the click point (server validates land/flat/no overlap; uses the growth engine if needed).
+- Labels visible at every zoom (declutter, never vanish).
+- Remove the place-scene orbit and every automatic heading change (fly-ins and region view keep the current heading). Drag-to-link must work reliably.
+- Remove the zoom-out landmark exaggeration (fixed size at all zooms). Content-based size: normal up to ~5 items, gentle steps to max ~2x at 50+ items. Size changes animate smoothly when items are added.
+- Review: screenshots on a Lavish page like P1 v2 (the overseer builds it). Shoot district sheets (desktop + phone), quick add at a click, new category on empty land (both zooms), labels at close zoom, drag-to-link, landmark sizes with few vs many items.
+
+## Agent P3-growth (Opus high). `~/atlas`, branch `p3-growth` from `main`
 - **New places and areas on the server.**
   - `suggest-home` may now offer "New place: <name> in <area>" (and, when nothing fits, "New area: <name>"). Show it with a reason.
   - On Add, the service creates the place in one transaction. It runs `placeOne` against the existing positions: deterministic, seeded by id; flat land, not water, not overlapping, near similar/linked items.
