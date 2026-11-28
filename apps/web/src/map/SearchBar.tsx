@@ -6,6 +6,7 @@ import type { HomeSuggestion, LinkSuggestion, NodeKind, SearchResult, SuggestHom
 import { atlas } from '../data/api';
 import { Icon } from './icons';
 import { addWithHome, breadcrumb, connectItems, createItem, getState, isPlaceKind, useStore } from './store';
+import { CloseX } from './ui4/CloseX';
 
 const RECENT_KEY = 'atlas.recent.v1';
 type Recent = Pick<SearchResult, 'id' | 'kind' | 'title' | 'placeId' | 'breadcrumb'>;
@@ -188,6 +189,7 @@ export function SearchBar({
           aria-expanded={open}
           aria-controls="search-list"
         />
+        {(open || q) && <CloseX label={q ? 'Clear search' : 'Close search'} onClick={close} className="ui4-x-search" />}
       </div>
       {open && (
         <div id="search-list" className="glass-strong sdrop" role="listbox" onMouseDown={(e) => e.preventDefault()}>
@@ -338,6 +340,7 @@ function AddCard({ text, onCancel, onAdded }: { text: string; onCancel: () => vo
     <div ref={ref} className="glass-strong addcard" role="dialog" aria-label="Add a thought" onMouseDown={(e) => e.stopPropagation()}>
       <div className="ac-title">
         <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Thought" spellCheck={false} onKeyDown={(e) => e.key === 'Enter' && homeOk && void add()} />
+        <CloseX label="Cancel" onClick={onCancel} />
       </div>
       <div className="ac-chips" role="radiogroup" aria-label="Type">
         {KINDS.map((k) => (

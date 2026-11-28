@@ -1,0 +1,89 @@
+/* UI round 4, panels agent. Kept apart from map.css so the two round-4 branches merge cleanly. */
+
+/* ---------- #8: one visible ✕ for every mode and overlay ---------- */
+.ui4-x {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  background: rgba(118, 118, 128, 0.14);
+  color: var(--mute);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.ui4-x:hover {
+  background: rgba(118, 118, 128, 0.26);
+  color: var(--fg);
+}
+.ui4-x:focus-visible {
+  outline: 2px solid var(--accent, #0a84ff);
+  outline-offset: 1px;
+}
+.map .ui4-x svg,
+.ui4-x svg {
+  width: 8px;
+  height: 8px;
+  color: currentColor;
+}
+.qa-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 7px;
+}
+.qa-top .qa-h {
+  flex: 1;
+  margin: 0;
+}
+.search .ui4-x-search {
+  margin-right: -4px;
+}
+.ui4-ptop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 0 0;
+}
+.ui4-ptop .seg {
+  flex: 1;
+  margin: 0 0 6px 10px;
+}
+.ui4-ptop .ui4-x {
+  margin-bottom: 6px;
+}
+.pp-top {
+  padding: 2px 10px 2px 14px;
+}
+.pp-top .ui4-x {
+  margin: 0;
+}
+.ui4-ptitle {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ac-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ac-title input {
+  flex: 1;
+  min-width: 0;
+}
+.move-hint .ui4-x {
+  margin-right: -6px;
+}
+.ct-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ct-hint .ui4-x-drop {
+  margin-right: -8px;
+  pointer-events: auto;
+}

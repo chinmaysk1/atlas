@@ -16,11 +16,13 @@ import { QuickAdd, type Quick } from './QuickAdd';
 import { Sheet, type Detent, type Tab } from './Sheet';
 import { Toasts } from './Toasts';
 import { TrayButton } from './Tray';
+import { CloseX } from './ui4/CloseX';
 import './map.css';
 import './cards.css';
 import './p2.css';
 import './tokens.css';
 import './p3.css';
+import './ui4-panels.css';
 
 interface Style {
   palette: PaletteId;
@@ -367,9 +369,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       {moving && (
         <div className="move-hint glass-strong" role="status">
           Click where {placeName(moving)} should go
-          <button className="link" onClick={() => setMoving(null)}>
-            Cancel
-          </button>
+          <CloseX label="Cancel move" onClick={() => setMoving(null)} />
         </div>
       )}
       {peek && !cardOpen && <AreaPeek id={peek} phone={phone} pointer={pointer} onGo={() => (setPeek(null), go(peek))} />}

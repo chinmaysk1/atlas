@@ -6,6 +6,7 @@ import { ago } from '../data/time';
 import { PALETTE_ORDER, PALETTES } from '../world/palettes';
 import type { Accents, PaletteId } from '../world/types';
 import { Icon } from './icons';
+import { CloseX } from './ui4/CloseX';
 
 export type PlaceView = 'cards' | 'sheet';
 
@@ -166,6 +167,10 @@ export function SettingsButton(props: {
   return (
     <div className={`settings${open ? ' open' : ''}`} ref={ref}>
       <div className="glass-strong panel" role="dialog" aria-label="Settings" aria-hidden={!open}>
+        <div className="ui4-ptop pp-top">
+          <span className="ui4-ptitle">Settings</span>
+          <CloseX onClick={() => setOpen(false)} />
+        </div>
         <div className="pp-h">Map style</div>
         <div className="pp-rows">
           {PALETTE_ORDER.map((k) => (

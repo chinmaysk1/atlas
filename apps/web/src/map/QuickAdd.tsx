@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { World } from '../world/World';
 import { safeRect } from './PlaceCard';
 import { createItem, createPlace, placeName, toast } from './store';
+import { CloseX } from './ui4/CloseX';
 
 export type Quick =
   | { mode: 'item'; target: string; ground: { x: number; z: number } | null; x: number; y: number }
@@ -100,7 +101,10 @@ export function QuickAdd({ q, world, phone, onClose, onMade }: { q: Quick; world
           void submit();
         }}
       >
-        <p className="qa-h">{title}</p>
+        <div className="qa-top">
+          <p className="qa-h">{title}</p>
+          <CloseX label="Cancel" onClick={onClose} />
+        </div>
         <div className="qa-row">
           <input
             ref={input}

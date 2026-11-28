@@ -40,6 +40,18 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
   const lines = useRef<SVGSVGElement>(null);
   const sides = useRef(new Map<string, Side>());
   const [drag, setDrag] = useState<Drag | null>(null);
+  // UI4 #8: Esc cancels a link drag (before the map's own Esc handling)
+  const dragging = !!drag;
+  useEffect(() => {
+    if (!dragging) return;
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setDrag(null);
+    };
+    addEventListener('keydown', k, true);
+    return () => removeEventListener('keydown', k, true);
+  }, [dragging]);
 
   useLayoutEffect(() => {
     if (!world) return;
@@ -354,7 +366,13 @@ function LinkLine({ drag }: { drag: Drag }) {
         <path className={`ct-line${drag.over ? ' on' : ''}`} d={d} />
         <circle className="ct-end" cx={ex} cy={ey} r={drag.over ? 6 : 4.5} />
       </svg>
-      <div className="ct-hint glass-strong">{drag.over ? 'Release to link' : 'Drop on a note, task or place'}</div>
+      <div className="ct-hint glass-strong">
+        {drag.over ? 'Release to link' : 'Drop on a note, task or place'}
+        {/* UI4 #8: dropping on the ✕ (or anywhere empty, or Esc) cancels */}
+        <span className="ui4-x ui4-x-drop" role="img" aria-label="Drop here to cancel" title="Drop here to cancel (Esc)">
+          <Icon.x />
+        </span>
+      </div>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Activity, Suggestion } from '@atlas/core/api';
 import { ago } from '../data/time';
 import { Icon } from './icons';
+import { CloseX } from './ui4/CloseX';
 import { approveSuggestion, dismissSuggestion, loadActivity, loadSuggestions, restoreFromActivity, undoActivity, useStore } from './store';
 
 const who = (a: string) => (a === 'you' ? 'You' : a);
@@ -119,10 +120,13 @@ export function TrayButton({ onHighlight }: { onHighlight: (placeId: string | nu
         {st.pendingCount > 0 && <span className="badge">{st.pendingCount}</span>}
       </button>
       <div className="glass-strong panel" role="dialog" aria-label="Suggestions and activity" aria-hidden={!open}>
-        <div className="seg two">
-          <span className="thumb" style={{ transform: `translateX(${tab * 100}%)` }} />
-          <button onClick={() => setTab(0)}>Suggestions</button>
-          <button onClick={() => setTab(1)}>Activity</button>
+        <div className="ui4-ptop">
+          <div className="seg two">
+            <span className="thumb" style={{ transform: `translateX(${tab * 100}%)` }} />
+            <button onClick={() => setTab(0)}>Suggestions</button>
+            <button onClick={() => setTab(1)}>Activity</button>
+          </div>
+          <CloseX onClick={() => setOpen(false)} />
         </div>
         <div className="rv-list">
           {tab === 0 ? (

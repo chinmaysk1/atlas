@@ -309,6 +309,18 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
   const [drag, setDrag] = useState<null | { x: number; y: number; over: string | null }>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const focus = target.itemId;
+  // UI4 #8: Esc cancels a connect drag (the card stays open)
+  const dragging = !!drag;
+  useEffect(() => {
+    if (!dragging) return;
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setDrag(null);
+    };
+    addEventListener('keydown', k, true);
+    return () => removeEventListener('keydown', k, true);
+  }, [dragging]);
   const items = itemsOf(s, target.placeId);
   // the card is about one item: the pin's (or the newest one at the place)
   const cur = items.find((x) => x.id === focus) ?? items[0];
@@ -666,7 +678,12 @@ function ConnectLayer({ from, to, world, placeId, curId, linked }: { from: { x: 
           {linked.has(e.id) && <Icon.check />}
         </div>
       ))}
-      <div className="ct-hint glass-strong">{to.over ? 'Release to connect' : 'Drop on a place or pin'}</div>
+      <div className="ct-hint glass-strong">
+        {to.over ? 'Release to connect' : 'Drop on a place or pin'}
+        <span className="ui4-x ui4-x-drop" role="img" aria-label="Drop here to cancel" title="Drop here to cancel (Esc)">
+          <Icon.x />
+        </span>
+      </div>
     </div>
   );
 }
