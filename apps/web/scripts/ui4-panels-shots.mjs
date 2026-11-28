@@ -275,5 +275,25 @@ if (want('settings')) {
   await saveVideo(ctx, 'settings-menu');
 }
 
+if (want('approve')) {
+  const { ctx, page } = await open(DESKTOP, true);
+  await page.click('.tray > .sq');
+  await page.waitForTimeout(500);
+  await shot(page, 'approve-tray-desktop');
+  const row = page.locator('.tray .sg', { hasText: 'Submit lab 5' });
+  const cam0 = await W(page, () => window.__atlas.rig.target.clone());
+  await row.locator('button', { hasText: 'Approve' }).click();
+  await page.waitForTimeout(700);
+  await shot(page, 'approve-flying-desktop');
+  await page.waitForFunction(() => !window.__atlas.rig.flying, null, { timeout: 8000 }).catch(() => {});
+  await page.waitForSelector('.sh-row.ui4-pulse', { timeout: 6000 }).catch(() => console.log('  no pulse row'));
+  await page.waitForTimeout(350);
+  await shot(page, 'approve-arrived-pulse-desktop');
+  const cam1 = await W(page, () => window.__atlas.rig.target.clone());
+  console.log('  camera moved', Math.round(Math.hypot(cam1.x - cam0.x, cam1.z - cam0.z)), 'm');
+  await page.waitForTimeout(1500);
+  await saveVideo(ctx, 'approve-fly-pulse');
+}
+
 await browser.close();
 console.log(errors.length ? `page errors: ${errors.length}` : 'no page errors');

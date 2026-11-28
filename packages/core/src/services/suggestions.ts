@@ -2,9 +2,9 @@
 // dismisses. Approving runs the stored operation through the same services, in one transaction.
 import { desc, eq, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import { suggestions } from '../db/schema';
+import { nodes, suggestions } from '../db/schema';
 import { suggestionOp, type Suggestion, type SuggestionList, type SuggestionResult } from '../api/contract';
-import { KIND_LABEL, conflict, notFound, parseInput, quote, transact, type Ctx, type Exec, type TxCtx } from './core';
+import { KIND_LABEL, conflict, isPlaceKind, notFound, parseInput, quote, transact, type Ctx, type Exec, type TxCtx } from './core';
 import { applyOpTx } from './ops';
 import { refsFor } from './tree';
 import { recordActivity } from './writes';
@@ -30,6 +30,22 @@ function touchedIds(op: SuggestionOp): string[] {
     case 'unlink':
       return [];
   }
+}
+
+/** UI4: the place (and item) an approved op touched, for the map to fly to. Deletes and unlinks have none. */
+async function focusOf(t: TxCtx, op: SuggestionOp, ids: string[]): Promise<{ placeId: string; itemId: string | null } | null> {
+  const start = op.op === 'link' ? op.link.src : op.op === 'delete_node' || op.op === 'unlink' ? null : ids[0];
+  if (!start) return null;
+  let itemId: string | null = null;
+  // walk up to the nearest place, district or area
+  for (let id: string | null = start, hops = 0; id && hops < 12; hops++) {
+    const [row] = await t.tx.select({ kind: nodes.kind, parentId: nodes.parentId }).from(nodes).where(eq(nodes.id, id));
+    if (!row) return null;
+    if (isPlaceKind(row.kind)) return { placeId: id, itemId };
+    itemId ??= id;
+    id = row.parentId;
+  }
+  return null;
 }
 
 async function describeOp(x: Exec, op: SuggestionOp): Promise<string> {
@@ -124,7 +140,8 @@ export function suggestionService(ctx: Ctx) {
       transact(ctx, actor, async (t) => {
         const row = await pending(t, id);
         const op = row.opJson as SuggestionOp;
-        const { activityId } = await applyOpTx(t, op);
+        const { activityId, ids } = await applyOpTx(t, op);
+        const focus = await focusOf(t, op, ids);
         const [u] = await t.tx
           .update(suggestions)
           .set({ state: 'approved', resolvedAt: t.now })
@@ -132,7 +149,7 @@ export function suggestionService(ctx: Ctx) {
           .returning();
         const s = await out(t.tx, u!);
         t.events.push({ type: 'suggestion', op: 'approved', suggestion: s });
-        return { suggestion: s, activityId };
+        return { suggestion: s, activityId, focus };
       }),
 
     dismiss: (id: string, actor = 'you'): Promise<SuggestionResult> =>

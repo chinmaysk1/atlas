@@ -621,7 +621,12 @@ export type UndoResult = z.infer<typeof undoResult>;
 
 export const suggestionList = z.object({ suggestions: z.array(suggestion), pendingCount: z.number().int() });
 export type SuggestionList = z.infer<typeof suggestionList>;
-export const suggestionResult = z.object({ suggestion, activityId: uuid.nullable() });
+export const suggestionResult = z.object({
+  suggestion,
+  activityId: uuid.nullable(),
+  /** UI4 (added): where to look after an approve: the place it touched and the item in it (null: a place itself). */
+  focus: z.object({ placeId: uuid, itemId: uuid.nullable() }).nullable().optional(),
+});
 export type SuggestionResult = z.infer<typeof suggestionResult>;
 
 export const changePasswordInput = z.object({

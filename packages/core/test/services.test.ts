@@ -488,6 +488,7 @@ describe('suggestions', () => {
     const ok = await h.svc.suggestions.approve(linkS.id);
     expect(ok.suggestion.state).toBe('approved');
     expect(ok.activityId).toBeTruthy();
+    expect(ok.focus?.itemId).toBe(linkS.op.op === 'link' ? linkS.op.link.src : null);
     expect((await h.svc.nodes.get(id('n3'), 0)).links.some((l) => l.dst === id('n5') || l.src === id('n5'))).toBe(true);
     await h.svc.activity.undo(ok.activityId!); // approving is undoable like any write
     expect((await h.svc.nodes.get(id('n3'), 0)).links.some((l) => l.dst === id('n5'))).toBe(false);
@@ -507,7 +508,9 @@ describe('suggestions', () => {
       'Codex',
     );
     expect(s).toMatchObject({ state: 'pending', createdBy: 'Codex', title: 'Add a task “Read chapter 9” to “CSC 365”' });
-    await h.svc.suggestions.approve(s.id);
+    const ok = await h.svc.suggestions.approve(s.id);
+    // UI4: the map flies to where it landed and highlights the new row
+    expect(ok.focus).toMatchObject({ placeId: csc, itemId: expect.any(String) });
     expect((await h.svc.nodes.list({ parentId: csc })).nodes.some((n) => n.title === 'Read chapter 9')).toBe(true);
 
     const bad = await h.svc.suggestions.propose({ op: { op: 'update_node', id: id('t8'), patch: { title: 'x' } }, reason: 'r' }, 'Claude');

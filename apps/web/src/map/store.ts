@@ -672,13 +672,14 @@ export async function restoreRevision(id: string, rev: string) {
 
 export async function approveSuggestion(id: string) {
   const r = await guarded('Approve', () => atlas.approveSuggestion(id));
-  if (!r) return;
+  if (!r) return null;
   set((s) => {
     const suggestions = s.suggestions.filter((x) => x.id !== id);
     return { ...s, suggestions, pendingCount: suggestions.length };
   });
   scheduleRefresh(200);
   for (const p of Object.keys(state.loaded)) void ensureLoaded(p, true);
+  return r.focus ?? null; // UI4 #11: where to fly
 }
 
 export async function dismissSuggestion(id: string) {

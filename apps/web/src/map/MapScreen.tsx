@@ -18,6 +18,7 @@ import { TrayButton } from './Tray';
 import { CloseX } from './ui4/CloseX';
 import { Ui4Overlays } from './ui4/Overlays';
 import { applyIsland, useLook } from './ui4/look';
+import { focusItem } from './ui4/focus';
 import './map.css';
 import './cards.css';
 import './p2.css';
@@ -375,7 +376,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
         </div>
       )}
       {peek && !cardOpen && <AreaPeek id={peek} phone={phone} pointer={pointer} onGo={() => (setPeek(null), go(peek))} />}
-      <TrayButton onHighlight={highlight} />
+      <TrayButton onHighlight={highlight} onFocus={(f) => focusItem(worldRef.current, f.placeId, f.itemId)} />
       <Toasts />
       <Ui4Overlays />
       <div className="zoom">

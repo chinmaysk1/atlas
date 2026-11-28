@@ -13,6 +13,7 @@ import { connectNodes, createItem, ensureLoaded, getState, itemsOf, patchItem, p
 import { Icon4 } from './ui4/icons';
 import { openMenu, renameAtSheet } from './ui4/overlay';
 import { placeMenuItems } from './ui4/Overlays';
+import { usePulse } from './ui4/focus';
 
 type Side = 'right' | 'left' | 'below' | 'above';
 const SIDES: Side[] = ['right', 'left', 'below', 'above'];
@@ -191,6 +192,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
   // UI4 #9: edit a row's title in place
   const [editing, setEditing] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
+  const pulse = usePulse(); // UI4 #11: the row an approve just added
   const touch = useRef(false);
   const linkCount = (nid: string) => Object.values(s.links).filter((l) => !l.deletedAt && (l.src === nid || l.dst === nid)).length;
   if (!p) return null;
@@ -231,7 +233,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
   };
 
   return (
-    <section ref={bind} className={`msheet${drag?.over === id ? ' over' : ''}`} data-place={id} aria-label={p.name} style={{ visibility: 'hidden' }}>
+    <section ref={bind} className={`msheet${drag?.over === id ? ' over' : ''}${pulse === id ? ' ui4-pulse' : ''}`} data-place={id} aria-label={p.name} style={{ visibility: 'hidden' }}>
       <header className="sh-head" data-target={id}>
         <span className="sh-t">{p.name}</span>
         <span className="sh-m">{meta}</span>
@@ -262,7 +264,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
           return (
             <div
               key={n.id}
-              className={`sh-row${task ? ' task' : ''}${done ? ' done' : ''}${drag?.over === n.id ? ' over' : ''}${drag?.item === n.id && drag.live ? ' from' : ''}`}
+              className={`sh-row${task ? ' task' : ''}${done ? ' done' : ''}${drag?.over === n.id ? ' over' : ''}${drag?.item === n.id && drag.live ? ' from' : ''}${pulse === n.id ? ' ui4-pulse' : ''}`}
               data-item={n.id}
               onPointerDown={(e) => down(e, n.id)}
               onPointerMove={move}

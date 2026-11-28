@@ -21,13 +21,23 @@ const VERB: Record<string, string> = {
 };
 const avatar =(a: string) => <span className={`av ${who(a).toLowerCase()}`}>{who(a)[0]}</span>;
 
-function SuggestionRow({ s, onHover }: { s: Suggestion; onHover: (placeId: string | null) => void }) {
+type Focus = { placeId: string; itemId: string | null };
+
+function SuggestionRow({ s, onHover, onFocus }: { s: Suggestion; onHover: (placeId: string | null) => void; onFocus?: (f: Focus) => void }) {
   const [busy, setBusy] = useState(false);
-  const run = async (f: (id: string) => Promise<void>) => {
+  const run = async (f: (id: string) => Promise<unknown>) => {
     setBusy(true);
     await f(s.id);
     setBusy(false);
     onHover(null);
+  };
+  // UI4 #11: approve, then fly to where it landed (the new row pulses)
+  const approve = async () => {
+    setBusy(true);
+    const focus = await approveSuggestion(s.id);
+    setBusy(false);
+    onHover(null);
+    if (focus) onFocus?.(focus);
   };
   return (
     <div className="sg" onMouseEnter={() => onHover(s.refs.find((r) => r.placeId)?.placeId ?? null)} onMouseLeave={() => onHover(null)}>
@@ -40,7 +50,7 @@ function SuggestionRow({ s, onHover }: { s: Suggestion; onHover: (placeId: strin
         </div>
         <div className="sw2">{s.reason}</div>
         <div className="sb">
-          <button className="btn sm pri" disabled={busy} onClick={() => void run(approveSuggestion)}>
+          <button className="btn sm pri" disabled={busy} onClick={() => void approve()}>
             Approve
           </button>
           <button className="btn sm" disabled={busy} onClick={() => void run(dismissSuggestion)}>
@@ -95,7 +105,7 @@ function ActivityRow({ a }: { a: Activity }) {
   );
 }
 
-export function TrayButton({ onHighlight }: { onHighlight: (placeId: string | null) => void }) {
+export function TrayButton({ onHighlight, onFocus }: { onHighlight: (placeId: string | null) => void; onFocus?: (f: Focus) => void }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
@@ -131,7 +141,18 @@ export function TrayButton({ onHighlight }: { onHighlight: (placeId: string | nu
         <div className="rv-list">
           {tab === 0 ? (
             st.suggestions.length ? (
-              st.suggestions.map((s) => <SuggestionRow key={s.id} s={s} onHover={onHighlight} />)
+              st.suggestions.map((s) => (
+                <SuggestionRow
+                  key={s.id}
+                  s={s}
+                  onHover={onHighlight}
+                  onFocus={(f) => {
+                    // on a phone the tray covers the map: close it to show the change
+                    if (matchMedia('(max-width: 699px)').matches) setOpen(false);
+                    onFocus?.(f);
+                  }}
+                />
+              ))
             ) : (
               <p className="why tray-empty">Nothing to review.</p>
             )
