@@ -50,7 +50,7 @@ export function toEngineData(w: Pick<ApiWorld, 'places' | 'landmarks' | 'pins' |
       scale: l.scale ?? undefined,
     })),
     geo: [],
-    links: w.links.map((l) => ({ from: l.from, to: l.to })),
+    links: w.links.map((l) => ({ from: l.from, to: l.to, count: l.count })),
     pins: w.pins.map(enginePin),
     grown: w.grown,
   };

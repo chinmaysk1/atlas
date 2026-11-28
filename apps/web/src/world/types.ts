@@ -55,6 +55,8 @@ export interface WorldLandmark {
 export interface WorldLink {
   from: string;
   to: string;
+  /** How many links join the two places (arc weight). */
+  count?: number;
 }
 
 export interface WorldPin {

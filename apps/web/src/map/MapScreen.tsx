@@ -135,13 +135,26 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
 
   // every zoom gesture anywhere in the app goes to the map (never the browser's page zoom)
   useEffect(() => installZoomGestures(rootRef.current!, () => worldRef.current), []);
+  // hovering a place's in-map sheet lights up its arcs, like hovering the place itself
+  useEffect(() => {
+    const root = rootRef.current!;
+    let cur: string | null = null;
+    const over = (e: PointerEvent) => {
+      const id = (e.target as HTMLElement).closest?.<HTMLElement>('.msheet[data-place]')?.dataset.place ?? null;
+      if (id === cur) return;
+      cur = id;
+      worldRef.current?.setArcHover(id);
+    };
+    root.addEventListener('pointerover', over);
+    return () => root.removeEventListener('pointerover', over);
+  }, []);
 
   // live data -> engine: pins, links, names
   useEffect(() => {
     if (ready) worldRef.current?.setPins(Object.values(st.pins).map(enginePin));
   }, [st.pins, ready]);
   useEffect(() => {
-    if (ready) worldRef.current?.setLinks(st.worldLinks.map((l) => ({ from: l.from, to: l.to })));
+    if (ready) worldRef.current?.setLinks(st.worldLinks.map((l) => ({ from: l.from, to: l.to, count: l.count })));
   }, [st.worldLinks, ready]);
   useEffect(() => {
     if (ready) worldRef.current?.setNames(Object.fromEntries(Object.values(st.places).map((p) => [p.id, p.name])));

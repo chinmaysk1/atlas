@@ -65,16 +65,35 @@ test.describe('ui4 world', () => {
     const d1 = await W(page, (w) => w.rig.dist);
     expect(d1).toBeLessThan(d0 * 0.9);
     expect(await page.evaluate(() => [window.devicePixelRatio, window.visualViewport?.scale ?? 1])).toEqual(zoom0);
-    // a plain wheel over a label zooms the map out
-    await fly(page, 'Academics');
-    const lbl = page.locator('.lbl.district:not(.hide)').first();
+    // a plain wheel over a label zooms the map in
+    await fly(page, 'region');
+    const lbl = page.locator('.lbl.area:not(.hide)').first();
     await expect(lbl).toBeVisible(T);
     const lb = (await lbl.boundingBox())!;
     await page.mouse.move(lb.x + lb.width / 2, lb.y + lb.height / 2);
     const d2 = await W(page, (w) => w.rig.dist);
-    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 100);
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -100);
     await page.waitForTimeout(700);
-    expect(await W(page, (w) => w.rig.dist)).toBeGreaterThan(d2 * 1.1);
+    expect(await W(page, (w) => w.rig.dist)).toBeLessThan(d2 * 0.9);
     expect(errors).toEqual([]);
+  });
+});
+
+test.describe('ui4 world arcs', () => {
+  test.setTimeout(300_000);
+  test('always-on soft arcs between linked places, at every zoom', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'desktop');
+    await openMap(page);
+    for (const at of ['region', 'Projects', 'Academics']) {
+      await fly(page, at);
+      // the seeded links: note->note and place->place pairs become arcs, drawn in WebGL every frame
+      expect(await W(page, (w) => w.arcCount)).toBeGreaterThanOrEqual(2);
+      expect(await W(page, (w) => w.soft.group.children.some((c: A) => c.visible))).toBe(true);
+    }
+    // hovering a place lights its arcs
+    const sp = await idOf(page, 'Spotter');
+    await W(page, (w, i: string) => w.setArcHover(i), sp);
+    await page.waitForTimeout(300);
+    expect(await W(page, (w) => w.soft.lit.some((l: A) => l.line.visible))).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
-// Connection arcs for the selected place, drawn as an SVG overlay: a parabolic lift in 3D,
-// projected each frame, fading at the screen edges, with a glass chip naming the other end.
+// Chips for the selected place's connections: a glass chip naming the other end of each arc, at the
+// end when it is on screen, else on the screen edge toward it. The arcs themselves are softArcs.ts.
 import * as THREE from 'three';
 
 const N = 80;
@@ -11,6 +11,8 @@ interface Arc {
   glow: SVGPathElement;
   line: SVGPathElement;
   chip: HTMLButtonElement;
+  /** Chip width, read once (no layout read per frame). */
+  cw: number;
 }
 
 export class Arcs {
@@ -62,7 +64,7 @@ export class Arcs {
         this.onChip(l.id);
       });
       this.root.appendChild(chip);
-      this.list.push({ id: l.id, pts, glow, line, chip });
+      this.list.push({ id: l.id, pts, glow, line, chip, cw: 0 });
     }
     this.t0 = performance.now();
   }
@@ -91,29 +93,15 @@ export class Arcs {
       return [((x + 1) / 2) * w, ((1 - y) / 2) * h, !behind];
     };
     const onScreen = (x: number, y: number) => x >= B.l && x <= w - B.r && y >= B.t && y <= h - B.b;
-    {
-      // the shared start: a small dot where the arcs leave the place
-      const [dx, dy, front] = toScreen(this.list[0]!.pts[0]!);
-      this.dot.classList.toggle('on', front);
-      this.dot.setAttribute('cx', dx.toFixed(1));
-      this.dot.setAttribute('cy', dy.toFixed(1));
-    }
     for (const a of this.list) {
       const [sx, sy, sFront] = toScreen(a.pts[0]!);
       const [ex, ey, eFront] = toScreen(a.pts[N]!);
-      let d = '';
       let chip: [number, number] | null = null;
+      // the curve itself is drawn in WebGL (softArcs.ts); this only places the chip naming the other end
       if (sFront && eFront && onScreen(ex, ey)) {
-        // both ends visible: the projected 3D parabola
-        const upto = Math.max(2, Math.ceil(N * k));
-        for (let i = 0; i <= upto; i++) {
-          const [x, y, f] = toScreen(a.pts[i]!);
-          if (!f) continue;
-          d += `${d ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
-        }
         if (k > 0.98) chip = [ex, ey - 18];
       } else {
-        // target off screen: a soft curve from the place to the screen edge, toward the target
+        // target off screen: the chip sits on the screen edge, toward the target
         let dx = ex - sx, dy = ey - sy;
         const len = Math.hypot(dx, dy) || 1;
         dx /= len;
@@ -124,24 +112,11 @@ export class Arcs {
         if (dy > 0) t = Math.min(t, (h - B.b - sy) / dy);
         if (dy < 0) t = Math.min(t, (B.t - sy) / dy);
         if (!Number.isFinite(t) || t < 40) t = 40;
-        const fx = sx + dx * t, fy = sy + dy * t;
-        // bulge upward (screen) for an arc feel
-        let nx = -dy, ny = dx;
-        if (ny > 0) [nx, ny] = [-nx, -ny];
-        const bulge = Math.min(160, t * 0.28);
-        const cx = (sx + fx) / 2 + nx * bulge, cy = (sy + fy) / 2 + ny * bulge;
-        const steps = 40, upto = Math.max(2, Math.ceil(steps * k));
-        for (let i = 0; i <= upto; i++) {
-          const u = i / steps, x = (1 - u) * (1 - u) * sx + 2 * u * (1 - u) * cx + u * u * fx, y = (1 - u) * (1 - u) * sy + 2 * u * (1 - u) * cy + u * u * fy;
-          d += `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
-        }
-        if (k > 0.98) chip = [fx, fy];
+        if (k > 0.98) chip = [sx + dx * t, sy + dy * t];
       }
-      a.glow.setAttribute('d', d);
-      a.line.setAttribute('d', d);
       a.chip.classList.toggle('on', !!chip);
       if (chip) {
-        const cw = a.chip.offsetWidth || 100, chH = 24;
+        const cw = (a.cw ||= a.chip.offsetWidth) || 100, chH = 24;
         const x = Math.min(w - B.r - cw / 2 + 20, Math.max(B.l + cw / 2 - 20, chip[0]));
         const y = Math.min(h - B.b - chH / 2 + 10, Math.max(B.t, chip[1]));
         a.chip.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translate(-50%,-50%)`;
