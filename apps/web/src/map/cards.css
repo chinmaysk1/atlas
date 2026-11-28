@@ -660,3 +660,84 @@
 .map.connecting .arc-chip {
   opacity: 0;
 }
+
+/* the rest of the place, compact, under the focused item */
+.pc-empty {
+  margin: 4px 8px 8px;
+  font-size: 13px;
+  color: var(--mute);
+}
+.pc-more {
+  margin: 8px 14px 0;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--hair);
+  flex: none;
+}
+.pc-more-h {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mute);
+  margin-bottom: 6px;
+}
+.pc-more-list {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  mask-image: linear-gradient(90deg, #000 88%, transparent);
+  padding-right: 16px;
+}
+.pc-more-list::-webkit-scrollbar {
+  display: none;
+}
+.map .pc-mini {
+  flex: none;
+}
+.map .pc-mini {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  border-radius: 12px;
+  background: var(--field);
+  font-size: 12px;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.map .pc-mini:hover {
+  background: rgba(118, 118, 128, 0.2);
+}
+.pc-mini svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--accent);
+}
+.pc-mini.k-note svg {
+  color: #5e5ce6;
+}
+.pc-mini span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 130px;
+}
+.pc-mini.done span {
+  color: var(--mute);
+  text-decoration: line-through;
+}
+.pcard .pc-list {
+  flex: 0 1 auto;
+}
+@media (max-width: 699px) {
+  .map .pc-mini {
+    height: 30px;
+    font-size: 14px;
+    border-radius: 15px;
+  }
+}

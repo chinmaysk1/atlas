@@ -97,7 +97,7 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
   const [drag, setDrag] = useState<null | { x: number; y: number; over: string | null }>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const focus = target.itemId;
-  const anchorPin = focus ? pinOf(focus) : null;
+  const anchorPin = pinOf(focus ?? info?.notes[0]?.id ?? info?.tasks[0]?.id ?? '');
   const hRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -178,6 +178,11 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
 
   if (!info) return null;
   const items = [...info.notes.map((n) => ({ kind: 'note' as const, n })), ...info.tasks.map((t) => ({ kind: 'task' as const, t }))];
+  const idOf = (x: (typeof items)[number]) => (x.kind === 'note' ? x.n.id : x.t.id);
+  // the card is about one item: the pin's (or the first one at the place)
+  const cur = items.find((x) => idOf(x) === focus) ?? items[0];
+  const curId = cur ? idOf(cur) : null;
+  const rest = items.filter((x) => idOf(x) !== curId);
 
   const saveEdit = () => {
     if (!edit) return;
@@ -212,7 +217,7 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
   const connect = (to: string) => {
     if (to.startsWith('item:')) {
       const other = to.slice(5);
-      if (focus && linkItems(focus, other)) setFlash(other);
+      if (curId && linkItems(curId, other)) setFlash(other);
     } else if (linkPlaces(target.placeId, to)) {
       world?.addLink(target.placeId, to);
       setFlash(to);
@@ -230,7 +235,7 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
   };
   const dragMove = (e: RPE) => {
     if (!drag) return;
-    setDrag({ x: e.clientX, y: e.clientY, over: targetAt(e.clientX, e.clientY, focus) });
+    setDrag({ x: e.clientX, y: e.clientY, over: targetAt(e.clientX, e.clientY, curId) });
   };
   const dragUp = () => {
     if (drag?.over) connect(drag.over);
@@ -239,11 +244,11 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
 
   const others = worldData.entities.filter((e) => e.kind === 'place' && e.id !== target.placeId);
   const linked = new Set(info.connected.map((c) => c.to));
-  const itemLinks = focus ? s.pinLinks.filter((l) => l.a === focus || l.b === focus).map((l) => (l.a === focus ? l.b : l.a)) : [];
+  const itemLinks = curId ? s.pinLinks.filter((l) => l.a === curId || l.b === curId).map((l) => (l.a === curId ? l.b : l.a)) : [];
 
   const row = (x: (typeof items)[number]) => {
     const id = x.kind === 'note' ? x.n.id : x.t.id;
-    const open = id === focus;
+    const open = true;
     const title = x.kind === 'note' ? x.n.title : x.t.title;
     const editing = edit?.id === id;
     return (
@@ -341,10 +346,10 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
                   {linked.has(e.id) && <Icon.check />}
                 </button>
               ))}
-              {focus && items.length > 1 && <div className="pc-sub">Here</div>}
-              {focus &&
+              {curId && items.length > 1 && <div className="pc-sub">Here</div>}
+              {curId &&
                 items
-                  .filter((x) => (x.kind === 'note' ? x.n.id : x.t.id) !== focus)
+                  .filter((x) => (x.kind === 'note' ? x.n.id : x.t.id) !== curId)
                   .map((x) => {
                     const id = x.kind === 'note' ? x.n.id : x.t.id;
                     const done = itemLinks.includes(id);
@@ -362,7 +367,20 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
           </div>
         ) : (
           <>
-            <div className="pc-list">{items.map(row)}</div>
+            <div className="pc-list">{cur ? row(cur) : <p className="pc-empty">Nothing here yet.</p>}</div>
+            {rest.length > 0 && (
+              <div className="pc-more">
+                <span className="pc-more-h">{rest.length} more here</span>
+                <div className="pc-more-list">
+                  {rest.map((x) => (
+                    <button key={idOf(x)} className={`pc-mini k-${x.kind}${x.kind === 'task' && x.t.done ? ' done' : ''}`} onClick={() => onFocus(idOf(x))} title={x.kind === 'note' ? x.n.title : x.t.title}>
+                      {x.kind === 'note' ? <Icon.note /> : <Icon.task />}
+                      <span>{x.kind === 'note' ? x.n.title : x.t.title}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <form
               className="pc-add"
               onSubmit={(e) => {
@@ -406,13 +424,13 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
           </>
         )}
       </section>
-      {drag && hRef.current && <ConnectLayer from={hRef.current} to={drag} world={world} placeId={target.placeId} focus={focus} linked={linked} />}
+      {drag && hRef.current && <ConnectLayer from={hRef.current} to={drag} world={world} placeId={target.placeId} curId={curId} linked={linked} />}
     </>
   );
 }
 
 /** What the pointer is over while dragging a connection: a place chip or another pin. */
-function targetAt(x: number, y: number, focus: string | null): string | null {
+function targetAt(x: number, y: number, curId: string | null): string | null {
   for (const el of document.querySelectorAll<HTMLElement>('.ct-chip:not(.linked)')) {
     const r = el.getBoundingClientRect();
     if (x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) return el.dataset.target!;
@@ -421,7 +439,7 @@ function targetAt(x: number, y: number, focus: string | null): string | null {
   let best: string | null = null, bd = 28;
   for (const el of document.querySelectorAll<HTMLElement>('.pin:not(.off):not(.open)')) {
     const item = st.pinItem[el.dataset.pin!];
-    if (!item || item === focus) continue;
+    if (!item || item === curId) continue;
     const d = dotXY(el);
     const chip = (el.querySelector('.pin-card') as HTMLElement).getBoundingClientRect();
     const inChip = !el.classList.contains('dot') && x >= chip.left && x <= chip.right && y >= chip.top && y <= chip.bottom;
@@ -436,7 +454,7 @@ function targetAt(x: number, y: number, focus: string | null): string | null {
 }
 
 /** While dragging: the line from the handle and a chip for every other place (at the screen edge if off screen). */
-function ConnectLayer({ from, to, world, placeId, focus, linked }: { from: { x: number; y: number }; to: { x: number; y: number; over: string | null }; world: World | null; placeId: string; focus: string | null; linked: Set<string> }) {
+function ConnectLayer({ from, to, world, placeId, curId, linked }: { from: { x: number; y: number }; to: { x: number; y: number; over: string | null }; world: World | null; placeId: string; curId: string | null; linked: Set<string> }) {
   const chips = useRef<Map<string, HTMLDivElement>>(new Map());
   const others = worldData.entities.filter((e) => e.kind === 'place' && e.id !== placeId);
   useLayoutEffect(() => {
@@ -484,13 +502,13 @@ function ConnectLayer({ from, to, world, placeId, focus, linked }: { from: { x: 
     const map = document.querySelector('.map');
     map?.classList.add('connecting');
     const st = getState();
-    const els = [...document.querySelectorAll<HTMLElement>('.pin')].filter((el) => st.pinItem[el.dataset.pin!] && st.pinItem[el.dataset.pin!] !== focus && !el.classList.contains('open'));
+    const els = [...document.querySelectorAll<HTMLElement>('.pin')].filter((el) => st.pinItem[el.dataset.pin!] && st.pinItem[el.dataset.pin!] !== curId && !el.classList.contains('open'));
     els.forEach((el) => el.classList.add('ct-cand'));
     return () => {
       map?.classList.remove('connecting');
       els.forEach((el) => el.classList.remove('ct-cand', 'ct-over'));
     };
-  }, [focus]);
+  }, [curId]);
   useEffect(() => {
     document.querySelectorAll('.pin.ct-over').forEach((el) => el.classList.remove('ct-over'));
     if (to.over?.startsWith('item:')) {
