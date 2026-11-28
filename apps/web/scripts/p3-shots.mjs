@@ -275,7 +275,10 @@ if (want('growth')) {
     const j = await r.json();
     return JSON.parse(j.result?.content?.[0]?.text ?? '{}');
   };
-  const claimed = await mcp('claim_asset_job', {});
+  // the Kitchen's job (other placeholders made earlier in this run have their own)
+  const jobs = (await mcp('list_asset_jobs', {})).jobs ?? [];
+  const job = jobs.find((j) => j.nodeId === kitchen);
+  const claimed = job ? await mcp('claim_asset_job', { job_id: job.id }) : {};
   if (claimed.job) {
     const glb = readFileSync('packages/world/assets/library.glb').toString('base64');
     const png = readFileSync('apps/web/public/icon-192.png').toString('base64');

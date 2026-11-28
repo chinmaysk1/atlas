@@ -9,6 +9,14 @@ Backward compatible only (add, never rename). Newest last.
 - P4-mcp: new routes `GET /tokens`, `POST /tokens {name, scope}` (returns `secret` once), `DELETE /tokens/:id` (revokes), `GET /mcp/setup` (copy-ready snippets). New client methods `listTokens`, `createToken`, `revokeToken`, `mcpSetup`. New types `TokenInfo`, `CreateTokenInput`, `CreateTokenResult`, `McpSetup`.
 - P4-mcp: `suggestionOp` gained three variants: `delete_node {id}`, `restore_node {id}`, `unlink {id}` (link id). Existing ops are unchanged. A suggestion tray that does not know them yet should show `title` and `reason` only (the server always fills `title`).
 - P4-mcp: new services `tokens`, `assets`, `context`, `ops` on `Services`, and `nodes.purge` (permanent delete of a trashed, non-place subtree).
+- P3: `placeInput` gained `fit` (x/z is a click: the server checks land/flat/free and moves it to the nearest good spot, 409 `no_room` if none) and `high` (automatic placement prefers high ground). Places created without x/z now get a spot from the similarity layout when the baked terrain is present (was: the parent's spot); areas without x/z no longer fail with `needs_position`. New areas default to `growRadiusM` 2800. Places/areas without a scene get a kit piece by their name's words, else a placeholder and a queued `asset_jobs` row (`kit: null` given explicitly means none).
+- P3: `moveNodeInput` gained `fit` (same check for a drop on the map).
+- P3: `createNodeInput` gained `home {kind: place|area, title, parentId, kit, high}`: make that home first and put the item in it, in one transaction (`parentId` is then ignored).
+- P3: `suggestHomeResult` gained `create` (a new home worth making, with breadcrumb, kit and reason, or null) and `createFirst`.
+- P3: `worldPlace` gained `placeholder` (no model yet) and `assetUrl` (`/api/assets/<assetId>.glb`, session auth). `/world` `grown` now also lists places whose spot needed new land (any place row with a growth radius).
+- P3: new route `GET /api/assets/:id.glb` (session auth; serves a ready custom model from the data dir). Not in the route registry (binary).
+- P3: MCP `move_node` gained `userAsked`; moving an area/district/place is a suggestion unless the token is `full` and `userAsked` is true.
+- P3: `@atlas/core/placement` now also exports the sea-level math (`sea.ts`, shared with the web engine) and the kit table and categories (`kit.ts`). New server-only module `services/placing.ts`.
 
 ## P2-api
 Branch `p2-api`. Contract first (`packages/core/src/api/`), then schema, services, REST, SSE, sync, seed, tests.
