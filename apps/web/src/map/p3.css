@@ -378,3 +378,24 @@ form.sh-add input:focus,
   color: var(--mute);
   font-size: 12px;
 }
+
+/* phone: while the add card is open, the docked place card, the sheets and the tray step aside */
+.map.phone:has(.addcard) .pcard,
+.map.phone:has(.addcard) .sheets,
+.map.phone:has(.addcard) .tray {
+  display: none;
+}
+
+/* settings: the panel stays below the search bar and the back chip when it scrolls */
+.settings .panel {
+  max-height: calc(100dvh - 200px);
+}
+
+/* phone: an open card has the screen to itself */
+.map.phone.card-open .sheets {
+  display: none;
+}
+.map.phone:has(.settings.open) .sheets,
+.map.phone:has(.tray.open) .sheets {
+  display: none;
+}

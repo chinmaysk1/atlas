@@ -173,6 +173,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
   const [kind, setKind] = useState<'note' | 'task'>('note');
+  const touch = useRef(false);
   const linkCount = (nid: string) => Object.values(s.links).filter((l) => !l.deletedAt && (l.src === nid || l.dst === nid)).length;
   if (!p) return null;
   const open = items.filter((n) => n.kind === 'task' && n.status !== 'done').length;
@@ -189,7 +190,8 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
   // a row: click opens it in the card; a drag (mouse) links it
   const down = (e: RPE, item: string) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button.cb, input')) return;
-    if (e.pointerType === 'touch') return; // touch scrolls the list; links on phone go through the card's Connect…
+    touch.current = e.pointerType === 'touch';
+    if (touch.current) return; // touch scrolls the list (a tap opens the row); links on phone go through the card's Connect…
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     setDrag({ item, place: id, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, live: false, over: null });
   };
@@ -237,6 +239,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
               onPointerMove={move}
               onPointerUp={(e) => up(e, n.id)}
               onPointerCancel={() => setDrag(null)}
+              onClick={(e) => touch.current && !(e.target as HTMLElement).closest('button.cb') && onOpen(id, n.id)}
               onKeyDown={(e) => e.key === 'Enter' && onOpen(id, n.id)}
               tabIndex={0}
               role="button"

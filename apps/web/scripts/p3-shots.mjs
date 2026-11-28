@@ -295,6 +295,35 @@ if (want('growth')) {
   await b.ctx.close();
 }
 
+// ---- small leftovers from the P1/P2 review
+if (want('leftovers')) {
+  const { ctx, page } = await open(PHONE);
+  // a card open from a sheet, then the add card: the card, sheets and tray step aside
+  await fly(page, 'Projects');
+  await page.locator('.msheet[aria-label="Spotter"] .sh-row').first().tap().catch(() => {});
+  await page.waitForTimeout(800);
+  await shot(page, 'leftover-phone-card-open');
+  await page.getByLabel('Search or add a thought').fill('Call the kart track about Saturday');
+  await page.locator('.sdrop .sr.add').tap();
+  await page.getByRole('dialog', { name: 'Add a thought' }).waitFor();
+  await page.waitForTimeout(600);
+  await shot(page, 'leftover-phone-add-card-over-card');
+  await page.getByRole('dialog', { name: 'Add a thought' }).getByRole('button', { name: 'Cancel' }).tap();
+  await page.getByLabel('Search or add a thought').fill('');
+  await page.locator('.pcard .x').tap().catch(() => {});
+  await page.waitForTimeout(400);
+  // settings scrolled to the bottom stays below the search bar
+  await page.locator('.settings > button').first().tap();
+  await page.waitForTimeout(500);
+  await page.locator('.settings .panel').evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await page.waitForTimeout(300);
+  await shot(page, 'leftover-phone-settings-scrolled');
+  await ctx.close();
+  const d = await open(DESKTOP);
+  await shot(d.page, 'leftover-island-p-not-clipped-desktop');
+  await d.ctx.close();
+}
+
 // ---- phone
 if (want('phone')) {
   const { ctx, page } = await open(PHONE);
