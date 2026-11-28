@@ -30,6 +30,7 @@ export function engineEntity(p: ApiPlace): WorldEntity {
   if (p.growRadiusM != null) e.growRadius = p.growRadiusM;
   if (p.labelY != null) e.labelY = p.labelY;
   if (p.labelX != null && p.labelZ != null) e.labelAt = toLatLon(p.labelX, p.labelZ);
+  if (p.footprintM != null) e.footprint = p.footprintM;
   if (p.assetUrl) e.modelUrl = p.assetUrl;
   else if (p.kit) e.model = p.kit;
   else if (p.placeholder) e.placeholder = PLACEHOLDER_CAPTION;

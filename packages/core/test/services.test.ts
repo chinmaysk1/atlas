@@ -474,7 +474,7 @@ describe('suggest-home', () => {
     for (const x of [r.home!, ...r.alternates]) expect(['place', 'district']).toContain(x.kind);
     await expect(h.svc.home.suggest({ text: '', kind: 'note' })).rejects.toMatchObject({ code: 'invalid' });
     h = await fresh({ seed: false });
-    expect(await home('anything')).toEqual({ home: null, alternates: [], links: [] });
+    expect(await home('anything')).toEqual({ home: null, alternates: [], links: [], create: null, createFirst: false });
   });
 });
 

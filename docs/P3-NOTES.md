@@ -43,4 +43,4 @@ All three parts are built, verified and committed. Next: the overseer's review p
 - Sheets cover parts of a big landmark when the place sits inside it (UI/UX and CSC 365 inside Cal Poly); they never cover a place dot.
 - A brand-new area made by a click on land that is already up grows little new land (its land was already there); the region view does not refit by itself (no automatic camera moves).
 - Moving a place is desktop only (phone has no Move button yet).
-- Custom models from agents show at 3.5x kit scale unless the place row has a scale.
+- Custom models from agents are fitted to the footprint their place reserved (placeholder: 32 m radius) unless the place row has a scale.

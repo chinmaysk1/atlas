@@ -1537,7 +1537,13 @@ export class World {
     }
     if (!(e.placeholder && !e.model && !e.modelUrl)) o = mergeByMaterial(o);
     // a placeholder reads at district zoom (about as wide as a small landmark)
-    o.scale.setScalar(e.scale ?? (e.modelUrl ? 3.5 : e.model ? 1 : 2));
+    let k = e.scale ?? (e.modelUrl ? 3.5 : e.model ? 1 : 2);
+    if (e.modelUrl && e.scale == null && e.footprint) {
+      // an agent-built model fills the footprint its place reserved
+      const s = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
+      if (Math.max(s.x, s.z) > 0.1) k = (e.footprint * 2) / Math.max(s.x, s.z);
+    }
+    o.scale.setScalar(k);
     const holder = new THREE.Group();
     holder.position.set(p.x, 0, p.z);
     holder.add(o);

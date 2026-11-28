@@ -36,6 +36,8 @@ export interface WorldEntity {
   modelUrl?: string;
   /** ...or a placeholder marker with this caption under its name (a model is on its way). */
   placeholder?: string;
+  /** Footprint radius (m) the place reserves; a custom model without a scale is fitted to it. */
+  footprint?: number;
 }
 
 /** A landmark model placed at a geo anchor. Clicking it selects `owner`. */
