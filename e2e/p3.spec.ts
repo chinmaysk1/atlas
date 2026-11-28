@@ -121,7 +121,7 @@ test('p3: sheets, quick add, new place + area on open land, drag to link', async
   await page.mouse.move(a.x + 40, a.y + a.height / 2);
   await page.mouse.down();
   for (let i = 1; i <= 10; i++) await page.mouse.move(a.x + 40 + ((b.x - a.x) * i) / 10, a.y + a.height / 2 + ((b.y - a.y) * i) / 10);
-  await expect(page.locator('.ct-hint')).toHaveText('Release to link');
+  await expect(page.locator('.ct-hint')).toContainText('Release to link');
   await page.mouse.up();
   await expect(page.locator('.toasts')).toContainText(/Linked|already linked/, T);
   await expect(to.locator('.sh-lk')).toBeVisible(T);

@@ -4,7 +4,7 @@
 Branch `ui4-world` in `~/atlas` (from `main` at f05f4ef). Brief: `docs/UI4-BRIEF.md` (Agent UI4-world). Order: 4, 1, 2, 3, 6, 10, 11, then 7.
 
 ### Resume point
-Items 4, 1 committed. Next: item 2 (drag-to-link edge chips).
+Items 4, 1, 2 committed. Next: item 3 (drag places to move).
 
 ### How to run
 - Build: `pnpm --filter @atlas/web build`. Stack (separate ports, the panels agent uses 4173/4176):
@@ -16,6 +16,9 @@ Items 4, 1 committed. Next: item 2 (drag-to-link edge chips).
 ### Progress
 - 4 (zoom gestures): `map/drag/gestures.ts` (root non-passive capture wheel listener; ctrl+wheel always map; plain wheel over labels/sheets zooms unless the list can scroll that way; panels keep their scroll; overlay touch pinches forwarded to the camera; `html:has(.map){touch-action:pan-x pan-y}`). World: `wheel(e)`, `forwardPointer()`, `canvas`. Unit tests `gestures.test.ts`; e2e `ui4-world.spec.ts` (Chromium + Firefox).
 - 1 (soft arcs): `world/softArcs.ts` draws every linked place pair (server pairs, weight = link count, 3 width buckets) as screen-space fat lines in WebGL (LineSegments2, depthTest off, ≤ 6 draw calls, no per-frame DOM). Faded at rest; the selected/hovered place (area/district: everything in it) and a hovered sheet (`world.setArcHover`, delegated in MapScreen) light up. The old SVG `arcs.ts` now only places the selected place's chips. `world.arcCount` for tests.
+
+- 2 (drag-to-link): `map/drag/linkDrag.tsx` (`LinkDragLayer`, `dropTarget`, `useDragCancel`), wired into `Sheets.tsx` drag block only. While a row drag is live every other place without a visible sheet shows as a chip, at the place or on the screen edge toward it (chips avoid each other and visible sheets), no zoom change. Drop on chip / row / sheet name / label. Esc or right click cancels. Grip on row hover + `cursor: grab`, hint "Drop on a note, task, place or edge chip · Esc cancels". Gotcha: chips are positioned imperatively (`hidden`, `data-edge`, transform); never put layout state in React's className (a re-render wipes it) and the inline ref re-runs every render.
+- e2e ports: the panels agent also uses 4176/4180; use 4191/54391 for e2e.
 
 ### Perf (1440x900, RTX 3060, median ms / p95 / worst)
 - Before, Chromium: zoom 16.7/16.8/17.4, pan 16.7/16.8/49.3, fly 16.7/16.8/17.4.

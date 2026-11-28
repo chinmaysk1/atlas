@@ -2,7 +2,7 @@
 // with ALL its notes and tasks (newest first, checkboxes, scroll inside, "+ Add"). Sheets keep clear of
 // each other and the HUD; a sheet that has no room hides and its name label shows instead. Drag a row
 // onto another row, a sheet's name or a place label to link them. Click a row to open it in the card.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from 'react';
 import type { Node } from '@atlas/core/api';
 import { due } from '../data/time';
 import type { World } from '../world/World';
@@ -14,6 +14,8 @@ import { Icon4 } from './ui4/icons';
 import { openMenu, renameAtSheet } from './ui4/overlay';
 import { placeMenuItems } from './ui4/Overlays';
 import { usePulse } from './ui4/focus';
+// ---- ui4-world: drag-to-link (edge chips, Esc cancels) lives in map/drag/linkDrag.tsx
+import { dropTarget, LinkDragLayer, useDragCancel, type LinkDrag as Drag } from './drag/linkDrag';
 
 type Side = 'right' | 'left' | 'below' | 'above';
 const SIDES: Side[] = ['right', 'left', 'below', 'above'];
@@ -47,18 +49,8 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
   const lines = useRef<SVGSVGElement>(null);
   const sides = useRef(new Map<string, Side>());
   const [drag, setDrag] = useState<Drag | null>(null);
-  // UI4 #8: Esc cancels a link drag (before the map's own Esc handling)
-  const dragging = !!drag;
-  useEffect(() => {
-    if (!dragging) return;
-    const k = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      setDrag(null);
-    };
-    addEventListener('keydown', k, true);
-    return () => removeEventListener('keydown', k, true);
-  }, [dragging]);
+  const cancelDrag = useCallback(() => setDrag(null), []);
+  useDragCancel(!!drag?.live, cancelDrag);
 
   useLayoutEffect(() => {
     if (!world) return;
@@ -168,25 +160,12 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
           setDrag={setDrag}
         />
       ))}
-      {drag?.live && <LinkLine drag={drag} />}
+      {drag?.live && <LinkDragLayer drag={drag} world={world} phone={phone} />}
     </div>
   );
 }
 
 // ---------- one sheet ----------
-interface Drag {
-  item: string;
-  place: string;
-  x0: number;
-  y0: number;
-  x: number;
-  y: number;
-  /** Past the drag threshold. */
-  live: boolean;
-  /** What it would link to: an item id or a place id. */
-  over: string | null;
-}
-
 const ordered = (items: Node[]) => [...items.filter((n) => !(n.kind === 'task' && n.status === 'done')), ...items.filter((n) => n.kind === 'task' && n.status === 'done')];
 
 function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: string; phone: boolean; bind: (el: HTMLElement | null) => void; onOpen: SheetsProps['onOpen']; onMove: SheetsProps['onMove']; drag: Drag | null; setDrag: (d: Drag | null) => void }) {
@@ -414,58 +393,5 @@ function RowEdit({ value, onChange, label, onDone }: { value: string; onChange: 
         <Icon.x />
       </button>
     </span>
-  );
-}
-
-/** What a dragged row is over: another row (item link), a sheet's name or a place label (link to the place). */
-function dropTarget(x: number, y: number, from: string): string | null {
-  const el = document.elementFromPoint(x, y) as HTMLElement | null;
-  if (!el) return null;
-  const row = el.closest<HTMLElement>('[data-item]');
-  if (row?.dataset.item && row.dataset.item !== from) return row.dataset.item;
-  const head = el.closest<HTMLElement>('.msheet');
-  if (head?.dataset.place && !row) return head.dataset.place;
-  const lbl = el.closest<HTMLElement>('.lbl[data-id]');
-  if (lbl?.dataset.id && getState().places[lbl.dataset.id]) return lbl.dataset.id;
-  return null;
-}
-
-/** The line from the dragged row to the pointer. */
-function LinkLine({ drag }: { drag: Drag }) {
-  const [from, setFrom] = useState<{ x: number; y: number } | null>(null);
-  useEffect(() => {
-    const el = document.querySelector<HTMLElement>(`.sh-row[data-item="${drag.item}"]`);
-    if (el) {
-      const r = el.getBoundingClientRect();
-      setFrom({ x: r.left + 10, y: r.top + r.height / 2 });
-    }
-  }, [drag.item]);
-  if (!from) return null;
-  let ex = drag.x, ey = drag.y;
-  if (drag.over) {
-    const t = document.querySelector<HTMLElement>(`.sh-row[data-item="${drag.over}"]`) ?? document.querySelector<HTMLElement>(`.msheet[data-place="${drag.over}"] .sh-head`) ?? document.querySelector<HTMLElement>(`.lbl[data-id="${drag.over}"]`);
-    if (t) {
-      const r = t.getBoundingClientRect();
-      ex = r.left + 10;
-      ey = r.top + r.height / 2;
-    }
-  }
-  const mx = (from.x + ex) / 2, my = Math.min(from.y, ey) - Math.max(30, Math.abs(ex - from.x) * 0.2);
-  const d = `M${from.x} ${from.y} Q${mx} ${my} ${ex} ${ey}`;
-  return (
-    <div className="ct-layer">
-      <svg>
-        <path className="ct-glow" d={d} />
-        <path className={`ct-line${drag.over ? ' on' : ''}`} d={d} />
-        <circle className="ct-end" cx={ex} cy={ey} r={drag.over ? 6 : 4.5} />
-      </svg>
-      <div className="ct-hint glass-strong">
-        {drag.over ? 'Release to link' : 'Drop on a note, task or place'}
-        {/* UI4 #8: dropping on the ✕ (or anywhere empty, or Esc) cancels */}
-        <span className="ui4-x ui4-x-drop" role="img" aria-label="Drop here to cancel" title="Drop here to cancel (Esc)">
-          <Icon.x />
-        </span>
-      </div>
-    </div>
   );
 }
