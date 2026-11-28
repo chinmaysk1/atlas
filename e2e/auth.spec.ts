@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-const codeFile = join(tmpdir(), 'atlas-e2e-data', 'setup-code.txt');
+const codeFile = join(process.env.ATLAS_E2E_DATA ?? join(tmpdir(), 'atlas-e2e-data'), 'setup-code.txt');
 
 // One ordered flow per project (desktop, phone): the first project to run creates the account.
 test('setup, stay signed in, sign out, sign in', async ({ page }, info) => {

@@ -1,13 +1,16 @@
 import { defineConfig } from '@playwright/test';
 
+// ATLAS_E2E_PORT / ATLAS_E2E_PG_PORT / ATLAS_E2E_DATA let a second stack run beside the default one.
+const port = process.env.ATLAS_E2E_PORT ?? '4173';
+
 export default defineConfig({
   testDir: 'e2e',
   workers: 1,
   reporter: 'list',
-  use: { baseURL: 'http://localhost:4173' },
+  use: { baseURL: `http://localhost:${port}` },
   webServer: {
     command: 'pnpm exec tsx e2e/start-stack.ts',
-    url: 'http://localhost:4173/api/health',
+    url: `http://localhost:${port}/api/health`,
     timeout: 120_000,
     reuseExistingServer: false,
   },
