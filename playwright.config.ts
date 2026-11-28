@@ -20,6 +20,18 @@ export default defineConfig({
   },
   projects: [
     { name: 'desktop', testIgnore: /gate\.spec/, use: { viewport: { width: 1440, height: 900 } } },
+    // UI4: the user's browser. Desktop Firefox for the world specs (GPU prefs as in apps/web/scripts/ui4-browsers.mjs)
+    {
+      name: 'firefox',
+      testMatch: /ui4-world\.spec/,
+      use: {
+        browserName: 'firefox',
+        viewport: { width: 1440, height: 900 },
+        launchOptions: {
+          firefoxUserPrefs: { 'webgl.force-enabled': true, 'gfx.webrender.all': true, 'widget.windows.window_occlusion_tracking.enabled': false, 'dom.min_background_timeout_value': 4, 'dom.timeout.enable_budget_timer_throttling': false },
+        },
+      },
+    },
     { name: 'phone', testIgnore: /gate\.spec/, use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true } },
     // the P2 gate opens its own desktop and phone contexts side by side
     { name: 'gate', testMatch: /gate\.spec/ },

@@ -7,6 +7,7 @@ import { CameraRig, type View } from './camera';
 import { Labels, type LabelDef } from './labels';
 import { PALETTES } from './palettes';
 import { Pins, type PinDef } from './pins';
+import { SoftArcs } from './softArcs';
 import { seaLevel, type Growth } from './sea';
 import { Terrain, type Flat } from './terrain';
 import { Trees } from './trees';
@@ -84,6 +85,10 @@ export class World {
   private labels: Labels;
   private pins: Pins;
   private arcs: Arcs;
+  /** Always-on soft arcs between linked places (UI4). */
+  private soft = new SoftArcs();
+  /** A place hovered in the UI (its sheet), so its arcs light up too. */
+  private arcHover: string | null = null;
   private lmObjects: { owner: string; o: THREE.Object3D }[] = [];
   private glows: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   private glowBase = 0;
@@ -160,7 +165,7 @@ export class World {
     this.sun.shadow.normalBias = 0.4;
     this.sun.shadow.camera.near = 10;
     this.sun.shadow.camera.far = 6000;
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.terrain.group, this.trees.group);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.terrain.group, this.trees.group, this.soft.group);
 
     canvas.addEventListener('pointermove', this.onMove);
     canvas.addEventListener('pointerdown', this.onDown);
@@ -221,6 +226,7 @@ export class World {
     this.drape();
     this.buildLabels();
     this.buildPins();
+    this.rebuildSoftArcs();
     this.rebuildTrees();
     this.setPalette(palette);
     this.setAccents(accents);
@@ -847,6 +853,7 @@ export class World {
     this.updateDecal();
     this.glowBase = id === 'night' ? 0.32 : id === 'dusk' ? 0.12 : 0;
     this.terrain.setLift(pal.dark ? 0.55 : 0);
+    this.soft.setColor(this.accents.primary, pal.dark);
     for (const b of this.blobs) {
       const base = b.userData.base as THREE.Vector3, k = 0.06 * pal.shadow * Math.max(b.scale.x, b.scale.z) / 10;
       b.position.set(base.x - dir.x * k, base.y, base.z - dir.z * k);
@@ -866,6 +873,7 @@ export class World {
   setAccents(a: Accents) {
     this.accents = a;
     this.lib.setAccents(a);
+    this.soft.setColor(a.primary, PALETTES[this.palette].dark);
   }
 
   /**
@@ -909,6 +917,7 @@ export class World {
     this.labels.ground((x, z) => this.terrain.groundY(x, z));
     this.rebuildTrees();
     this.buildPins();
+    this.rebuildSoftArcs();
     this.regionDist = this.regionView().dist;
   }
 
@@ -1137,6 +1146,7 @@ export class World {
   }
 
   private updateArcs() {
+    this.rebuildSoftArcs();
     const a = this.selected ? this.placed.get(this.selected) : null;
     if (!a) return this.arcs.clear();
     const list: { id: string; name: string; from: THREE.Vector3; to: THREE.Vector3; stem?: number }[] = [];
@@ -1147,6 +1157,48 @@ export class World {
       list.push({ id: b.e.id, name: b.e.name, from: this.arcAnchor(a), to: this.arcAnchor(b) });
     }
     this.arcs.show(list);
+  }
+
+  /** Every linked place pair whose ends are on grown land, as soft arcs (weight = link count). */
+  private rebuildSoftArcs() {
+    const seen = new Map<string, { a: Placed; b: Placed; count: number }>();
+    for (const l of this.data.links) {
+      const a = this.placed.get(l.from), b = this.placed.get(l.to);
+      if (!a || !b || a === b || !this.labelVisible(a.e.id) || !this.labelVisible(b.e.id)) continue;
+      const key = a.e.id < b.e.id ? `${a.e.id}|${b.e.id}` : `${b.e.id}|${a.e.id}`;
+      const cur = seen.get(key);
+      if (cur) cur.count += l.count ?? 1;
+      else seen.set(key, { a, b, count: l.count ?? 1 });
+    }
+    const anchors = new Map<string, THREE.Vector3>();
+    const at = (p: Placed) => anchors.get(p.e.id) ?? anchors.set(p.e.id, this.arcAnchor(p)).get(p.e.id)!;
+    this.soft.set([...seen.values()].map(({ a, b, count }) => ({ a: a.e.id, b: b.e.id, count, from: at(a), to: at(b) })));
+  }
+
+  private arcFocusKey = '';
+  /** Bright arcs: the selected and hovered places (an area or district lights up everything in it). */
+  private focusArcs() {
+    const key = `${this.selected}|${this.hovered}|${this.arcHover}`;
+    if (key === this.arcFocusKey) return;
+    this.arcFocusKey = key;
+    const ids = new Set<string>();
+    for (const id of [this.selected, this.hovered, this.arcHover]) {
+      const p = id ? this.placed.get(id) : null;
+      if (!p) continue;
+      ids.add(p.e.id);
+      if (p.e.kind !== 'place') for (const q of this.placed.values()) if (q.e.parent === p.e.id || (q.e.parent && this.placed.get(q.e.parent)?.e.parent === p.e.id)) ids.add(q.e.id);
+    }
+    this.soft.focus([...ids]);
+  }
+
+  /** Lights up a place's arcs while the UI hovers it (e.g. its in-map sheet). */
+  setArcHover(id: string | null) {
+    this.arcHover = id;
+  }
+
+  /** Number of soft arcs drawn (tests). */
+  get arcCount() {
+    return this.soft.count;
   }
 
   /**
@@ -1325,6 +1377,8 @@ export class World {
     if (this.hoverTarget) this.terrain.setHover(this.hoverTarget.x, this.hoverTarget.z, this.hoverTarget.r, this.hoverAmt * (this.level === 'place' ? 0 : 1), this.accents.secondary);
 
     this.applyLevel();
+    this.focusArcs();
+    this.soft.update(this.size.w, this.size.h, dt);
     this.renderer.render(this.scene, cam);
     this.labels.update(cam, this.size.w, this.size.h, this.level, dist, this.focusArea());
     this.pins.update(cam, this.size.w, this.size.h, this.selected, dist);
@@ -1445,6 +1499,7 @@ export class World {
     this.updateRiding(performance.now(), !!opts.instant);
     this.updateSizeTargets();
     this.buildPins();
+    this.rebuildSoftArcs();
     if (opts.instant) this.afterGrowth(true);
   }
 
@@ -1572,6 +1627,19 @@ export class World {
     this.quietHover = true;
     this.setHover(id);
     this.quietHover = false;
+  }
+
+  // ---------- ui4: gestures from anywhere in the app ----------
+  get canvas(): HTMLCanvasElement {
+    return this.opts.canvas;
+  }
+  /** A wheel event from outside the canvas (labels, sheets, ctrl+wheel anywhere) zooms the map. */
+  wheel(e: WheelEvent) {
+    this.rig.handleWheel(e);
+  }
+  /** Touch pointers forwarded from the overlay (a pinch that started on a label or sheet). */
+  forwardPointer(phase: 'down' | 'move' | 'up', e: PointerEvent) {
+    this.rig.forwardPointer(phase, e);
   }
 }
 

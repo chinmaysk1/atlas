@@ -19,11 +19,13 @@ import { CloseX } from './ui4/CloseX';
 import { Ui4Overlays } from './ui4/Overlays';
 import { applyIsland, useLook } from './ui4/look';
 import { focusItem } from './ui4/focus';
+import { installZoomGestures } from './drag/gestures';
 import './map.css';
 import './cards.css';
 import './p2.css';
 import './tokens.css';
 import './p3.css';
+import './ui4-world.css';
 import './ui4-panels.css';
 
 interface Style {
@@ -44,6 +46,7 @@ const usePhone = () => {
 };
 
 export function MapScreen({ username, onSignOut }: { username: string; onSignOut: () => void }) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const compassRef = useRef<HTMLSpanElement>(null);
@@ -135,12 +138,28 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // every zoom gesture anywhere in the app goes to the map (never the browser's page zoom)
+  useEffect(() => installZoomGestures(rootRef.current!, () => worldRef.current), []);
+  // hovering a place's in-map sheet lights up its arcs, like hovering the place itself
+  useEffect(() => {
+    const root = rootRef.current!;
+    let cur: string | null = null;
+    const over = (e: PointerEvent) => {
+      const id = (e.target as HTMLElement).closest?.<HTMLElement>('.msheet[data-place]')?.dataset.place ?? null;
+      if (id === cur) return;
+      cur = id;
+      worldRef.current?.setArcHover(id);
+    };
+    root.addEventListener('pointerover', over);
+    return () => root.removeEventListener('pointerover', over);
+  }, []);
+
   // live data -> engine: pins, links, names
   useEffect(() => {
     if (ready) worldRef.current?.setPins(Object.values(st.pins).map(enginePin));
   }, [st.pins, ready]);
   useEffect(() => {
-    if (ready) worldRef.current?.setLinks(st.worldLinks.map((l) => ({ from: l.from, to: l.to })));
+    if (ready) worldRef.current?.setLinks(st.worldLinks.map((l) => ({ from: l.from, to: l.to, count: l.count })));
   }, [st.worldLinks, ready]);
   useEffect(() => {
     if (ready) worldRef.current?.setNames(Object.fromEntries(Object.values(st.places).map((p) => [p.id, p.name])));
@@ -338,7 +357,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   }, [noteId, back, card, quick, moving]);
 
   return (
-    <div className={`map${look.dark ? ' dark' : ''}${look.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={look.base} data-theme={look.dark ? 'dark' : 'light'} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined}>
+    <div ref={rootRef} className={`map${look.dark ? ' dark' : ''}${look.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={look.base} data-theme={look.dark ? 'dark' : 'light'} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined}>
       <canvas ref={canvasRef} className="map-canvas" aria-label="Map" />
       <div ref={overlayRef} className="labels" />
       <SearchBar onPick={openResult} onAdded={(a: Added) => (a.grew ? showGrowth(a.placeId) : openResult({ id: a.nodeId, kind: 'note', placeId: a.placeId }))} onHighlight={highlight} />

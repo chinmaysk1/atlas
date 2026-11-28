@@ -255,7 +255,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
         </button>
       </header>
       {p.placeholder && <p className="sh-cap">Model coming on the next agent run</p>}
-      <div className="sh-list" onWheel={(e) => e.stopPropagation()}>
+      <div className="sh-list">
         {items.length === 0 && !adding && <p className="sh-empty">{s.loaded[id] ? 'Nothing here yet.' : 'Loading…'}</p>}
         {items.map((n) => {
           const task = n.kind === 'task', done = n.status === 'done';
