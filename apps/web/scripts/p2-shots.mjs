@@ -119,6 +119,17 @@ for (const [name, opts] of Object.entries(SIZES)) {
   await page.getByRole('button', { name: 'Change password' }).click();
   await page.waitForTimeout(300);
   await shot('14-settings-password');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'New token' }).click();
+  await page.getByLabel('Token name').fill('Claude Code');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.waitForSelector('[data-testid="token-secret"]');
+  await page.getByRole('button', { name: 'Setup' }).click();
+  await page.waitForTimeout(700);
+  await page.locator('.settings .panel').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await shot('14b-settings-tokens');
+  await page.getByTestId('token-row').getByRole('button', { name: /Revoke/ }).click(); // keep the stack clean for the next size
+  await page.locator('.settings .panel').evaluate((el) => el.scrollTo(0, 0));
   await page.getByRole('button', { name: /^Night$/ }).click();
   await page.waitForTimeout(1500);
   await shot('15-night');

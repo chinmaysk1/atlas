@@ -108,7 +108,7 @@ export function Tokens({ open }: { open: boolean }) {
         {secret && (
           <div className="pp-secret" role="status">
             <code data-testid="token-secret">{secret}</code>
-            <div className="row">
+            <div className="trow">
               <span className="why">You won’t see this again.</span>
               <Copy text={secret} />
               <button className="btn sm" onClick={() => setSecret(null)}>
@@ -130,7 +130,7 @@ export function Tokens({ open }: { open: boolean }) {
                 <Icon.info />
               </span>
             </div>
-            <div className="row">
+            <div className="trow">
               <button type="button" className="btn" onClick={() => setAdding(false)}>
                 Cancel
               </button>
@@ -141,7 +141,7 @@ export function Tokens({ open }: { open: boolean }) {
             {err && <p className="pp-msg">{err}</p>}
           </form>
         ) : (
-          <div className="row">
+          <div className="trow">
             <button
               className="btn"
               onClick={() => {

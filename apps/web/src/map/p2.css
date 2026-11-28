@@ -321,7 +321,7 @@
 
 /* settings: account, password, devices */
 .settings .panel {
-  max-height: calc(100dvh - 90px);
+  max-height: calc(100dvh - 150px);
   overflow: auto;
   overscroll-behavior: contain;
 }
