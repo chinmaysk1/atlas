@@ -32,6 +32,16 @@ The world stays interactive, but the main job is tracking notes and tasks, and t
 - **No automatic camera rotation.** No orbit in place scenes (it broke drag-to-link) and no automatic heading changes on fly-ins or in the region view. The heading only changes when the user rotates. Drag-to-link stays.
 - **Landmarks keep a fixed size at every zoom** (the zoom-out exaggeration is removed). Instead, size follows content in gentle steps: normal up to ~5 items, growing in a few visible steps to at most ~2x at 50+ items.
 
+## 1c. UI round 4 (user, 2026-11-28). OVERRIDES §1b, §1a and §1 where they conflict. Details: `docs/UI4-BRIEF.md`.
+- Links: **always-on soft arcs** between linked places at every zoom (faded; brighter for selected/hovered). Replaces "arcs only for the selected place".
+- Drag-to-link shows off-screen places as edge chips during the drag (no zoom change); places move by press-and-drag.
+- Sizes: **same base per level + content** (all area landmarks share one base, places smaller, up to ~2x with content; agent models normalized to the level's footprint).
+- Model style: **literal hero element in bold real colors**, the rest clean and white (relaxes the white/accent share limits).
+- Settings: **site theme** (UI) and **island style** (world colors, presets + custom color pickers) are separate; the dark island is less gray.
+- Cursor-first: visible ✕ on every mode, edit/delete everywhere, map gets every zoom gesture (never the browser's page zoom), approve a suggestion → fly to it and highlight.
+- Smooth 60 fps in Firefox and Chromium; fluid menus.
+- After this round the world is EMPTIED to a **blank island** (nothing kept), then P6 and P7.
+
 ## 1. Locked decisions (don't re-litigate)
 
 **World and look**

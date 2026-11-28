@@ -1,0 +1,41 @@
+# UI round 4: brief (overseer, 2026-11-28)
+
+P0–P5 are on `main` and live. The user tried the live site (desktop, **Firefox**, dark theme) and gave this feedback. It OVERRIDES PLAN.md where they conflict (recorded in PLAN §1c). Everything in the world now is test data (the world will be emptied after this round), so don't preserve it.
+
+## The user's feedback (verbatim points, numbered)
+1. "I can't visually see any links between places." → **Always-on soft arcs** (user's choice): thin arcs between linked places, visible at every zoom, faded by default, brighter for the selected or hovered place. Note→note links count toward their places' arc (one arc per place pair, weight by count).
+2. Drag-to-link regressed. Before: holding a note to drag brought **all other sheets/places into view as chips on the screen edges, without changing zoom**, so linking never needed a zoom change. Now you must guess that dragging works, and both notes must be on screen. → Restore edge chips during the drag and add a visible affordance (grip on hover + a one-line hint while dragging).
+3. "I want to drag places around instead of click, then click again to place." → Press-and-drag a place (its label or model) to move it, live, drop to place. Esc or right-click cancels. Touch: long-press then drag.
+4. With the cursor on a sheet or a label, zooming (trackpad pinch = ctrl+wheel, or the wheel) **zooms the Firefox page instead of the map**. → The map gets every zoom gesture anywhere in the app: ctrl+wheel/pinch is ALWAYS the map (preventDefault, non-passive listener at the app root); a plain wheel over a label zooms the map; over a sheet it scrolls the sheet only if its list can scroll that way, else zooms the map.
+5. Models must be more obvious. → Separate follow-up agent (model style), not in this round's two agents.
+6. Sizes: the new models are tiny, Academics/Cal Poly is massive. → **Same base size per level + content** (user's choice): every area landmark (seeded ones like Cal Poly and the ring campus included) shares one base footprint, places a smaller base, and each grows with its content (normal up to ~5 items, gentle steps to max ~2x at 50+, animated). Custom/agent models are normalized to their level's base footprint from their bounds. New asset jobs carry the level's footprint (`spec.footprintM`), so agents build at the right size.
+7. "Not smooth 60 fps: when I zoom and move around it stutters. The activity/suggestions menu, other menus and the whole UI need to be completely fluid." → Performance + fluidity pass, measured in **Firefox and Chromium** (headed, real GPU, RTX 3060 on this PC).
+8. "I want to use the site with my cursor: when I add a new place, an ✕ to cancel instead of Esc." → Every mode/overlay gets a visible ✕ (new place/area, quick add, move, link drag hint, search, settings, tray, cards). Esc still works.
+9. "I can't edit/delete any notes, labels, etc. Also when adding to a place." → Edit + delete everywhere with the cursor: notes/tasks (in sheets and cards), places and areas (rename, delete), labels (rename from the label). Deletes are soft with an Undo toast; deleting a place/area with children asks once and says what goes with it.
+10. "The dark map style is my favorite, but the island colour is too gray. Maybe separate settings for site theme and island style." → **Site theme** (Light / Dark / System: UI only) and **Island style** (the 3D world's colors) become separate settings. Island style: 4–6 presets including a richer, less gray dark-mode island (default with the dark theme), plus **Custom** with live color pickers (land low/high, cliffs/rock, sand, water, foliage) previewing live (the user wants to see a color picker before colors are committed).
+11. "When I approve a suggestion, it should zoom into the place so I can see the thing added." → Approve flies to the place (current heading kept, PLAN §1b), and the new item pulses/highlights in its sheet.
+
+Standing rules: no automatic heading changes, no orbit (PLAN §1b). The look stays Apple Maps–like. Plain words in the UI, brief text + info icons (user's taste: ChatGPT-flat, airy, aligned).
+
+## Agent UI4-world (Opus high). `~/atlas`, branch `ui4-world` from `main`
+Owns `apps/web/src/world/**`, `apps/web/src/map/MapScreen.tsx`, new modules for gestures/drag under `apps/web/src/map/drag/`, `packages/core/src/placement/**` and the server's footprint/asset-job sizing. Items **1, 2, 3, 4, 6, 7 (world + overlay perf), 10 (world side)** and **11's World API**.
+- 10 world side: palettes become island styles, independent of the UI theme. API: `world.setIslandStyle(id | {custom colors})`, exported preset list with names + swatch colors. Make the new default dark island clearly less gray (more saturated greens/sands, still calm).
+- 11 API: `world.focusItem(placeId, itemId)` (fly to the place's district view at the current heading, then a short highlight event the sheets can listen to).
+- 2: existing drag-to-link code lives in `Sheets.tsx`. You may change only its drag/drop and wheel handling there (the panels agent edits row content in the same file; keep your changes in clearly separated blocks or move them into `map/drag/`).
+- 7: profile first (Firefox Profiler + Chrome performance), then fix the real hot spots (likely DOM overlay updates per frame, label declutter, sheet layout, shadow/draw calls). Targets on this PC at 1440×900: scripted zoom/pan/fly in both browsers p95 frame time ≤ 18 ms, no long task > 50 ms; report median/p95/worst per browser before and after.
+- Tests: unit tests for gestures where possible; extend e2e (`ATLAS_E2E_GPU=1`): arcs visible, drag-to-link onto an off-screen place via an edge chip, drag-move a place, ctrl+wheel over a sheet zooms the map (page zoom unchanged), sizes by level.
+
+## Agent UI4-panels (Opus medium). `~/atlas-ui4-panels`, branch `ui4-panels` from `main`
+Owns `map/Sheets.tsx` + `map/Sheet.tsx` row content, `PlaceCard.tsx`, `QuickAdd.tsx`, `Tray.tsx`, `Settings.tsx`, `SearchBar.tsx`, `Toasts.tsx`, `AreaPeek.tsx`, `Tokens.tsx` and their CSS, plus any server routes the edit/delete UI needs. Items **8, 9, 7 (UI fluidity), 10 (Settings UI), 11 (wiring)**.
+- 7 UI: every panel/menu (tray, settings, cards, search results, sheets, add card) opens/closes with smooth transform/opacity animation (~150–250 ms, no layout jank), lists stay smooth (virtualize if long), no blocking renders on open. Check in Firefox.
+- 10: Settings gets "Theme" and "Island style" (preset swatches + Custom with live color pickers) and saves both to the existing settings store; until the world agent's `setIslandStyle` lands, code against the signature above (merge `ui4-world` when it has it, or stub).
+- 11: Tray Approve → `world.focusItem(placeId, newItemId)`; the new row pulses.
+- Tests: e2e for edit/delete (note, place, area, label rename) with undo, ✕ cancels for each mode, approve → camera moves + highlight.
+
+## Shared rules
+- `store.ts` and `map.css` are shared: add new code in separate blocks/new files (`ui4-world.css`, `ui4-panels.css`) to keep merges easy. The overseer merges `ui4-panels` into `ui4-world` at the end (or the later-finishing agent merges the other branch).
+- Run against the PRODUCTION build behind the real server for screenshots (dev screenshots skip the CSP). Screens at 1440×900 + 390×844 into `docs/private/ui4/`; a short screen recording (webm/gif) of zoom/pan, drag-to-link with edge chips, drag-move and a menu opening, for the review page.
+- Lint, typecheck, unit tests, GPU e2e must pass. Commit per item with the repo's Gmail author, no trailers. Don't push or deploy. Progress + resume point in `docs/UI4-NOTES.md` (a section per agent). Report ≤ 200 words.
+
+## Follow-up: model style (after the two agents)
+"Literal hero, bold colors" (user's choice): each model gets one unmistakable signature element in its real colors (casino: a giant red/black/green roulette wheel, dice or a neon sign), the rest stays clean and white. Needs signature materials in the contract (`packages/world/CONTRACT.md`, world palettes per island style), STYLE.md + self-check share limits (`apps/agent-runner/src/asset/check.ts`), the preview renderer colors, and the asset prompt. Test by rebuilding "Casino runs" through the runner.
