@@ -75,11 +75,13 @@ export async function getWorld(x: Exec, seq: number): Promise<WorldData> {
     const isTask = it.kind === 'task';
     const done = it.status === 'done';
     const c = counts.get(home)!;
-    if (isTask) done ? c.doneTasks++ : c.openTasks++;
-    else c.notes++;
-    if (isTask ? !done : true) {
-      if (isTask) totalOpen++;
-      else totalNotes++;
+    if (!isTask) {
+      c.notes++;
+      totalNotes++;
+    } else if (done) c.doneTasks++;
+    else {
+      c.openTasks++;
+      totalOpen++;
     }
     for (const pid of chainOf(home)) {
       const s = subtree.get(pid)!;

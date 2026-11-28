@@ -2,32 +2,33 @@ import { and, eq, gt, sql as dsql } from 'drizzle-orm';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { secureHeaders } from 'hono/secure-headers';
-import { loginInput, sessions, setupInput, users, type MeResponse } from '@atlas/core';
+import { createServices, loginInput, sessions, setupInput, users, type MeResponse, type Services } from '@atlas/core';
 import type { Config } from './config';
 import { hashPassword, randomToken, safeEqual, sha256, verifyPassword } from './crypto';
 import type { Db } from './db';
 import { SetupCode } from './setup-code';
 import { clearFailures, lockedFor, LIMITS, RateLimiter, recordFailure } from './throttle';
 import { staticHandler } from './static';
+import { accountRoutes } from './routes/account';
+import { brainRoutes } from './routes/brain';
+import { eventRoutes } from './routes/events';
+import { errorHandler, type Guards } from './routes/register';
+import type { Env } from './types';
 
 const YEAR_S = 365 * 24 * 3600;
 const REFRESH_AFTER_MS = 60 * 60 * 1000; // sliding: re-extend at most once an hour
 const SETUP_LOCK_ID = 7_266_001;
 
-interface SessionInfo {
-  id: string;
-  csrfToken: string;
-  user: { id: string; username: string };
-}
-type Env = { Variables: { session: SessionInfo | null } };
-
 export interface AppDeps {
   db: Db;
   config: Config;
   setupCode: SetupCode;
+  /** The shared services (and their event bus). Defaults to a fresh set over `db`. */
+  services?: Services;
 }
 
-export function createApp({ db, config, setupCode }: AppDeps) {
+export function createApp({ db, config, setupCode, services }: AppDeps) {
+  const svc = services ?? createServices(db);
   const app = new Hono<Env>();
   const cookieName = config.cookieSecure ? '__Host-atlas' : 'atlas';
   const limiter = new RateLimiter(config.rateLimitPerMinute);
@@ -243,6 +244,19 @@ export function createApp({ db, config, setupCode }: AppDeps) {
     return c.json({ ok: true });
   });
 
+  // everything below needs a signed-in session; writes also need the CSRF token
+  const guards: Guards = {
+    requireAuth: async (c, next) => {
+      if (!c.get('session')) return c.json({ error: 'unauthorized' }, 401);
+      await next();
+    },
+    csrfWrite: csrf({ token: true }),
+  };
+  brainRoutes(api, guards, svc);
+  eventRoutes(api, guards, svc.bus);
+  accountRoutes(api, guards, db, config, cookieName);
+
+  api.onError(errorHandler);
   api.notFound((c) => c.json({ error: 'not_found' }, 404));
   app.route('/api', api);
 
