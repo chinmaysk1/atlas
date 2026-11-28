@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SearchResult } from '@atlas/core/api';
 import type { WorldPlace } from '@atlas/core/api';
 import { engineEntity, enginePin, toEngineData, toLatLon } from '../data/frame';
-import { PALETTES } from '../world/palettes';
 import type { Accents, PaletteId, TapInfo, ZoomLevel } from '../world/types';
 import { World } from '../world/World';
 import { Icon } from './icons';
@@ -18,6 +17,7 @@ import { Toasts } from './Toasts';
 import { TrayButton } from './Tray';
 import { CloseX } from './ui4/CloseX';
 import { Ui4Overlays } from './ui4/Overlays';
+import { applyIsland, useLook } from './ui4/look';
 import './map.css';
 import './cards.css';
 import './p2.css';
@@ -64,7 +64,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   );
   const view: PlaceView = st.settings?.placeView ?? 'cards';
   const setView = useCallback((v: PlaceView) => updateSettings({ placeView: v }), []);
-  const pal = PALETTES[style.palette];
+  // UI4 #10: site theme and island style are separate (ui4/look.ts)
+  const look = useLook(st.settings);
   const viewRef = useRef(view);
   viewRef.current = view;
   const [card, setCard] = useState<CardTarget | null>(null);
@@ -121,7 +122,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     offs.push(() => canvas.removeEventListener('dblclick', dbl));
     const s0 = getState();
     const data = toEngineData({ places: Object.values(s0.places), landmarks: s0.boot?.landmarks ?? [], pins: Object.values(s0.pins), links: s0.worldLinks, grown: s0.boot?.grown ?? [] });
-    void w.init(data, style.palette, style.accents);
+    void w.init(data, look.base, style.accents);
     w.setCompass(compassRef.current);
     if (import.meta.env.DEV) (window as unknown as { __atlas: World }).__atlas = w;
     return () => {
@@ -178,15 +179,15 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   useEffect(() => {
     const w = worldRef.current;
     if (w && ready) {
-      w.setPalette(style.palette);
+      applyIsland(w, look);
       w.setAccents(style.accents);
     }
     const r = document.documentElement.style;
     r.setProperty('--accent', style.accents.primary);
     r.setProperty('--accent2', style.accents.secondary);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', pal.sky);
-    document.body.style.background = pal.sky;
-  }, [style, ready, pal.sky]);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', look.sky);
+    document.body.style.background = look.sky;
+  }, [style, ready, look]);
 
   useEffect(() => {
     setCard(null);
@@ -336,7 +337,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   }, [noteId, back, card, quick, moving]);
 
   return (
-    <div className={`map${pal.dark ? ' dark' : ''}${pal.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={style.palette} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined}>
+    <div className={`map${look.dark ? ' dark' : ''}${look.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={look.base} data-theme={look.dark ? 'dark' : 'light'} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined}>
       <canvas ref={canvasRef} className="map-canvas" aria-label="Map" />
       <div ref={overlayRef} className="labels" />
       <SearchBar onPick={openResult} onAdded={(a: Added) => (a.grew ? showGrowth(a.placeId) : openResult({ id: a.nodeId, kind: 'note', placeId: a.placeId }))} onHighlight={highlight} />

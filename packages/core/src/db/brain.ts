@@ -147,6 +147,10 @@ export const appSettings = pgTable('settings', {
   primaryColor: text('primary_color').notNull().default('#0a84ff'),
   secondaryColor: text('secondary_color').notNull().default('#34c759'),
   placeView: text('place_view').notNull().default('cards'),
+  // UI4 (migration 0003)
+  theme: text('theme').notNull().default('system'),
+  islandStyle: text('island_style').notNull().default('auto'),
+  islandCustom: jsonb('island_custom'),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 

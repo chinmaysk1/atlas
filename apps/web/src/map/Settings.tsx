@@ -3,10 +3,10 @@ import { ApiError, type SessionInfo } from '@atlas/core/api';
 import { Tokens } from './Tokens';
 import { atlas } from '../data/api';
 import { ago } from '../data/time';
-import { PALETTE_ORDER, PALETTES } from '../world/palettes';
 import type { Accents, PaletteId } from '../world/types';
 import { Icon } from './icons';
 import { CloseX } from './ui4/CloseX';
+import { Appearance } from './ui4/Appearance';
 
 export type PlaceView = 'cards' | 'sheet';
 
@@ -141,7 +141,8 @@ function Password() {
 
 export function SettingsButton(props: {
   style: { palette: PaletteId; accents: Accents };
-  setPalette: (p: PaletteId) => void;
+  /** Unused since UI4 (Theme and Island style live in ui4/Appearance.tsx). */
+  setPalette?: (p: PaletteId) => void;
   setAccents: (a: Accents) => void;
   placeView: PlaceView;
   setPlaceView: (v: PlaceView) => void;
@@ -163,7 +164,7 @@ export function SettingsButton(props: {
       removeEventListener('keydown', k);
     };
   }, [open]);
-  const { palette, accents } = props.style;
+  const { accents } = props.style;
   return (
     <div className={`settings${open ? ' open' : ''}`} ref={ref}>
       <div className="glass-strong panel" role="dialog" aria-label="Settings" aria-hidden={!open}>
@@ -171,16 +172,7 @@ export function SettingsButton(props: {
           <span className="ui4-ptitle">Settings</span>
           <CloseX onClick={() => setOpen(false)} />
         </div>
-        <div className="pp-h">Map style</div>
-        <div className="pp-rows">
-          {PALETTE_ORDER.map((k) => (
-            <button key={k} className={`pp-row${k === palette ? ' on' : ''}`} onClick={() => props.setPalette(k)}>
-              <span className="sw" style={{ background: PALETTES[k].swatch }} />
-              <span className="t">{PALETTES[k].name}</span>
-              <Icon.check />
-            </button>
-          ))}
-        </div>
+        <Appearance />
         <div className="pp-h">Accents</div>
         <div className="pp-acc">
           <span className="t">Primary</span>

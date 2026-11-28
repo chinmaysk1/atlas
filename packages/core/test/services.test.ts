@@ -577,6 +577,13 @@ describe('settings and events', () => {
     expect(await h.svc.settings.get()).toMatchObject({ palette: 'day', primary: '#0a84ff', secondary: '#34c759', placeView: 'cards' });
     const s = await h.svc.settings.put({ palette: 'night', primary: '#FF9F0A', placeView: 'sheet' });
     expect(s).toMatchObject({ palette: 'night', primary: '#ff9f0a', secondary: '#34c759', placeView: 'sheet' });
+    // UI4: theme and island style are separate settings; custom colors are stored lowercase and can be cleared
+    expect(await h.svc.settings.get()).toMatchObject({ theme: 'light', islandStyle: 'day', islandCustom: null });
+    const custom = { landLow: '#A8C98A', landHigh: '#6f9a5b', rock: '#b9b2a4', sand: '#e9dcb8', water: '#3d7fb8', foliage: '#4f8a43' };
+    const u = await h.svc.settings.put({ theme: 'dark', islandStyle: 'custom', islandCustom: custom });
+    expect(u).toMatchObject({ theme: 'dark', islandStyle: 'custom', islandCustom: { ...custom, landLow: '#a8c98a' }, palette: 'night' });
+    expect((await h.svc.settings.put({ islandStyle: 'auto', islandCustom: null })).islandCustom).toBeNull();
+    await expect(h.svc.settings.put({ theme: 'sepia' })).rejects.toThrow();
     expect((await h.svc.settings.get()).palette).toBe('night');
     expect(h.events.at(-1)).toMatchObject({ type: 'settings', actor: 'you' });
     await expect(h.svc.settings.put({ primary: 'red' })).rejects.toMatchObject({ code: 'invalid' });

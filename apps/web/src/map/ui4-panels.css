@@ -396,3 +396,118 @@
 .sheets.phone .sh-ib[aria-label^='More'] {
   opacity: 1;
 }
+
+/* ---------- #10: Theme and Island style ---------- */
+.ui4-look .pp-h {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ui4-info {
+  display: inline-grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  color: var(--mute);
+  cursor: help;
+  outline: none;
+  border-radius: 50%;
+}
+.ui4-info:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent, #0a84ff);
+}
+.ui4-info svg {
+  width: 13px;
+  height: 13px;
+}
+.ui4-look .seg {
+  margin: 2px 14px 6px;
+}
+.ui4-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px 2px;
+  padding: 2px 8px 4px;
+}
+.ui4-sw {
+  all: unset;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 0 4px;
+  border-radius: 9px;
+  cursor: pointer;
+  min-width: 0;
+}
+.ui4-sw:hover {
+  background: var(--field);
+}
+.ui4-sw:focus-visible {
+  outline: 2px solid var(--accent, #0a84ff);
+}
+.ui4-sw .dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18);
+  transition: box-shadow 0.15s;
+}
+.ui4-sw.on .dot {
+  box-shadow: 0 0 0 2px var(--g-bg2), 0 0 0 4px var(--accent, #0a84ff);
+}
+.ui4-sw .dot.auto {
+  background: linear-gradient(135deg, #cfe3b6 0 50%, #2f4a3c 50% 100%);
+}
+.ui4-sw .dot.custom {
+  background: conic-gradient(#ff6b6b, #ffd93d, #6bcb77, #4d96ff, #b06bff, #ff6b6b);
+}
+.ui4-sw .n {
+  font-size: 11px;
+  color: var(--mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.ui4-sw.on .n {
+  color: var(--fg);
+  font-weight: 500;
+}
+.ui4-custom {
+  margin: 2px 14px 4px;
+  padding: 4px 0 2px;
+  border-top: 0.5px solid var(--hair);
+  animation: ui4-in 0.18s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.ui4-crow {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  cursor: pointer;
+}
+.ui4-crow .t {
+  flex: 1;
+  font-size: 12.5px;
+}
+.ui4-cdot {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(127, 127, 127, 0.3);
+}
+.ui4-cdot input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+.ui4-reset {
+  margin: 4px 0 2px;
+  font-size: 12px;
+}

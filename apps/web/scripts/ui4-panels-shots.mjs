@@ -239,5 +239,41 @@ if (want('edit')) {
   await saveVideo(ctx, 'edit-delete-undo');
 }
 
+if (want('settings')) {
+  const { ctx, page } = await open(DESKTOP, true);
+  await fly(page, 'Academics');
+  await page.click('.settings > .sq');
+  await page.waitForTimeout(400);
+  await shot(page, 'settings-theme-island-desktop');
+  await page.click('.ui4-look [role=radio]:text("Dark")');
+  await page.waitForTimeout(900);
+  await shot(page, 'settings-dark-theme-auto-island-desktop');
+  await page.click('.ui4-sw[title="Day"]');
+  await page.waitForTimeout(900);
+  await shot(page, 'settings-dark-theme-day-island-desktop');
+  await page.click('.ui4-sw[title="Your own colors"]');
+  await page.waitForTimeout(500);
+  await shot(page, 'settings-custom-desktop');
+  // live preview: set a color through the picker input (the native dialog can't be scripted)
+  await page.evaluate(() => {
+    const el = document.querySelector('.ui4-crow input[aria-label="Land, low"]');
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    set.call(el, '#7fb069');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForTimeout(700);
+  await shot(page, 'settings-custom-preview-desktop');
+  await page.evaluate(() => document.querySelector('.ui4-crow input[aria-label="Land, low"]').dispatchEvent(new Event('change', { bubbles: true })));
+  await page.waitForTimeout(800);
+  await page.click('.ui4-look [role=radio]:text("Light")');
+  await page.waitForTimeout(900);
+  await shot(page, 'settings-light-theme-custom-island-desktop');
+  await page.click('.ui4-sw[title="Follows the theme"]');
+  await page.waitForTimeout(600);
+  await page.click('.settings .ui4-x');
+  await page.waitForTimeout(400);
+  await saveVideo(ctx, 'settings-menu');
+}
+
 await browser.close();
 console.log(errors.length ? `page errors: ${errors.length}` : 'no page errors');
