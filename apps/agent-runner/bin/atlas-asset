@@ -1,0 +1,4 @@
+#!/bin/sh
+# atlas-asset check [dir]: build model.ts in dir (default: here), write model.glb + preview.png, print the checks.
+here=$(cd "$(dirname "$0")/.." && pwd)
+exec "$here/node_modules/.bin/tsx" "$here/src/asset/cli.ts" "$@"

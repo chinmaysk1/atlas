@@ -1,0 +1,105 @@
+// Runner settings, all from the environment (infra/.env on the VM; see docs/P5-NOTES.md).
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const JOB_NAMES = ['assets', 'canvas', 'extract', 'links'] as const;
+export type JobName = (typeof JOB_NAMES)[number];
+export const CLI_NAMES = ['claude', 'codex'] as const;
+export type CliName = (typeof CLI_NAMES)[number];
+
+/** The agent-runner package folder. */
+export const PKG_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+export interface RunnerConfig {
+  /** Atlas MCP endpoint on the compose network (never the public URL). */
+  mcpUrl: string;
+  mcpToken: string;
+  /** The token's name (its actor name), used to recognise our own asset claims. */
+  tokenName: string;
+  stateDir: string;
+  workDir: string;
+  /** Max CLI runs per day (the cap resets at `capResetHour` local time, TZ from the environment). */
+  dailyCap: number;
+  capResetHour: number;
+  jobTimeoutMs: number;
+  backoffBaseMs: number;
+  backoffMaxMs: number;
+  /** Command (argv prefix) per CLI. */
+  bins: Record<CliName, string[]>;
+  /** Which CLIs a job may use, in order of preference (the next one is used while the first backs off). */
+  order: Record<JobName, CliName[]>;
+  models: Partial<Record<CliName, string>>;
+  codexHome: string;
+  codexSandbox: string;
+  disabled: Set<JobName>;
+  /** Jobs per assets run (each takes at most 2 CLI attempts). */
+  assetsPerRun: number;
+  schedule: { assetsEveryMin: number; extractEveryMin: number; canvasEveryHours: number; linksAt: string };
+  canvas: { baseUrl: string | null; cookiesFile: string | null; days: number; announcementDays: number };
+  importsDir: string;
+  /** Where packages/world lives (kit sources the asset agent reads). */
+  worldDir: string;
+}
+
+const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
+const argv = (v: string | undefined, d: string[]) => {
+  if (!v) return d;
+  const t = v.trim();
+  return t.startsWith('[') ? (JSON.parse(t) as string[]) : t.split(/\s+/);
+};
+const clis = (v: string | undefined, d: CliName[]): CliName[] => {
+  if (!v) return d;
+  const list = v.split(',').map((s) => s.trim()).filter((s): s is CliName => (CLI_NAMES as readonly string[]).includes(s));
+  return list.length ? list : d;
+};
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
+  const stateDir = env.RUNNER_STATE_DIR ?? '/state';
+  const home = env.HOME ?? '/home/node';
+  return {
+    mcpUrl: env.ATLAS_MCP_URL ?? 'http://server:3000/mcp',
+    mcpToken: env.ATLAS_MCP_TOKEN ?? '',
+    tokenName: env.ATLAS_TOKEN_NAME ?? 'runner',
+    stateDir,
+    workDir: env.RUNNER_WORK_DIR ?? join(PKG_DIR, '.work'),
+    dailyCap: num(env.RUNNER_DAILY_CAP, 12),
+    capResetHour: num(env.RUNNER_CAP_RESET_HOUR, 0),
+    jobTimeoutMs: num(env.RUNNER_JOB_TIMEOUT_MIN, 25) * 60_000,
+    backoffBaseMs: num(env.RUNNER_BACKOFF_BASE_MIN, 30) * 60_000,
+    backoffMaxMs: num(env.RUNNER_BACKOFF_MAX_HOURS, 8) * 3_600_000,
+    bins: { claude: argv(env.RUNNER_CLAUDE_BIN, ['claude']), codex: argv(env.RUNNER_CODEX_BIN, ['codex']) },
+    order: {
+      assets: clis(env.RUNNER_CLI_ASSETS, ['claude', 'codex']),
+      canvas: clis(env.RUNNER_CLI_CANVAS, ['codex', 'claude']),
+      extract: clis(env.RUNNER_CLI_EXTRACT, ['claude', 'codex']),
+      links: clis(env.RUNNER_CLI_LINKS, ['codex', 'claude']),
+    },
+    models: {
+      ...(env.RUNNER_CLAUDE_MODEL ? { claude: env.RUNNER_CLAUDE_MODEL } : {}),
+      ...(env.RUNNER_CODEX_MODEL ? { codex: env.RUNNER_CODEX_MODEL } : {}),
+    },
+    codexHome: env.CODEX_HOME ?? join(home, '.codex'),
+    codexSandbox: env.RUNNER_CODEX_SANDBOX ?? 'workspace-write',
+    disabled: new Set(
+      (env.RUNNER_DISABLE ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s): s is JobName => (JOB_NAMES as readonly string[]).includes(s)),
+    ),
+    assetsPerRun: num(env.RUNNER_ASSETS_PER_RUN, 2),
+    schedule: {
+      assetsEveryMin: num(env.RUNNER_ASSETS_EVERY_MIN, 30),
+      extractEveryMin: num(env.RUNNER_EXTRACT_EVERY_MIN, 15),
+      canvasEveryHours: num(env.RUNNER_CANVAS_EVERY_HOURS, 6),
+      linksAt: env.RUNNER_LINKS_AT ?? '03:30',
+    },
+    canvas: {
+      baseUrl: env.CANVAS_BASE_URL ? env.CANVAS_BASE_URL.replace(/\/+$/, '') : null,
+      cookiesFile: env.CANVAS_COOKIES_FILE ?? (env.CANVAS_BASE_URL ? '/canvas/cookies.json' : null),
+      days: num(env.CANVAS_DAYS_AHEAD, 14),
+      announcementDays: num(env.CANVAS_ANNOUNCEMENT_DAYS, 7),
+    },
+    importsDir: env.RUNNER_IMPORTS_DIR ?? join(stateDir, 'imports'),
+    worldDir: env.ATLAS_WORLD_DIR ?? resolve(PKG_DIR, '../../packages/world'),
+  };
+}

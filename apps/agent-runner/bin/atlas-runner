@@ -1,0 +1,4 @@
+#!/bin/sh
+# atlas-runner daemon | run <job> [--force] | status
+here=$(cd "$(dirname "$0")/.." && pwd)
+exec "$here/node_modules/.bin/tsx" "$here/src/main.ts" "$@"

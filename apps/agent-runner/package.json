@@ -1,0 +1,35 @@
+{
+  "name": "@atlas/agent-runner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "atlas-runner": "bin/atlas-runner",
+    "atlas-asset": "bin/atlas-asset"
+  },
+  "scripts": {
+    "start": "tsx src/main.ts daemon",
+    "runner": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@atlas/world": "workspace:*",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "meshoptimizer": "^1.3.0",
+    "pngjs": "^7.0.0",
+    "three": "0.170.0",
+    "tsx": "^4.19.2"
+  },
+  "devDependencies": {
+    "@atlas/core": "workspace:*",
+    "@atlas/server": "workspace:*",
+    "@hono/node-server": "^1.13.7",
+    "@types/node": "^22.10.5",
+    "@types/pngjs": "^6.0.5",
+    "@types/three": "0.170.0",
+    "embedded-postgres": "^17.2.0-beta.15"
+  }
+}
