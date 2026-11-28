@@ -13,13 +13,6 @@
 			profile {$ACME_PROFILE:classic}
 		}
 	}
-	encode {
-		zstd
-		gzip
-		match {
-			not path /mcp
-		}
-	}
 	# MCP (agents): never buffer or compress, flush each chunk straight through, allow long calls.
 	@mcp path /mcp
 	handle @mcp {
@@ -30,7 +23,9 @@
 			}
 		}
 	}
+	# Everything else: compressed (encode's own `match` only takes response matchers, so it lives here).
 	handle {
+		encode zstd gzip
 		reverse_proxy server:3000
 	}
 }
