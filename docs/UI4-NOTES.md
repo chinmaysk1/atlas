@@ -4,7 +4,7 @@
 Branch `ui4-world` in `~/atlas` (from `main` at f05f4ef). Brief: `docs/UI4-BRIEF.md` (Agent UI4-world). Order: 4, 1, 2, 3, 6, 10, 11, then 7.
 
 ### Resume point
-Items 4, 1, 2, 3, 6, 10, 11 committed; `ui4-panels` merged (601fb93) and its adapters wired to the real world API. Item 7 committed. Next: review shots + webm recordings (`ui4-world-shots.mjs --video`, desktop + phone, Chromium + Firefox), then the full suite, then the final report.
+Items 4, 1, 2, 3, 6, 10, 11 committed; `ui4-panels` merged (601fb93) and its adapters wired to the real world API. DONE. All items (4, 1, 2, 3, 6, 10, 11, 7) committed, `ui4-panels` merged, shots + recordings in `docs/private/ui4/world/` (desktop 1440x900 + phone 390x844, `-firefox` variants; `zoom-pan`, `link-edge-chip`, `move-drag` .webm in both browsers). Full suite green: lint, typecheck, unit (core 65, web 12, server 47, runner 37), GPU e2e 27 passed (13 phone skips). Not pushed, not deployed.
 
 ### How to run
 - Build: `pnpm --filter @atlas/web build`. Stack (separate ports, the panels agent uses 4173/4176):
@@ -25,6 +25,14 @@ Items 4, 1, 2, 3, 6, 10, 11 committed; `ui4-panels` merged (601fb93) and its ada
 - 11 (focus API): `world.focusItem(placeId, itemId)` flies to the place's district view (centered, 1.1-1.7 km, current heading, never dives into the scene) and emits `focusItem` on arrival. UI bridge `map/drag/focus.ts`: `focusOnMap(placeId, itemId)` from anywhere (Tray Approve), `onItemFocused`; MapScreen pulses the row (`.sh-row.ui4-pulse`, scrolls its list).
 - Merge of `ui4-panels`: `map/ui4/look.ts` is the one look adapter (theme + island; presets = the world's `ISLAND_STYLES`, custom = `{ base, colors }`, `applyIsland` -> `world.setIslandStyle`); `map/ui4/focus.ts` calls `world.focusItem` and pulses on its `focusItem` event (list scroll instead of scrollIntoView). My duplicates (`previewIslandStyle`, `map/drag/focus.ts`, the pulse CSS) were dropped. `e2e/ui4-panels.spec.ts` approve test re-proposes "Submit lab 5" through a propose-scope MCP token when an earlier project already approved it (all projects share one stack). Runner test updated for the 80 m place footprint.
 - e2e ports: the panels agent also uses 4176/4180; use 4191/54391 for e2e.
+
+### Known gaps
+- Island style + theme fields are panels' (`theme`, `islandStyle`, `islandCustom` in the contract + migration 0003); custom colors sit on the Day or Night base by how dark their land is.
+- Cal Poly (campus + stadium ensemble) now reads smaller than single landmarks at island zoom (the ensemble shares the one 260 m base); the dev fixtures give the ring campus and market hall to places (they stay area-sized because seeded landmarks are always the area level).
+- Drag-move preview: models follow the cursor but the ground pad flattens only on drop. Touch long-press move is implemented but only checked by code, not on a phone.
+- Chromium on the Intel GPU still shows p95 33 ms (it keeps the live glass blur; Firefox now uses a near-opaque fill).
+- The user's own Firefox has no Windows GPU preference (Settings > System > Display > Graphics); if it runs on the Intel Iris Xe, setting it to High performance helps beyond these fixes. Not changed (the user's setting).
+- Shots use the fixture world (test data); it is emptied after this round.
 
 ### Perf (item 7; 1440x900, headed, median of 3 passes; median / p95 / worst ms; scripts `ui4-perf.mjs`, `ui4-profile.mjs`, `ui4-with-stack.sh`)
 - Profile (`ui4-profile.mjs`, per-subsystem timers in both browsers): main-thread JS is small (World frame 1.5-2.7 ms/frame, sheets layout 0.2 ms, no long tasks). The real costs: (1) Firefox re-blurs every `backdrop-filter` region over the WebGL map every frame (on the Intel iGPU that alone halved the frame rate: pan median 33 -> 16.7 ms when blur was off; a lower render resolution did NOT help, so it is compositing, not fill); (2) `castShadow` toggled at the 2.6 km limit recompiled every material (a long frame on zooms/flies across it); (3) the shadow map re-rendered every frame; (4) hover raycasts every model while the map moves; (5) per-frame DOM: sheet sizes read with offsetWidth (forced layout) and unchanged label/sheet transforms rewritten.
