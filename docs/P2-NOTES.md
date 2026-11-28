@@ -45,3 +45,31 @@ On an empty database `main.ts` seeds the areas, districts, Spotter's track and t
 - Import from `@atlas/core/api`. `createClient((u, i) => fetch(u, i), '')`; it reads the CSRF token from `GET /me` by itself.
 - Map world data: `WorldPlace` x/z (meters), `WorldLandmark`, `WorldPin` (the note/task node id, with `slot`), `grown` (area ids in order). Item content comes from `GET /nodes/:id?depth=1`.
 - Pins for tasks: open ones only (max 8 per place) and the 4 latest notes.
+
+## P2-web
+Branch `p2-web` (merged `p2-api` up to 9360e7f). The web app now runs on real data through the typed client (`@atlas/core/api`) and the live event stream. The temporary in-memory fake server and the old fixture store are gone; `fixtures/items.ts` and `layout.json` stay because the layout script and the seed read them.
+
+### How it fits together
+- `apps/web/src/map/store.ts`: the data cache. `boot()` loads `GET /world` + settings (falling back to the last copy kept in IndexedDB when offline), then opens the SSE stream (resumes with `Last-Event-ID`, refetches after a drop or `resync`). Items of a place load on demand (`ensureLoaded`: `GET /nodes/:id?depth=1`). Each change that touches the world schedules one debounced `GET /world` so counts, hover snippets, pins and arcs stay exact. Public shape kept: `useStore`, `getState`, plus `placeInfo`/`itemsOf` selectors; writes are `createItem`, `patchItem`, `removeItem`, `restoreItem`, `connectPlaces`, `connectItems`, `removeLink`.
+- Every write is optimistic and goes through the **outbox** (`data/outbox.ts`: IndexedDB, then `POST /sync`). Ops carry an `opId`, creates choose their own uuid, edits to one node that haven't gone out yet merge into one op. Offline, ops wait; they go out on the `online` event, on SSE reconnect, or on a timer with backoff. The server's answer replaces the guess; a refused op shows a toast and the node is refetched. Live events for a node with a pending op are skipped (your edit wins).
+- Online-only actions (they say so when offline): approve/dismiss suggestions, Undo from Activity, restore a revision, password, devices.
+- World engine hooks added in `World.ts` / `pins.ts`: `setPins`, `setLinks`, `setNames`, `highlight` (hover glow without a hover event, for search and tray), pin spot memory (pins keep their spot as others come and go), `Pins.patch` (retitle in place). The engine still starts from lat/lon; `data/frame.ts` converts the API's x/z with the baked frame constants.
+- Card (view B): edit in place with autosave 0.7 s after the last keystroke ("Saving…" / "Saved"), Done or Esc saves at once, History list with Restore, Delete with an Undo toast (a queued `restore_node`, so it also works offline), Add note/task drops a pin, Connect creates real links (place chips make a place link, pins make an item link; a small x on an item link removes it).
+- Add bar: live results from `GET /search` (local title search when offline), keyboard nav, the active row lights up its place on the map. The last row opens the add card: type chips, best home + 2 alternates + "Somewhere else…", suggested links with reasons (tick to keep), Add. Offline it asks for a home from a list.
+- Tray: Suggestions (approve/dismiss, hover lights the place) and Activity (who, what, where, when; Restore on deletes, Undo on the last 20). Badge = pending suggestions.
+- Settings are saved on the server (palette, accents, place view; PUT is debounced and retried when back online), plus password change and signed-in devices with Sign out.
+- PWA: `public/manifest.webmanifest`, icons (`apps/web/scripts/make-icons.mjs`), `public/sw.js` caches the shell (network first) and `/assets`, `/world`, icons (cache first). It never touches `/api`. CSP needed no change (`worker-src 'self' blob:` already allows it). Registered in production builds only.
+
+### Contract changes
+None on the server. Only `packages/core/package.json` exports (conflict resolved in the merge: `./api`, `./services`, `./seed`).
+
+### Gate and screenshots
+- `pnpm e2e`: the existing auth flow (desktop, phone) and `e2e/gate.spec.ts` (project `gate`: desktop 1440x900 and phone 390x844 side by side against the production build): add on phone, find on desktop with search, edit on desktop live on the phone and the reverse, History, an add made offline (`context.setOffline`) that syncs on reconnect, delete + Undo toast, delete + Restore from Activity, undo an add from Activity, no page errors.
+- `node apps/web/scripts/p2-shots.mjs` (real GPU) writes both sizes to `docs/private/p2/` (gitignored).
+- Side stack for this branch: `ATLAS_E2E_PORT=4174 ATLAS_E2E_PG_PORT=54340 ATLAS_E2E_DATA=<dir>`.
+
+### Known gaps
+- A place added or removed from elsewhere (not possible from the P2 web UI) needs a reload: the map shows a "Reload" toast.
+- The map itself isn't available offline on a first-ever visit (needs one online load; after that the shell, world files and the last world snapshot are kept).
+- Pins follow the server's rules (open tasks, latest notes); a done task's pin leaves the scene.
+- The side sheet (option A) works on the new store but got no new work (read-only notes there).

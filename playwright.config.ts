@@ -15,7 +15,9 @@ export default defineConfig({
     reuseExistingServer: false,
   },
   projects: [
-    { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
-    { name: 'phone', use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true } },
+    { name: 'desktop', testIgnore: /gate\.spec/, use: { viewport: { width: 1440, height: 900 } } },
+    { name: 'phone', testIgnore: /gate\.spec/, use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true } },
+    // the P2 gate opens its own desktop and phone contexts side by side
+    { name: 'gate', testMatch: /gate\.spec/ },
   ],
 });
