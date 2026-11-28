@@ -59,7 +59,7 @@ test('setup, stay signed in, sign out, sign in', async ({ page }, info) => {
   await page.reload(); // stays signed in
   await expectSignedIn();
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).first().click();
   await expect(page.getByRole('heading', { name: 'Atlas' })).toBeVisible();
   await shot('login');
   await page.reload();
