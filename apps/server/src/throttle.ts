@@ -4,7 +4,7 @@ import type { Db } from './db';
 const WINDOW = '15 minutes';
 const LOCK = '15 minutes';
 
-export const LIMITS = { user: 5, ip: 20, setup: 5 } as const;
+export const LIMITS = { user: 5, ip: 20, setup: 5, mcp: 20 } as const;
 
 /** Seconds left on a lock for any of the keys, or 0. */
 export async function lockedFor(db: Db, keys: string[]): Promise<number> {

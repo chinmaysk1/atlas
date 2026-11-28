@@ -55,7 +55,7 @@ describe('client', () => {
 
   it('lists every route exactly once under /api with a response schema', () => {
     const names = Object.keys(routes);
-    expect(names.length).toBe(32); // 5 P0 auth routes + 27 P2 routes
+    expect(names.length).toBe(36); // 5 P0 auth routes + 27 P2 routes + 4 P4 token/setup routes
     const keys = Object.values(routes).map((r) => `${r.method} ${r.path}`);
     expect(new Set(keys).size).toBe(keys.length);
   });

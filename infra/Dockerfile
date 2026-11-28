@@ -25,6 +25,7 @@ COPY packages/core/package.json packages/core/
 RUN pnpm install --frozen-lockfile --prod --filter @atlas/server...
 COPY tsconfig.base.json ./
 COPY packages/core packages/core
+COPY packages/world/STYLE.md packages/world/STYLE.md
 COPY apps/server apps/server
 COPY --from=web-build /app/apps/web/dist /app/web-dist
 RUN mkdir /data && chown node:node /data

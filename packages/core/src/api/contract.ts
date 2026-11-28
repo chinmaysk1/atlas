@@ -257,6 +257,11 @@ export const suggestionOp = z.discriminatedUnion('op', [
   z.object({ op: z.literal('move_node'), id: uuid, move: moveNodeInput }),
   z.object({ op: z.literal('link'), link: createLinkInput }),
   z.object({ op: z.literal('merge'), keep: uuid, merge: z.array(uuid).min(1) }),
+  // added in P4 (agents can propose these too, and `bulk_apply` runs the same union)
+  z.object({ op: z.literal('delete_node'), id: uuid }),
+  z.object({ op: z.literal('restore_node'), id: uuid }),
+  /** Remove a link by its id. */
+  z.object({ op: z.literal('unlink'), id: uuid }),
 ]);
 export type SuggestionOp = z.input<typeof suggestionOp>;
 
@@ -569,6 +574,41 @@ export const errorResponse = z.object({
 });
 export type ErrorResponse = z.infer<typeof errorResponse>;
 
+/* ------------------------------------------------------------------ MCP tokens (P4) */
+
+export const tokenScope = z.enum(['full', 'propose']);
+export type TokenScope = z.infer<typeof tokenScope>;
+export const tokenInfo = z.object({
+  id: uuid,
+  /** Also the actor name shown in activity and revisions for everything this token does. */
+  name: actor,
+  scope: tokenScope,
+  lastUsedAt: isoDate.nullable(),
+  revokedAt: isoDate.nullable(),
+  createdAt: isoDate,
+});
+export type TokenInfo = z.infer<typeof tokenInfo>;
+export const createTokenInput = z.object({
+  name: z.string().trim().min(1).max(64),
+  scope: tokenScope.default('full'),
+});
+export type CreateTokenInput = z.input<typeof createTokenInput>;
+export const createTokenResult = z.object({
+  token: tokenInfo,
+  /** The raw token. Shown ONCE; only its hash is stored. */
+  secret: z.string(),
+});
+export type CreateTokenResult = z.infer<typeof createTokenResult>;
+export const mcpSetup = z.object({
+  /** The full MCP endpoint, e.g. https://host/mcp */
+  url: z.string(),
+  /** Shell command for Claude Code (replace <token>). */
+  claudeCode: z.string(),
+  /** Codex: the config.toml block and the shell line that sets the token variable. */
+  codex: z.object({ config: z.string(), env: z.string() }),
+});
+export type McpSetup = z.infer<typeof mcpSetup>;
+
 /* ------------------------------------------------------------------ SSE events */
 
 const base = { seq: z.number().int(), at: isoDate, actor };
@@ -827,6 +867,19 @@ export const routes = {
     params: z.object({ id: z.string().min(1).max(128) }),
     res: okResponse,
   },
+
+  /* MCP tokens + client setup (P4). The MCP endpoint itself is /mcp (not under /api), Bearer auth. */
+  listTokens: { method: 'GET', path: '/tokens', auth: true, csrf: false, res: z.object({ tokens: z.array(tokenInfo) }) },
+  createToken: { method: 'POST', path: '/tokens', auth: true, csrf: true, body: createTokenInput, res: createTokenResult },
+  deleteToken: {
+    method: 'DELETE',
+    path: '/tokens/:id',
+    auth: true,
+    csrf: true,
+    params: idParam,
+    res: z.object({ token: tokenInfo }),
+  },
+  mcpSetup: { method: 'GET', path: '/mcp/setup', auth: true, csrf: false, res: mcpSetup },
 
   /* live + offline */
   events: { method: 'GET', path: '/events', auth: true, csrf: false, res: sseEvent, stream: true },

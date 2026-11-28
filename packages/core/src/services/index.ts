@@ -1,4 +1,8 @@
 import { activityService } from './activity';
+import { assetService } from './assets';
+import { contextService } from './context';
+import { opsService } from './ops';
+import { tokenService } from './tokens';
 import { createEventBus, type Ctx, type Db, type EventBus } from './core';
 import { homeService } from './home';
 import { linkService } from './links';
@@ -24,6 +28,10 @@ export interface Services {
   settings: ReturnType<typeof settingsService>;
   world: ReturnType<typeof worldService>;
   sync: ReturnType<typeof syncService>;
+  tokens: ReturnType<typeof tokenService>;
+  assets: ReturnType<typeof assetService>;
+  context: ReturnType<typeof contextService>;
+  ops: ReturnType<typeof opsService>;
 }
 
 /** All services over one database and one event bus (REST today, MCP in P4). */
@@ -41,5 +49,14 @@ export function createServices(db: Db, bus: EventBus = createEventBus()): Servic
     settings: settingsService(ctx),
     world: worldService(ctx),
     sync: syncService(ctx),
+    tokens: tokenService(ctx),
+    assets: assetService(ctx),
+    context: contextService(ctx),
+    ops: opsService(ctx),
   };
 }
+
+export type { AssetJob } from './assets';
+export type { BrainContext, ContextItem, TaskQuery } from './context';
+export type { TokenPrincipal } from './tokens';
+export { applyOpTx } from './ops';
