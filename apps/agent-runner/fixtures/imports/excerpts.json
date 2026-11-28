@@ -1,0 +1,40 @@
+{
+  "excerpts": [
+    {
+      "id": "019a-spotter-voice#12",
+      "tool": "codex",
+      "sessionId": "019a-spotter-voice",
+      "at": "2026-11-20T21:14:00-08:00",
+      "project": "spotter",
+      "role": "user",
+      "text": "Live TTS is too slow mid-corner, the callout lands after the car is already alongside. Let's go with pre-recorded clips for every callout and stitch them."
+    },
+    {
+      "id": "019a-spotter-voice#13",
+      "tool": "codex",
+      "sessionId": "019a-spotter-voice",
+      "at": "2026-11-20T21:15:30-08:00",
+      "project": "spotter",
+      "role": "assistant",
+      "text": "Agreed: switching the spotter to pre-recorded clips. I removed the TTS path and added a clip index keyed by callout."
+    },
+    {
+      "id": "5c1e-callouts#4",
+      "tool": "claude",
+      "sessionId": "5c1e-callouts",
+      "at": "2026-11-22T18:02:00-08:00",
+      "project": "spotter",
+      "role": "user",
+      "text": "Next I need to record the left/right and three-wide callouts, then test them on the sim rig before sending a build to my friend."
+    },
+    {
+      "id": "5c1e-callouts#5",
+      "tool": "claude",
+      "sessionId": "5c1e-callouts",
+      "at": "2026-11-22T18:03:10-08:00",
+      "project": "spotter",
+      "role": "assistant",
+      "text": "Noted. When the clips are recorded, drop them in assets/voice and I'll wire them into the callout table."
+    }
+  ]
+}

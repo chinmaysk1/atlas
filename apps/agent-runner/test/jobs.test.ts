@@ -1,0 +1,266 @@
+// Every job end to end against the in-process Atlas server, with the fake CLI standing in for Claude Code
+// and Codex (it replays canned MCP tool calls through the same config the real CLIs get).
+import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { seedId } from '@atlas/core';
+import { PKG_DIR } from '../src/config';
+import type { CanvasItem } from '../src/canvas';
+import { JOBS } from '../src/jobs';
+import { canvasJob } from '../src/jobs/canvas';
+import { runJob, type JobFn } from '../src/runner';
+import { makeRig, sql, type Rig } from './rig';
+
+const id = seedId;
+let rig: Rig;
+beforeEach(async () => {
+  rig = await makeRig();
+});
+afterEach(async () => {
+  await rig.close();
+});
+afterAll(async () => {
+  await sql.end();
+});
+
+const run = (job: keyof typeof JOBS, jobs: Partial<Record<keyof typeof JOBS, JobFn>> = {}) =>
+  runJob(job, { config: rig.cfg, status: rig.status, jobs: { ...JOBS, ...jobs }, log: () => {} });
+
+const allYes = { items: Array.from({ length: 10 }, (_, i) => ({ n: i + 1, ok: true, note: 'checked in preview.png' })), summary: 'calm ramen kitchen' };
+const RAMEN = join(PKG_DIR, 'fixtures/ramen-kitchen/model.ts');
+
+async function ramenPlaceholder() {
+  // the P3 flow: a recipe note that needs a new Kitchen place, which has no kit piece → placeholder + job
+  const r = await rig.svc.nodes.create({ kind: 'note', title: 'Spicy miso ramen recipe', home: { kind: 'place', title: 'Kitchen', parentId: id('personal') } }, 'you');
+  const kitchen = r.node.parentId!;
+  const w = await rig.svc.world.get();
+  expect(w.places.find((p) => p.id === kitchen)?.placeholder).toBe(true);
+  return kitchen;
+}
+
+describe('assets', () => {
+  it('idle (no CLI run) when nothing is queued', async () => {
+    await sql`DELETE FROM asset_jobs`;
+    const r = await run('assets');
+    expect(r).toEqual({ result: 'idle', message: 'no asset jobs queued' });
+    expect(rig.invocations()).toHaveLength(0);
+  });
+
+  it('a ramen placeholder becomes a custom model: claimed, built, self-checked, submitted, swapped in', async () => {
+    await sql`DELETE FROM asset_jobs`;
+    const kitchen = await ramenPlaceholder();
+    rig.script({ steps: [{ copy: RAMEN, to: 'model.ts' }, { write: 'selfcheck.json', json: allYes }, { print: 'Built a ramen kitchen.' }] });
+    const r = await run('assets');
+    expect(r.result).toBe('ok');
+    expect(r.message).toMatch(/built Kitchen/);
+    const w = await rig.svc.world.get();
+    const place = w.places.find((p) => p.id === kitchen)!;
+    expect(place.placeholder).toBe(false);
+    expect(place.assetUrl).toMatch(/^\/api\/assets\/.+\.glb$/);
+    const files = readdirSync(join(rig.dataDir, 'assets'));
+    expect(files.some((f) => f.endsWith('.glb')) && files.some((f) => f.endsWith('.png'))).toBe(true);
+    // the agent got the job details, the kit sources and only the allowed tools
+    const inv = rig.invocations();
+    expect(inv).toHaveLength(1);
+    expect(inv[0]!.prompt).toMatch(/Kitchen/);
+    expect(inv[0]!.argv).toEqual(expect.arrayContaining(['--add-dir', rig.cfg.worldDir]));
+    expect(inv[0]!.argv.join(' ')).toMatch(/Bash\(atlas-asset:\*\)/);
+    expect(existsSync(join(inv[0]!.cwd, 'STYLE.md'))).toBe(true);
+    // activity names the runner token
+    const act = await rig.svc.activity.list({ limit: 5 });
+    expect(act.some((a) => a.actor === 'runner' && a.action === 'asset')).toBe(true);
+  }, 180_000);
+
+  it('two failed attempts (with feedback on the second) → fail_asset_job, the placeholder stays', async () => {
+    await sql`DELETE FROM asset_jobs`;
+    const kitchen = await ramenPlaceholder();
+    const dir = join(rig.cfg.workDir, '..', 'models');
+    mkdirSync(dir, { recursive: true });
+    const bad = join(dir, 'bad.ts');
+    writeFileSync(bad, `import { MeshBuilder, T, box } from '@atlas/world/kit';\nexport default function build() { const b = new MeshBuilder(); b.add('white', box(200, 5, 200), T(0, 0, 0)); return b.build('m'); }\n`);
+    rig.script({ steps: [{ copy: bad, to: 'model.ts' }, { write: 'selfcheck.json', json: allYes }] });
+    const r = await run('assets');
+    expect(r.result).toBe('error');
+    expect(r.message).toMatch(/gave up on Kitchen \(placeholder stays\)/);
+    const inv = rig.invocations();
+    expect(inv).toHaveLength(2);
+    expect(inv[1]!.prompt).toMatch(/Your previous attempt failed[\s\S]*larger than the 64 m/);
+    const [job] = await sql`SELECT status, attempts, error FROM asset_jobs`;
+    expect(job).toMatchObject({ status: 'failed', attempts: 2 });
+    expect((await rig.svc.world.get()).places.find((p) => p.id === kitchen)?.placeholder).toBe(true);
+  }, 180_000);
+
+  it('an attempt without the STYLE.md self-review is not submitted', async () => {
+    await sql`DELETE FROM asset_jobs`;
+    await ramenPlaceholder();
+    rig.script({ steps: [{ copy: RAMEN, to: 'model.ts' }] });
+    const r = await run('assets');
+    expect(r.result).toBe('error');
+    const [job] = await sql`SELECT status, error FROM asset_jobs`;
+    expect(job).toMatchObject({ status: 'failed' });
+    expect(job!.error).toMatch(/selfcheck.json is missing/);
+  }, 180_000);
+
+  it('a usage limit gives the claim back without spending an attempt', async () => {
+    await sql`DELETE FROM asset_jobs`;
+    await ramenPlaceholder();
+    rig.cfg.order.assets = ['claude'];
+    rig.script({ steps: [{ print: "You've hit your usage limit. Try again in 3 hours." }, { exit: 1 }] });
+    const r = await run('assets');
+    expect(r.result).toBe('limited');
+    const [job] = await sql`SELECT status, attempts, claimed_by FROM asset_jobs`;
+    expect(job).toMatchObject({ status: 'queued', attempts: 0, claimed_by: null });
+    expect(rig.status.read().backoff.claude?.reason).toMatch(/usage/);
+  }, 180_000);
+
+  it('releases a stale claim of its own (left by a restart) before working', async () => {
+    await sql`DELETE FROM asset_jobs`;
+    await ramenPlaceholder();
+    await rig.svc.assets.claim('runner');
+    rig.script({ steps: [{ copy: RAMEN, to: 'model.ts' }, { write: 'selfcheck.json', json: allYes }] });
+    const r = await run('assets');
+    expect(r.result).toBe('ok');
+    const [job] = await sql`SELECT status, attempts FROM asset_jobs`;
+    expect(job).toMatchObject({ status: 'done', attempts: 1 });
+  }, 180_000);
+});
+
+describe('canvas', () => {
+  const items: CanvasItem[] = [
+    { ref: 'canvas:assignment:9001', type: 'assignment', id: '9001', title: 'Lab 6: Query plans', course: 'CSC-365-01', courseId: 77, due: '2026-12-04T23:59:00-08:00', url: 'https://canvas.example/courses/77/assignments/9001', submitted: false, excerpt: 'Explain three query plans.' },
+    { ref: 'canvas:quiz:9002', type: 'quiz', id: '9002', title: 'Quiz 4', course: 'UI/UX', courseId: 78, due: '2026-12-02T10:00:00-08:00', url: 'https://canvas.example/courses/78/quizzes/9002', submitted: false, excerpt: '' },
+    { ref: 'canvas:assignment:9003', type: 'assignment', id: '9003', title: 'Already handed in', course: 'CSC-365-01', courseId: 77, due: '2026-12-01T10:00:00-08:00', url: null, submitted: true, excerpt: '' },
+  ];
+  const job = canvasJob({ canvas: () => ({ upcoming: async () => items }) });
+  const proposeAll = {
+    steps: [
+      {
+        tool: 'create_node',
+        forEach: 'canvas-new.json:items',
+        args: {
+          kind: 'task',
+          title: '${item.title}',
+          parentId: '${file.calPolyId}',
+          dueAt: '${item.due}',
+          bodyMd: '${item.url}',
+          sources: [{ tool: 'canvas', sessionId: '${item.type}:${item.id}', url: '${item.url}', excerpt: '${item.excerpt}' }],
+          source: '${item.ref}',
+          reason: 'New on Canvas: ${item.course}',
+        },
+      },
+    ],
+  };
+
+  it('proposes new assignments under Cal Poly with their Canvas id in sources, and never twice', async () => {
+    rig.script(proposeAll);
+    const r = await run('canvas', { canvas: job });
+    expect(r).toEqual({ result: 'ok', message: '2 of 2 new Canvas items proposed' });
+    const pending = (await rig.svc.suggestions.list('pending')).suggestions.filter((s) => s.createdBy === 'runner');
+    expect(pending).toHaveLength(2);
+    const op = pending.find((s) => s.sourceRef === 'canvas:assignment:9001')!.op as { node: { parentId: string; sources: { sessionId: string }[] } };
+    expect(op.node.parentId).toBe(id('calpoly'));
+    expect(op.node.sources[0]!.sessionId).toBe('assignment:9001');
+    // the prompt told the agent where things go and gave it the course places
+    expect(rig.invocations()[0]!.prompt).toMatch(/CSC 365/);
+    expect(rig.invocations()[0]!.flavour).toBe('codex');
+
+    // again: nothing new, no CLI run (canvasSeen)
+    expect((await run('canvas', { canvas: job })).message).toBe('3 Canvas items, nothing new');
+    // even without the runner's own memory, find_sources sees the pending suggestions
+    rig.status.update((s) => {
+      s.canvasSeen = [];
+    });
+    expect((await run('canvas', { canvas: job })).result).toBe('idle');
+    // approved → a real task with a source row; a dismissed one is not proposed again either
+    const [a, b] = pending;
+    await rig.svc.suggestions.approve(a!.id);
+    await rig.svc.suggestions.dismiss(b!.id);
+    expect((await run('canvas', { canvas: job })).result).toBe('idle');
+    expect(rig.invocations()).toHaveLength(1);
+  }, 120_000);
+
+  it('a Canvas session that expired is an error, with no CLI run', async () => {
+    const { CanvasAuthError } = await import('../src/canvas');
+    const broken = canvasJob({
+      canvas: () => ({
+        upcoming: async () => {
+          throw new CanvasAuthError('the Canvas session expired (the keepalive needs a fresh canvas-mcp login)');
+        },
+      }),
+    });
+    const r = await run('canvas', { canvas: broken });
+    expect(r.result).toBe('error');
+    expect(r.message).toMatch(/session expired/);
+    expect(rig.invocations()).toHaveLength(0);
+  });
+
+  it('is idle when Canvas is not configured', async () => {
+    rig.cfg.canvas = { baseUrl: null, cookiesFile: null, days: 14, announcementDays: 7 };
+    expect((await run('canvas')).message).toMatch(/not configured/);
+  });
+});
+
+describe('extract', () => {
+  it('turns imported excerpts into proposals with source refs; files move to done/; re-runs are idle', async () => {
+    expect((await run('extract')).message).toBe('no imports waiting');
+    mkdirSync(rig.cfg.importsDir, { recursive: true });
+    copyFileSync(join(PKG_DIR, 'fixtures/imports/excerpts.json'), join(rig.cfg.importsDir, '2026-11-28T09-00.json'));
+    rig.script({
+      steps: [
+        {
+          tool: 'create_node',
+          file: 'excerpts.json:',
+          args: {
+            kind: 'decision',
+            title: 'Spotter uses pre-recorded clips, not live TTS',
+            bodyMd: 'Latency mid-corner was too high with live TTS.',
+            parentId: id('spotter'),
+            sources: [{ tool: '${file.excerpts.0.tool}', sessionId: '${file.excerpts.0.sessionId}', excerpt: 'pre-recorded clips' }],
+            source: '${file.excerpts.0.tool}:${file.excerpts.0.sessionId}',
+            reason: 'Decided in a Codex session',
+          },
+        },
+        {
+          tool: 'create_node',
+          file: 'excerpts.json:',
+          args: { kind: 'task', title: 'Record the left/right callouts', parentId: id('spotter'), sources: [{ tool: '${file.excerpts.2.tool}', sessionId: '${file.excerpts.2.sessionId}' }], source: '${file.excerpts.2.tool}:${file.excerpts.2.sessionId}', reason: 'Next step from a Claude Code session' },
+        },
+      ],
+    });
+    const r = await run('extract');
+    expect(r).toEqual({ result: 'ok', message: '4 excerpts from 2 sessions → 2 proposals' });
+    expect(readdirSync(join(rig.cfg.importsDir, 'done'))).toEqual(['2026-11-28T09-00.json']);
+    expect(rig.invocations()[0]!.prompt).toMatch(/codex:019a-spotter-voice/);
+    const m = await rig.svc.sources.find(['codex:019a-spotter-voice', 'claude:5c1e-callouts']);
+    expect(m.map((x) => x.suggestions.length)).toEqual([1, 1]);
+    expect((await run('extract')).result).toBe('idle');
+
+    // the same session imported again: the agent is told what it already produced
+    copyFileSync(join(PKG_DIR, 'fixtures/imports/excerpts.json'), join(rig.cfg.importsDir, '2026-11-28T10-00.json'));
+    rig.script({ steps: [{ print: 'Nothing new.' }] });
+    expect((await run('extract')).message).toMatch(/→ 0 proposals/);
+    expect(rig.invocations()[1]!.prompt).toMatch(/Already in Atlas from these sessions\n- codex:019a-spotter-voice: Add a decision/);
+  }, 120_000);
+});
+
+describe('links', () => {
+  it('proposes links between recently changed items (as suggestions, never direct writes)', async () => {
+    // the seed's own activity is older than the window; make two fresh changes
+    const since = new Date(Date.now() - 1000).toISOString();
+    rig.status.update((s) => {
+      s.jobs.links = { lastStartedAt: since, lastFinishedAt: since, result: 'ok', message: '', durationMs: 0, cliRuns: 0, lastOkAt: since };
+    });
+    const a = await rig.svc.nodes.create({ kind: 'note', title: 'Voice clip latency numbers', parentId: id('spotter') }, 'you');
+    const b = await rig.svc.nodes.create({ kind: 'task', title: 'Measure clip latency on the sim rig', parentId: id('spotter') }, 'you');
+    rig.script({ steps: [{ tool: 'link', file: 'changed.json:', args: { src: '${file.items.0.id}', dst: '${file.items.1.id}', kind: 'supports', reason: 'The numbers support the measuring task' } }] });
+    const r = await run('links');
+    expect(r).toEqual({ result: 'ok', message: 'looked at 2 changed items; 1 new proposals' });
+    const s = (await rig.svc.suggestions.list('pending')).suggestions.find((x) => x.createdBy === 'runner')!;
+    expect(s.op).toMatchObject({ op: 'link' });
+    expect([a.node.id, b.node.id]).toContain((s.op as { link: { src: string } }).link.src);
+    expect((await rig.svc.nodes.get(a.node.id, 0)).links).toHaveLength(0); // nothing applied
+    // the next night: only the runner's own proposal happened since → idle, no CLI run
+    expect((await run('links')).result).toBe('idle');
+    expect(rig.invocations()).toHaveLength(1);
+  }, 120_000);
+});
