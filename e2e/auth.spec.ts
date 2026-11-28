@@ -8,6 +8,10 @@ const codeFile = join(tmpdir(), 'atlas-e2e-data', 'setup-code.txt');
 // One ordered flow per project (desktop, phone): the first project to run creates the account.
 test('setup, stay signed in, sign out, sign in', async ({ page }, info) => {
   test.setTimeout(120_000); // the 3D map renders in software GL here, so signed-in pages are slow
+  // Any uncaught page error fails the test. A CSP that blocked the WebAssembly model decoder once left the
+  // live map blank while the UI chrome (and this test) looked fine.
+  const pageErrors: string[] = [];
+  page.on('pageerror', (e) => pageErrors.push(String(e)));
   const shot = async (name: string) => {
     await page.waitForTimeout(700);
     await page.screenshot({ path: join('test-results', `${info.project.name}-${name}.png`) });
@@ -54,4 +58,5 @@ test('setup, stay signed in, sign out, sign in', async ({ page }, info) => {
   await shot('login');
   await page.reload();
   await expect(page.getByLabel('Username')).toBeVisible(); // really signed out
+  expect(pageErrors).toEqual([]);
 });

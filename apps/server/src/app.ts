@@ -70,9 +70,13 @@ export function createApp({ db, config, setupCode }: AppDeps) {
     secureHeaders({
       contentSecurityPolicy: {
         defaultSrc: ["'self'"],
-        imgSrc: ["'self'", 'data:'],
+        // The 3D map needs WebAssembly (Meshopt decoder for the glb models) and blob: URLs (three.js
+        // loads embedded textures and decoder workers through them). Without these the map is blank.
+        scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
+        workerSrc: ["'self'", 'blob:'],
+        imgSrc: ["'self'", 'data:', 'blob:'],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        connectSrc: ["'self'"],
+        connectSrc: ["'self'", 'blob:', 'data:'],
         frameAncestors: ["'none'"],
       },
       referrerPolicy: 'same-origin',
