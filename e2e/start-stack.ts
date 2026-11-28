@@ -1,4 +1,5 @@
 // Starts a throwaway Postgres + the built app on :4173 for Playwright. Not used in production.
+// Env overrides (to run two stacks side by side): ATLAS_E2E_PORT, ATLAS_E2E_PG_PORT, ATLAS_E2E_DATA.
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -6,7 +7,9 @@ import { spawn } from 'node:child_process';
 import EmbeddedPostgres from 'embedded-postgres';
 
 const dbDir = mkdtempSync(join(tmpdir(), 'atlas-e2e-pg-'));
-const dataDir = join(tmpdir(), 'atlas-e2e-data');
+const port = process.env.ATLAS_E2E_PORT ?? '4173';
+const pgPort = Number(process.env.ATLAS_E2E_PG_PORT ?? 54330);
+const dataDir = process.env.ATLAS_E2E_DATA ?? join(tmpdir(), 'atlas-e2e-data');
 rmSync(dataDir, { recursive: true, force: true });
 mkdirSync(dataDir, { recursive: true });
 
@@ -14,7 +17,7 @@ const pg = new EmbeddedPostgres({
   databaseDir: dbDir,
   user: 'atlas',
   password: 'atlas',
-  port: 54330,
+  port: pgPort,
   persistent: false,
   onLog: () => {},
   onError: () => {},
@@ -28,8 +31,8 @@ const server = spawn('pnpm', ['--filter', '@atlas/server', 'start'], {
   stdio: 'inherit',
   env: {
     ...process.env,
-    DATABASE_URL: 'postgres://atlas:atlas@localhost:54330/atlas_e2e',
-    PORT: '4173',
+    DATABASE_URL: `postgres://atlas:atlas@localhost:${pgPort}/atlas_e2e`,
+    PORT: port,
     DATA_DIR: dataDir,
     WEB_DIST: resolve('apps/web/dist'),
     COOKIE_SECURE: 'false',

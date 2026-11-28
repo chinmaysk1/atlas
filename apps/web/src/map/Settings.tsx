@@ -3,6 +3,8 @@ import { PALETTE_ORDER, PALETTES } from '../world/palettes';
 import type { Accents, PaletteId } from '../world/types';
 import { Icon } from './icons';
 
+export type PlaceView = 'cards' | 'sheet';
+
 const PRIMARY = ['#0a84ff', '#5e5ce6', '#30b0c7', '#ff375f', '#8e8e93'];
 const SECONDARY = ['#34c759', '#00c7be', '#bf5af2', '#ff2d55', '#636366'];
 
@@ -24,6 +26,8 @@ export function SettingsButton(props: {
   style: { palette: PaletteId; accents: Accents };
   setPalette: (p: PaletteId) => void;
   setAccents: (a: Accents) => void;
+  placeView: PlaceView;
+  setPlaceView: (v: PlaceView) => void;
   username: string;
   onSignOut: () => void;
 }) {
@@ -62,6 +66,16 @@ export function SettingsButton(props: {
           <Swatches label="Primary" value={accents.primary} list={PRIMARY} onChange={(primary) => props.setAccents({ ...accents, primary })} />
           <span className="t">Secondary</span>
           <Swatches label="Secondary" value={accents.secondary} list={SECONDARY} onChange={(secondary) => props.setAccents({ ...accents, secondary })} />
+        </div>
+        <div className="pp-h">Place view</div>
+        <div className="seg two pp-seg" role="tablist" aria-label="Place view">
+          <span className="thumb" style={{ transform: `translateX(${props.placeView === 'cards' ? 0 : 100}%)` }} />
+          <button role="tab" aria-selected={props.placeView === 'cards'} onClick={() => props.setPlaceView('cards')}>
+            In-map cards
+          </button>
+          <button role="tab" aria-selected={props.placeView === 'sheet'} onClick={() => props.setPlaceView('sheet')}>
+            Side sheet
+          </button>
         </div>
         <div className="pp-sep" />
         <div className="pp-account">

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-const codeFile = join(tmpdir(), 'atlas-e2e-data', 'setup-code.txt');
+const codeFile = join(process.env.ATLAS_E2E_DATA ?? join(tmpdir(), 'atlas-e2e-data'), 'setup-code.txt');
 
 // One ordered flow per project (desktop, phone): the first project to run creates the account.
 test('setup, stay signed in, sign out, sign in', async ({ page }, info) => {
@@ -21,6 +21,9 @@ test('setup, stay signed in, sign out, sign in', async ({ page }, info) => {
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     await page.getByRole('button', { name: 'Settings' }).click();
     await expect(page.getByText('Signed in as tester')).toBeVisible();
+    // place view: in-map cards by default, side sheet as the option
+    await expect(page.getByRole('tab', { name: 'In-map cards' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Side sheet' })).toBeVisible();
   };
   await page.goto('/');
   const needsSetup = await page.getByRole('heading', { name: 'Create your account' }).isVisible();

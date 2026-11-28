@@ -1,4 +1,5 @@
 // Glass hotspot cards anchored to scene pin slots. They collapse to dots when crowded or far.
+// The UI may add classes to a pin element (open, ct-cand, ct-over); update() only toggles off/dot.
 import * as THREE from 'three';
 
 export interface PinDef {
@@ -33,6 +34,9 @@ export class Pins {
     this.list = defs.map((d) => {
       const el = document.createElement('div');
       el.className = `pin pin-${d.type}${d.done ? ' pin-done' : ''} off`;
+      // the map UI finds pins by these (hover preview, in-map cards, connect targets)
+      el.dataset.pin = d.id;
+      el.dataset.place = d.placeId;
       el.innerHTML = `<div class="pin-card"><span class="pin-ic">${ICON[d.type]}</span><span class="pin-t"></span></div><span class="pin-stem"></span><span class="pin-dot"></span>`;
       el.querySelector('.pin-t')!.textContent = d.title;
       el.addEventListener('click', (e) => {

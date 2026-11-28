@@ -10,7 +10,7 @@ import { Pins, type PinDef } from './pins';
 import { seaLevel, type Growth } from './sea';
 import { Terrain, type Flat } from './terrain';
 import { Trees } from './trees';
-import type { Accents, HoverInfo, Insets, PaletteId, WorldData, WorldEntity, WorldEvents, WorldStats, ZoomLevel } from './types';
+import type { Accents, HoverInfo, Insets, PaletteId, WorldData, WorldEntity, WorldEvents, WorldPin, WorldStats, ZoomLevel } from './types';
 import './world.css';
 
 type Handler<T> = (v: T) => void;
@@ -1055,6 +1055,25 @@ export class World {
     this.arcs.update(cam, this.size.w, this.size.h, now);
     if (this.compass) this.compass.style.transform = `rotate(${THREE.MathUtils.radToDeg(this.rig.az)}deg)`;
   };
+  // ---------- UI hooks (p1-ui: in-map place cards). Self-contained; keep this block on merge. ----------
+  /** Screen position (CSS px) of an entity's anchor, a little above the ground. */
+  screenOf(id: string): { x: number; y: number; front: boolean } | null {
+    const p = this.placed.get(id);
+    if (!p) return null;
+    const v = new THREE.Vector3(p.x, p.y + 20, p.z).project(this.rig.camera);
+    return { x: ((v.x + 1) / 2) * this.size.w, y: ((1 - v.y) / 2) * this.size.h, front: v.z < 1 };
+  }
+  /** Adds a link between two places; it draws as an arc while either end is selected. */
+  addLink(from: string, to: string) {
+    if (this.data.links.some((l) => (l.from === from && l.to === to) || (l.from === to && l.to === from))) return;
+    this.data = { ...this.data, links: [...this.data.links, { from, to }] };
+    this.updateArcs();
+  }
+  /** Adds a pin to a place scene (e.g. a note just added in a card). */
+  addPin(pin: WorldPin) {
+    this.data = { ...this.data, pins: [...this.data.pins, pin] };
+    this.buildPins();
+  }
 }
 
 let blobTex: THREE.Texture | null = null;
