@@ -197,6 +197,17 @@ export const placeInput = z.object({
 });
 export type PlaceInput = z.infer<typeof placeInput>;
 
+/** P5: where a new item came from (a Canvas assignment, a chat session). Stored in `sources`. */
+export const sourceInput = z.object({
+  tool: z.enum(['codex', 'claude', 'canvas', 'manual']),
+  /** The id in that tool: a session id, or e.g. `assignment:123` for Canvas. `<tool>:<sessionId>` is the ref that find_sources matches. */
+  sessionId: z.string().trim().min(1).max(200).nullish(),
+  path: z.string().max(500).nullish(),
+  excerpt: z.string().max(2000).nullish(),
+  url: z.string().max(1000).nullish(),
+});
+export type SourceInput = z.input<typeof sourceInput>;
+
 export const createNodeInput = z.object({
   /** Offline clients choose the id so later queued ops can refer to it. */
   id: uuid.optional(),
@@ -227,6 +238,8 @@ export const createNodeInput = z.object({
       high: z.boolean().optional(),
     })
     .optional(),
+  /** P5: source refs stored with the new item (agents' Canvas and chat-import proposals). */
+  sources: z.array(sourceInput).max(10).optional(),
 });
 export type CreateNodeInput = z.input<typeof createNodeInput>;
 

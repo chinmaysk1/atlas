@@ -98,6 +98,20 @@ export function assetService(ctx: Ctx) {
       return jobOut(ctx.db, u!);
     },
 
+    /** Gives a claimed job back without counting the attempt (the runner hit a usage limit or restarted). */
+    async release(id: string, actor: string): Promise<AssetJob> {
+      const [job] = await ctx.db.select().from(assetJobs).where(eq(assetJobs.id, id));
+      if (!job) throw notFound('Job not found');
+      if (job.status !== 'claimed') throw conflict('not_claimed', `That job is ${job.status}`);
+      if (job.claimedBy !== actor) throw conflict('not_yours', 'Another token claimed that job');
+      const [u] = await ctx.db
+        .update(assetJobs)
+        .set({ status: 'queued', claimedBy: null, attempts: sql`greatest(${assetJobs.attempts} - 1, 0)`, updatedAt: new Date() })
+        .where(and(eq(assetJobs.id, id), eq(assetJobs.status, 'claimed')))
+        .returning();
+      return jobOut(ctx.db, u!);
+    },
+
     /** Records a finished model. `write` stores the files for the new asset id and returns their paths. */
     submit: (
       id: string,

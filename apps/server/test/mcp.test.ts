@@ -132,7 +132,7 @@ const EXPECTED_TOOLS = [
   'search', 'get_node', 'get_context', 'list_tasks', 'get_links', 'get_activity', 'list_suggestions', 'get_world', 'get_style_guide',
   'create_node', 'update_node', 'move_node', 'set_status', 'link', 'unlink', 'merge_nodes', 'delete_node', 'restore_node', 'purge_node',
   'bulk_apply', 'propose', 'resolve_suggestion',
-  'list_asset_jobs', 'claim_asset_job', 'submit_asset', 'fail_asset_job',
+  'list_asset_jobs', 'claim_asset_job', 'submit_asset', 'fail_asset_job', 'release_asset_job', 'find_sources',
 ];
 
 describe('auth', () => {
@@ -465,5 +465,41 @@ describe('asset tools', () => {
     const [job3] = await db.insert(assetJobs).values({ spec: {} }).returning();
     await call(mcp, 'claim_asset_job', { job_id: job3!.id });
     expect((await call(other.mcp, 'fail_asset_job', { job_id: job3!.id, error: 'x' })).text).toMatch(/not_yours/);
+  });
+});
+
+describe('P5: sources and job release', () => {
+  it('stores sources on proposed items and finds them by ref, in nodes and suggestions of any state', async () => {
+    const { mcp } = await rig.connect('runner', 'propose');
+    const node = {
+      kind: 'task',
+      title: 'Lab 5',
+      parentId: id('calpoly'),
+      sources: [{ tool: 'canvas', sessionId: 'assignment:501', url: 'https://canvas.example/a/501', excerpt: 'Lab 5 due Fri' }],
+    };
+    const p = await call(mcp, 'create_node', { ...node, reason: 'New on Canvas' });
+    expect(p.data.proposed).toBe(true);
+    await call(mcp, 'propose', { op: { op: 'create_node', node: { kind: 'note', title: 'Quiz moved', parentId: id('calpoly') } }, reason: 'x', source: 'canvas:announcement:9' });
+    let m = (await call(mcp, 'find_sources', { refs: ['canvas:assignment:501', 'canvas:announcement:9', 'canvas:assignment:777', 'bad'] })).data.matches;
+    expect(m.map((x: Json) => [x.ref, x.suggestions.length, x.nodes.length])).toEqual([
+      ['canvas:assignment:501', 1, 0],
+      ['canvas:announcement:9', 1, 0],
+      ['canvas:assignment:777', 0, 0],
+      ['bad', 0, 0],
+    ]);
+    // approving stores the source row on the new task
+    await rig.svc.suggestions.approve(p.data.suggestionId);
+    m = (await call(mcp, 'find_sources', { refs: ['canvas:assignment:501'] })).data.matches;
+    expect(m[0].nodes).toHaveLength(1);
+    const detail = await rig.web.getNode(m[0].nodes[0].id);
+    expect(detail.sources[0]).toMatchObject({ tool: 'canvas', sessionId: 'assignment:501', url: 'https://canvas.example/a/501' });
+  });
+
+  it('release_asset_job gives a claim back without using an attempt', async () => {
+    const { mcp } = await rig.connect('runner', 'propose');
+    const [job] = await db.insert(assetJobs).values({ nodeId: id('spotter'), spec: {} }).returning();
+    expect((await call(mcp, 'claim_asset_job', {})).data.job.attempts).toBe(1);
+    expect((await call(mcp, 'release_asset_job', { job_id: job!.id })).data.job).toMatchObject({ status: 'queued', attempts: 0, claimedBy: null });
+    expect((await call(mcp, 'release_asset_job', { job_id: job!.id })).text).toMatch(/not_claimed/);
   });
 });

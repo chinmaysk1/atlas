@@ -182,11 +182,25 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
     if (placeholder) {
       await t.tx.insert(assetJobs).values({
         nodeId: id,
-        spec: { name: input.title, kind: input.kind, address, brief: `A small landmark for “${input.title}” in the house style (packages/world/STYLE.md).`, styleVersion: '1' },
+        spec: { name: input.title, kind: input.kind, address, footprintM: radius ?? null, brief: `A small landmark for “${input.title}” in the house style (packages/world/STYLE.md).`, styleVersion: '1' },
         createdAt: t.now,
         updatedAt: t.now,
       });
     }
+  }
+
+  if (input.sources?.length) {
+    await t.tx.insert(sources).values(
+      input.sources.map((s) => ({
+        nodeId: id,
+        tool: s.tool,
+        sessionId: s.sessionId ?? null,
+        path: s.path ?? null,
+        excerpt: s.excerpt ?? '',
+        url: s.url ?? null,
+        at: t.now,
+      })),
+    );
   }
 
   await revise(t, node, 'create');

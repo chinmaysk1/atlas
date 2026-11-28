@@ -310,6 +310,14 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
     { readOnly: true },
   );
 
+  def(
+    'find_sources',
+    'Which items and suggestions already came from these sources. A ref is `<tool>:<sessionId>`, e.g. `canvas:assignment:123` or `codex:<session id>`. Check before proposing anything from Canvas or an imported chat, so nothing is proposed twice (dismissed suggestions count too).',
+    { refs: z.array(z.string().min(3).max(220)).min(1).max(200) },
+    async (a) => ok({ matches: await svc.sources.find(a.refs) }),
+    { readOnly: true },
+  );
+
   /* ------------------------------------------------------------------ write tools */
 
   def(
@@ -518,6 +526,12 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
         throw e;
       }
     },
+  );
+  def(
+    'release_asset_job',
+    'Give back a job you claimed without counting the attempt (you hit a usage limit or were interrupted). It goes back to the queue.',
+    { job_id: uuid },
+    async (a) => ok({ job: await svc.assets.release(a.job_id, actor) }),
   );
   def(
     'fail_asset_job',

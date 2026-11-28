@@ -8,6 +8,7 @@ import { homeService } from './home';
 import { linkService } from './links';
 import { nodeService } from './nodes';
 import { searchService } from './search';
+import { sourceService } from './sources';
 import { settingsService } from './settings';
 import { suggestionService } from './suggestions';
 import { syncService } from './sync';
@@ -32,6 +33,7 @@ export interface Services {
   assets: ReturnType<typeof assetService>;
   context: ReturnType<typeof contextService>;
   ops: ReturnType<typeof opsService>;
+  sources: ReturnType<typeof sourceService>;
 }
 
 /** All services over one database and one event bus (REST today, MCP in P4). */
@@ -53,10 +55,12 @@ export function createServices(db: Db, bus: EventBus = createEventBus()): Servic
     assets: assetService(ctx),
     context: contextService(ctx),
     ops: opsService(ctx),
+    sources: sourceService(ctx),
   };
 }
 
 export type { AssetJob } from './assets';
+export type { SourceMatch } from './sources';
 export type { BrainContext, ContextItem, TaskQuery } from './context';
 export type { TokenPrincipal } from './tokens';
 export { applyOpTx } from './ops';
