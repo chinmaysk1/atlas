@@ -32,8 +32,20 @@ export const kitRadius = (name: string, scale?: number | null) => {
   return k ? (Math.max(...k.footprint) * (scale ?? k.scale)) / 2 : 40;
 };
 
-/** Default footprint radius of a placeholder marker (m). */
-export const MARKER_RADIUS = 32;
+/**
+ * Same base size per level (UI4 item 6): every area landmark (models owned by an area or a district,
+ * seeded ones like Cal Poly and the ring campus included) shares one footprint, every place a smaller
+ * one. The map grows each with its content (normal up to ~5 items, at most 2x at 50+). Radius in m.
+ * The engine normalizes every model to its level's footprint from its bounds, and new asset jobs carry
+ * it (`spec.footprintM`) so agents build at the right size.
+ */
+export const LEVEL_FOOTPRINT = { area: 260, place: 80 } as const;
+
+/** Footprint radius (m) of a model owned by an entity of this kind. */
+export const levelFootprint = (kind: 'area' | 'district' | 'place') => (kind === 'place' ? LEVEL_FOOTPRINT.place : LEVEL_FOOTPRINT.area);
+
+/** Default footprint radius of a placeholder marker (m): a place's base footprint. */
+export const MARKER_RADIUS = LEVEL_FOOTPRINT.place;
 
 export interface Category {
   id: string;

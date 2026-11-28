@@ -141,7 +141,7 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
     const modelled = input.kind !== 'district' && !pp.scene;
     const kit = pp.kit !== undefined ? pp.kit : modelled ? kitFor(input.title) : null;
     const placeholder = modelled && !kit && pp.kit === undefined;
-    const radius = pp.footprintM ?? (modelled ? newPlaceRadius(kit) : undefined);
+    const radius = pp.footprintM ?? (modelled ? newPlaceRadius(input.kind === 'area' ? 'area' : 'place') : undefined);
     let x = pp.x;
     let z = pp.z;
     let growRadiusM = pp.growRadiusM ?? (input.kind === 'area' ? AREA_GROW_R : null);

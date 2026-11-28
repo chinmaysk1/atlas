@@ -185,3 +185,19 @@ test.describe('ui4 world move', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe('ui4 world sizes', () => {
+  test('same base size per level (area landmarks one base, places a smaller one) times content', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'desktop');
+    await openMap(page);
+    await page.waitForTimeout(1500); // content sizes ease in
+    const fp = await W(page, (w) => [...w.placed.values()].map((p: A) => ({ name: p.e.name, f: w.footprintOf(p.e.id) })).filter((x: A) => x.f));
+    expect(fp.length).toBeGreaterThanOrEqual(4);
+    const bases = new Set(fp.map((x: A) => x.f.base));
+    expect([...bases].sort()).toEqual([260, 80].filter((b) => bases.has(b)).sort());
+    for (const x of fp) expect(x.f.r / (x.f.base * x.f.content), x.name).toBeCloseTo(1, 1);
+    // Cal Poly (campus + stadium) is no bigger than the ring campus any more
+    const by = Object.fromEntries(fp.map((x: A) => [x.name, x.f]));
+    expect(by['Cal Poly'].base).toBe(260);
+  });
+});

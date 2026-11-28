@@ -173,6 +173,21 @@ if (want('move')) {
   await close(s, VIDEO ? `move-drag${sfx}` : null);
 }
 
+// ---------- sizes: same base per level (area landmarks share one, places a smaller one) + content
+if (want('sizes')) {
+  const s = await open(DESKTOP);
+  const { page } = s;
+  const fp = await W(page, () => [...window.__atlas.placed.values()].map((p) => ({ name: p.e.name, kind: p.e.kind, f: window.__atlas.footprintOf(p.e.id) })).filter((x) => x.f));
+  for (const x of fp) console.log(`  ${x.name} (${x.kind}): ${Math.round(x.f.r)} m (base ${x.f.base} m, content x${x.f.content.toFixed(2)})`);
+  await fly(page, 'region');
+  await shot(page, `sizes-region-desktop${sfx}`);
+  for (const a of ['Projects', 'Academics', 'Personal']) {
+    await fly(page, a);
+    await shot(page, `sizes-${a.toLowerCase()}-desktop${sfx}`);
+  }
+  await close(s);
+}
+
 // ---------- phone
 if (want('phone')) {
   const s = await open(PHONE);

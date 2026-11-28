@@ -9,6 +9,7 @@ import { PALETTES } from './palettes';
 import { Pins, type PinDef } from './pins';
 import { SoftArcs } from './softArcs';
 import { seaLevel, type Growth } from './sea';
+import { levelFootprint } from '@atlas/core/placement';
 import { Terrain, type Flat } from './terrain';
 import { Trees } from './trees';
 import type { Accents, HoverInfo, Insets, PaletteId, PlaceDrag, WorldData, WorldEntity, WorldEvents, WorldPin, WorldStats, ZoomLevel } from './types';
@@ -43,15 +44,19 @@ interface Riding {
   rad?: number;
   /** Its flat pad at scale 1 (null: none). */
   flat?: Flat | null;
+  /** A seeded area landmark (campus, stadium, hall): always the area level's size. */
+  lm?: boolean;
 }
 
 /** Models of one owner grow together about the owner's anchor (content size). */
 interface SizeGroup {
   x: number;
   z: number;
-  /** Current and target scale. */
+  /** Current and target scale (level normalization x content). */
   k: number;
   kt: number;
+  /** Level normalization: the owner's models at their level's base footprint (UI4). */
+  n: number;
 }
 
 interface Placed {
@@ -226,6 +231,9 @@ export class World {
     this.syncFlats();
     for (const p of this.placed.values()) p.y = this.terrain.groundY(p.x, p.z);
     for (const r of this.riding) this.finishRiding(r);
+    // every model at its level's base size from the first frame (content growth eases in later)
+    this.updateSizeTargets(true);
+    this.syncFlats();
     this.updateRiding(performance.now(), true);
     this.drape();
     this.buildLabels();
@@ -294,7 +302,7 @@ export class World {
     });
     holder.userData.draped = draped;
     this.scene.add(holder);
-    const ride: Riding = { o: holder, owner: l.owner, area: this.areaOf(l.owner), x, z, pop: -1, flat: null };
+    const ride: Riding = { o: holder, owner: l.owner, area: this.areaOf(l.owner), x, z, pop: -1, flat: null, lm: true };
     this.riding.push(ride);
     this.groupOf(l.owner, x, z);
     this.lmObjects.push({ owner: l.owner, o });
@@ -460,7 +468,7 @@ export class World {
     let g = this.groups.get(owner);
     if (!g) {
       const p = this.placed.get(owner);
-      g = { x: p?.x ?? x, z: p?.z ?? z, k: 1, kt: 1 };
+      g = { x: p?.x ?? x, z: p?.z ?? z, k: 1, kt: 1, n: 1 };
       this.groups.set(owner, g);
     }
     return g;
@@ -484,7 +492,17 @@ export class World {
       if (k >= 1) r.pop = 1;
       r.o.visible = k > 0;
       r.o.userData.pop = k;
-      if (r.o.userData.draped) continue;
+      if (r.o.userData.draped) {
+        // the letter's invisible pick mesh follows the decal (drape() lays it on the ground again)
+        const gk = this.groups.get(r.owner)?.k ?? 1;
+        const [x, z] = this.sizedXZ(r.owner, r.x, r.z);
+        if (r.o.scale.x !== gk || r.o.position.x !== x || r.o.position.z !== z) {
+          r.o.scale.setScalar(gk);
+          r.o.position.set(x, 0, z);
+          r.o.userData.moved = true;
+        }
+        continue;
+      }
       // fixed size at every zoom; only content (items held) changes it, in gentle steps
       r.o.scale.setScalar((k >= 1 ? 1 : Math.max(0.001, easeOutBack(k))) * (this.groups.get(r.owner)?.k ?? 1));
       const [x, z] = this.sizedXZ(r.owner, r.x, r.z);
@@ -510,12 +528,16 @@ export class World {
    * Content size targets: normal up to ~5 items, then gentle steps to at most 2x at 50+. A group
    * only grows into free room (it never runs into a neighbour).
    */
-  private updateSizeTargets() {
+  private updateSizeTargets(snap = false) {
+    // same base size per level: each owner's models (as a group, about its anchor) fill its level's
+    // footprint, measured from their bounds at true scale (the hillside letter is a decal: not counted)
     const info = [...this.groups.entries()].map(([o, g]) => {
-      let R = 30;
-      for (const r of this.riding) if (r.owner === o) R = Math.max(R, Math.hypot(r.x - g.x, r.z - g.z) + (r.rad ?? 30));
-      return { o, g, R };
+      const base = this.baseOf(o);
+      const R = this.naturalRadius(o);
+      g.n = R > 1 && base ? base / R : 1;
+      return { o, g, R: R > 1 ? R * g.n : 30 };
     });
+    // ...then each grows with its content, only into free room (it never runs into a neighbour)
     for (const a of info) {
       let k = contentScale(this.content[a.o] ?? 0);
       for (const b of info) {
@@ -523,7 +545,8 @@ export class World {
         const free = Math.hypot(a.g.x - b.g.x, a.g.z - b.g.z) - a.R - b.R - 40;
         k = Math.min(k, Math.max(1, 1 + free / 2 / a.R));
       }
-      a.g.kt = Math.round(k * 100) / 100;
+      a.g.kt = Math.round(a.g.n * k * 1000) / 1000;
+      if (snap) a.g.k = a.g.kt;
     }
   }
 
@@ -531,6 +554,36 @@ export class World {
   setContent(counts: Record<string, number>) {
     this.content = { ...counts };
     this.updateSizeTargets();
+  }
+
+  /** Radius (m) of everything an owner stands on the map at true scale, about the ensemble's middle (0: nothing). */
+  private naturalRadius(owner: string): number {
+    const rs = this.riding.filter((r) => r.owner === owner && !r.o.userData.draped && r.rad);
+    if (!rs.length) return 0;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const r of rs) {
+      x0 = Math.min(x0, r.x - r.rad!);
+      x1 = Math.max(x1, r.x + r.rad!);
+      z0 = Math.min(z0, r.z - r.rad!);
+      z1 = Math.max(z1, r.z + r.rad!);
+    }
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    return Math.max(...rs.map((r) => Math.hypot(r.x - cx, r.z - cz) + r.rad!));
+  }
+
+  /** An owner's level base footprint (m): area landmarks and areas/districts share one, places a smaller one. */
+  private baseOf(owner: string): number | null {
+    const kind = this.placed.get(owner)?.e.kind;
+    if (!kind) return null;
+    return this.riding.some((r) => r.owner === owner && r.lm) ? levelFootprint('area') : levelFootprint(kind);
+  }
+
+  /** Footprint radius (m) an owner's models cover now, and the level's base (tests, review shots). */
+  footprintOf(owner: string): { r: number; base: number; content: number } | null {
+    const g = this.groups.get(owner), base = this.baseOf(owner);
+    if (!g || !base) return null;
+    const R = this.naturalRadius(owner);
+    return R ? { r: R * g.k, base, content: g.k / g.n } : null;
   }
 
   /** Current content scale of an owner's models (1 = normal). */
@@ -542,6 +595,7 @@ export class World {
     const d = this.decal;
     if (!d) return;
     if (!letterTex) letterTex = letterTexture(this.renderer.capabilities.getMaxAnisotropy());
+    // the hillside letter belongs to its owner's ensemble: it moves and scales with the group
     const [x, z] = this.sizedXZ(d.owner, d.x, d.z), s = d.k * (this.groups.get(d.owner)?.k ?? 1);
     const pop = (d.holder.userData.pop as number | undefined) ?? 0;
     this.terrain.setDecal(letterTex, x, z, LETTER.w * s, LETTER.d * s, d.rot, pop, this.lib.get('paint-white').color);
@@ -635,7 +689,7 @@ export class World {
   }
 
   private rebuildTrees() {
-    const exclude = [...this.placed.values()].filter((p) => p.recipe).map((p) => ({ x: p.x, z: p.z, r: Math.max(p.recipe!.pad.w, p.recipe!.pad.d) * 0.75 * (p.scale ?? 1) }));
+    const exclude = [...this.placed.values()].filter((p) => p.recipe).map((p) => ({ x: p.x, z: p.z, r: Math.max(p.recipe!.pad.w, p.recipe!.pad.d) * 0.75 * (p.scale ?? 1) * (this.groups.get(p.e.id)?.k ?? 1) }));
     for (const l of this.lmObjects) {
       const b = this.trueBox(l.o), s = b.getSize(new THREE.Vector3());
       if (s.y > 3) exclude.push({ x: (b.min.x + b.max.x) / 2, z: (b.min.z + b.max.z) / 2, r: Math.max(s.x, s.z) * 0.62 });
@@ -760,7 +814,7 @@ export class World {
     }
     for (const q of this.placed.values()) {
       if (!kids.has(q.e.id) || q.e.kind !== 'place') continue;
-      const r = q.recipe ? Math.max(q.recipe.pad.w, q.recipe.pad.d) * 0.5 * (q.scale ?? 1) : 30;
+      const r = q.recipe ? Math.max(q.recipe.pad.w, q.recipe.pad.d) * 0.5 * (q.scale ?? 1) * (this.groups.get(q.e.id)?.k ?? 1) : 30;
       for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]] as const) pts.push(new THREE.Vector3(q.x + dx, q.y + 30, q.z + dz));
     }
     const p = this.placed.get(id)!;
@@ -775,7 +829,7 @@ export class World {
     const p = this.placed.get(id)!;
     if (p.recipe) {
       // the recipe's fly-in direction, pulled back until the whole scene (pad + tallest piece) fits
-      const k = p.scale ?? 1;
+      const k = (p.scale ?? 1) * (this.groups.get(id)?.k ?? 1);
       const { pos, target } = p.recipe.camera.flyIn;
       const m = new THREE.Matrix4().makeRotationY(p.heading).scale(new THREE.Vector3(k, k, k)).setPosition(p.x, p.y, p.z);
       const P = new THREE.Vector3(...pos).applyMatrix4(m), T = new THREE.Vector3(...target).applyMatrix4(m);
@@ -1221,7 +1275,7 @@ export class World {
     if (!box || box.isEmpty()) return new THREE.Vector3(p.x, this.terrain.groundY(p.x, p.z) + 40, p.z);
     // the middle of the scene's ground (not the box, which the night glow widens), just above the tallest piece
     // high enough that, from the fly-in camera, it sits above the pin chips on the scene's back row
-    if (p.recipe) return new THREE.Vector3(p.x, box.max.y + Math.max(p.recipe.pad.w, p.recipe.pad.d) * (p.scale ?? 1) * 0.3, p.z);
+    if (p.recipe) return new THREE.Vector3(p.x, box.max.y + Math.max(p.recipe.pad.w, p.recipe.pad.d) * (p.scale ?? 1) * (this.groups.get(p.e.id)?.k ?? 1) * 0.3, p.z);
     const c = box.getCenter(new THREE.Vector3());
     return new THREE.Vector3(c.x, box.max.y + 20, c.z);
   }
@@ -1342,6 +1396,7 @@ export class World {
       this.updatePads();
       if (settled) {
         this.buildPins();
+        this.drape();
         this.labels.ground((x, z) => this.terrain.groundY(x, z));
         this.updateArcs();
       }

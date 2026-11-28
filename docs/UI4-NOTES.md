@@ -4,7 +4,7 @@
 Branch `ui4-world` in `~/atlas` (from `main` at f05f4ef). Brief: `docs/UI4-BRIEF.md` (Agent UI4-world). Order: 4, 1, 2, 3, 6, 10, 11, then 7.
 
 ### Resume point
-Items 4, 1, 2, 3 committed. Next: item 6 (sizes per level + content; footprints in core/server).
+Items 4, 1, 2, 3, 6 committed. Next: item 10 (island styles, world side).
 
 ### How to run
 - Build: `pnpm --filter @atlas/web build`. Stack (separate ports, the panels agent uses 4173/4176):
@@ -19,6 +19,7 @@ Items 4, 1, 2, 3 committed. Next: item 6 (sizes per level + content; footprints 
 
 - 2 (drag-to-link): `map/drag/linkDrag.tsx` (`LinkDragLayer`, `dropTarget`, `useDragCancel`), wired into `Sheets.tsx` drag block only. While a row drag is live every other place without a visible sheet shows as a chip, at the place or on the screen edge toward it (chips avoid each other and visible sheets), no zoom change. Drop on chip / row / sheet name / label. Esc or right click cancels. Grip on row hover + `cursor: grab`, hint "Drop on a note, task, place or edge chip · Esc cancels". Gotcha: chips are positioned imperatively (`hidden`, `data-edge`, transform); never put layout state in React's className (a re-render wipes it) and the inline ref re-runs every render.
 - 3 (drag-move): press-and-drag a place's model (camera `claim` hook: the press doesn't pan), its label (`Labels.onPress`) or its sheet name (delegated in MapScreen -> `world.pressPlaceFromUI`). Live preview moves the models, label and arcs (`dragEntityTo`); the drop does a full `moveEntity` and emits `placeDrag` end -> MapScreen `movePlace` (server fit; error -> back). Water -> "Pick a spot on land." Esc / right click cancels. Touch: long press (450 ms) then drag (`rig.release`). Hint "Drop to move X · Esc cancels" (red when not over land). Cursor `grab` on place hover.
+- 6 (sizes): `LEVEL_FOOTPRINT = { area: 260, place: 80 }` (radius m) in `packages/core/src/placement/kit.ts`. Engine: each owner's models form a size group scaled about its anchor; `n` = level base / the ensemble's natural radius (about its middle, from model bounds; the P decal moves/scales with its group), times the content steps (room-capped as before). Seeded landmarks are always the area level (dev fixtures give some to places). Agent/custom models and placeholders are normalized the same way. Server: spacing in `loadMap` and new places/areas use the level footprint; new asset jobs carry it in `spec.footprintM` (80 for places, 260 for areas). The runner's fallback (`apps/agent-runner/src/asset/build.ts`, 32 m when a job has none) is not mine; jobs always carry it now. `world.footprintOf(id)` for tests.
 - e2e ports: the panels agent also uses 4176/4180; use 4191/54391 for e2e.
 
 ### Perf (1440x900, RTX 3060, median ms / p95 / worst)

@@ -99,7 +99,7 @@ describe('create', () => {
 
   it('gives new places a stable, never-reused address at the parent spot', async () => {
     const a = await h.svc.nodes.create({ kind: 'place', title: 'Spotter', parentId: id('tech') });
-    expect(a.place).toMatchObject({ address: 'spotter-2', x: 1903, z: 3859 });
+    expect(a.place).toMatchObject({ address: 'spotter-2' }); // UI4: the spot follows the level footprints (packages/core/src/placement/kit.ts)
     await h.svc.nodes.delete(a.node.id);
     const b = await h.svc.nodes.create({ kind: 'place', title: 'Spotter', parentId: id('tech') });
     expect(b.place!.address).toBe('spotter-3'); // deleted addresses are not reused

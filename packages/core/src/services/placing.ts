@@ -14,10 +14,8 @@ import {
   gridLand,
   groundUnder,
   hash01,
-  kitRadius,
-  MARKER_RADIUS,
+  levelFootprint,
   placeOne,
-  SCENE_PADS,
   seaLevel,
   type Growth,
   type Land,
@@ -101,20 +99,18 @@ export async function loadMap(x: Exec): Promise<MapState> {
     const n = live.get(p.nodeId)!;
     const kind = n.kind as 'area' | 'district' | 'place';
     let radius: number;
+    // every model is shown at its level's base footprint (the map normalizes it), so spacing uses that
     if (kind === 'area') radius = AREA_R;
     else if (p.footprintM) radius = p.footprintM;
-    else if (p.scene && SCENE_PADS[p.scene]) radius = (Math.max(...SCENE_PADS[p.scene]!) * (p.scale ?? 1)) / 2;
-    else if (p.kit) radius = kitRadius(p.kit, p.scale);
-    else {
-      const own = lmByOwnerAt(n.id, p.x, p.z);
-      radius = own.length ? Math.max(...own.map((l) => kitRadius(l.asset, l.scale))) : kind === 'district' ? 60 : 30;
-    }
+    else if (lmByOwnerAt(n.id, p.x, p.z).length) radius = levelFootprint('area');
+    else if (p.scene || p.kit || kind === 'place') radius = levelFootprint(kind);
+    else radius = lmByOwnerAt(n.id, p.x, p.z).length ? levelFootprint('area') : 60;
     items.push({ id: n.id, kind, title: n.title, parent: n.parentId ?? undefined, links: linksOf.get(n.id), radius, x: p.x, z: p.z, inside: false });
     if (p.growRadiusM) growth.push({ x: p.x, z: p.z, r: p.growRadiusM, p: 1 });
   }
   for (const l of lms) {
     if (items.some((i) => i.id === l.ownerId && Math.hypot(i.x - l.x, i.z - l.z) < 5)) continue; // the owner's own model
-    items.push({ id: `lm:${l.id}`, kind: 'landmark', title: l.asset, parent: l.ownerId, radius: kitRadius(l.asset, l.scale), x: l.x, z: l.z });
+    items.push({ id: `lm:${l.id}`, kind: 'landmark', title: l.asset, parent: l.ownerId, radius: levelFootprint('area'), x: l.x, z: l.z }); // seeded landmarks are area landmarks
   }
   return { items, growth, byId: new Map(items.map((i) => [i.id, i])) };
 }
@@ -194,5 +190,5 @@ export function autoSpot(t: Terrain, map: MapState, item: Omit<PlaceItem, 'id'>,
   return under ? { x: Math.round(under.x), z: Math.round(under.z), growRadiusM: PLACE_GROW_R } : null;
 }
 
-/** Footprint radius of a new place's model. */
-export const newPlaceRadius = (kit: string | null) => (kit ? kitRadius(kit) : MARKER_RADIUS);
+/** Footprint radius of a new place's (or area's) model: its level's base footprint (kit, custom or placeholder alike). */
+export const newPlaceRadius = (kind: 'area' | 'place' = 'place') => levelFootprint(kind);
