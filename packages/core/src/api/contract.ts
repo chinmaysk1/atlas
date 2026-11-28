@@ -213,6 +213,20 @@ export const createNodeInput = z.object({
   sort: z.number().optional(),
   slot: z.string().max(64).nullish(),
   place: placeInput.optional(),
+  /**
+   * P3: make a new home first and put this item in it, in the same transaction (suggest-home's
+   * `create`). `parentId` is ignored when given.
+   */
+  home: z
+    .object({
+      kind: z.enum(['place', 'area']),
+      title,
+      /** The area or district it goes in (null for a new area). */
+      parentId: uuid.nullish(),
+      kit: z.string().max(64).nullish(),
+      high: z.boolean().optional(),
+    })
+    .optional(),
 });
 export type CreateNodeInput = z.input<typeof createNodeInput>;
 
@@ -506,6 +520,27 @@ export const suggestHomeResult = z.object({
   alternates: z.array(homeSuggestion).max(2),
   /** Up to 3 existing items worth linking. */
   links: z.array(linkSuggestion).max(3),
+  /**
+   * P3: a new home worth making ("New place: Groceries in Personal"), or null. Pass it as
+   * `createNode.home` to make it and add the item in one go.
+   */
+  create: z
+    .object({
+      kind: z.enum(['place', 'area']),
+      title: z.string(),
+      /** Where it goes (null: a new area). */
+      parentId: uuid.nullable(),
+      /** Breadcrumb of where it goes. */
+      breadcrumb: z.array(crumb),
+      /** Kit piece it will show, or null (a placeholder until an agent builds a model). */
+      kit: z.string().nullable(),
+      high: z.boolean(),
+      reason: z.string(),
+    })
+    .nullable()
+    .optional(),
+  /** P3: true when `create` is the best option (show it first). */
+  createFirst: z.boolean().optional(),
 });
 export type SuggestHomeResult = z.infer<typeof suggestHomeResult>;
 

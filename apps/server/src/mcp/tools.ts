@@ -342,10 +342,23 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
 
   def(
     'move_node',
-    'Move an item to another parent (parentId). For places, x/z set the map position.',
-    { id: uuid, ...moveNodeInput.shape, ...reasonArgs },
-    async ({ id, reason, source, ...move }) =>
-      write({ op: 'move_node', id, move }, { reason, source }, async () => mutation(await svc.nodes.move(id, move, actor))),
+    'Move an item to another parent (parentId). Areas, districts and places do not move on their own: moving one (or setting its map x/z) becomes a suggestion for the user, unless this is a full-scope token AND the user asked for this move (set userAsked: true).',
+    {
+      id: uuid,
+      ...moveNodeInput.shape,
+      userAsked: z.boolean().optional().describe('True only if the user asked for this exact move of a place/district/area.'),
+      ...reasonArgs,
+    },
+    async ({ id, reason, source, userAsked, ...move }) => {
+      const kind = (await svc.nodes.get(id, 0)).node.kind;
+      const isPlace = kind === 'area' || kind === 'district' || kind === 'place';
+      if (isPlace && !(userAsked && !proposeOnly)) {
+        // places never move on an agent's own initiative: the user approves it in the tray
+        const s = await svc.suggestions.propose({ op: { op: 'move_node', id, move }, reason: reason?.trim() || `Proposed by ${actor}`, sourceRef: source ?? null }, actor);
+        return proposed(s);
+      }
+      return write({ op: 'move_node', id, move }, { reason, source }, async () => mutation(await svc.nodes.move(id, move, actor)));
+    },
   );
 
   def(

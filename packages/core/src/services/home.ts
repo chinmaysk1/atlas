@@ -2,7 +2,7 @@
 // P2 homes are existing places and districts only (brand-new places with growth come in P3). Built on
 // the placement similarity (shared words, links, category) plus the search index.
 import { sql } from 'drizzle-orm';
-import { similarity, tokens, wordOverlap } from '../placement';
+import { categorize, similarity, tokens, wordOverlap } from '../placement';
 import { suggestHomeInput, type HomeSuggestion, type LinkSuggestion, type NodeKind, type SuggestHomeResult } from '../api/contract';
 import { idList, isPlaceKind, parseInput, slugify, type Ctx, type Exec } from './core';
 import { searchNodes } from './search';
@@ -13,6 +13,7 @@ interface Cand {
   title: string;
   kind: NodeKind;
   address: string;
+  parentId: string | null;
   /** Titles + first lines of what is already there, for word matching. */
   words: string[];
   itemCount: number;
@@ -31,8 +32,8 @@ function originals(text: string): Map<string, string> {
 }
 
 async function loadCandidates(x: Exec): Promise<Cand[]> {
-  const base = await x.execute<{ id: string; title: string; kind: string; address: string; updated_at: Date }>(sql`
-    SELECT n.id, n.title, n.kind, p.address, n.updated_at
+  const base = await x.execute<{ id: string; title: string; kind: string; address: string; parent_id: string | null; body: string; updated_at: Date }>(sql`
+    SELECT n.id, n.title, n.kind, p.address, n.parent_id, left(n.body_md, 200) AS body, n.updated_at
     FROM nodes n JOIN places p ON p.node_id = n.id
     WHERE n.deleted_at IS NULL AND n.kind IN ('place', 'district')`);
   if (!base.length) return [];
@@ -55,7 +56,8 @@ async function loadCandidates(x: Exec): Promise<Cand[]> {
       title: b.title,
       kind: b.kind as NodeKind,
       address: b.address,
-      words: mine.flatMap((k) => (isPlaceKind(k.kind) ? [k.title] : [k.title, k.body])),
+      parentId: b.parent_id,
+      words: [b.body, ...mine.flatMap((k) => (isPlaceKind(k.kind) ? [k.title] : [k.title, k.body]))].filter(Boolean),
       itemCount: items.length,
       updated: Math.max(new Date(b.updated_at).getTime(), ...mine.map((k) => new Date(k.updated_at).getTime())),
     };
@@ -99,11 +101,56 @@ export async function suggestHome(x: Exec, raw: unknown): Promise<SuggestHomeRes
     else if (sharedTitle.length)
       reason = `Its name matches ${quoted(sharedTitle.map(word))}${sharedBody.length ? `; it also holds ${quoted(sharedBody.map(word))}` : ''}`;
     else if (sharedBody.length)
-      reason = `Mentions ${quoted(sharedBody.map(word))}; ${c.title} already holds ${c.itemCount} related ${c.itemCount === 1 ? 'item' : 'items'}`;
+      reason = c.itemCount
+        ? `Mentions ${quoted(sharedBody.map(word))}; ${c.title} already holds ${c.itemCount} related ${c.itemCount === 1 ? 'item' : 'items'}`
+        : `Mentions ${quoted(sharedBody.map(word))}, like ${c.title}`;
     else if (ftsTop.has(c.id)) reason = `Close to “${ftsTop.get(c.id)}” in ${c.title}`;
     else reason = '';
     return { c, score, reason };
   });
+
+  // categories (no AI): groceries, food, outdoors, school, reading. An existing home of that kind wins;
+  // otherwise suggest making one ("New place: Groceries in Personal")
+  const cat = categorize(text);
+  let create: SuggestHomeResult['create'] = null;
+  let createFirst = false;
+  if (cat) {
+    const words = quoted(cat.matched.map((s) => orig.get(s) ?? s));
+    const areas = await x.execute<{ id: string; title: string }>(sql`SELECT id, title FROM nodes WHERE kind = 'area' AND deleted_at IS NULL ORDER BY created_at`);
+    const area = areas.find((a) => slugify(a.title) === slugify(cat.cat.area));
+    const named = scored.find((s) => slugify(s.c.title) === slugify(cat.cat.name) && (!area || s.c.kind !== 'area'));
+    const strong = scored.some((s) => s !== named && (s.score >= 0.6 || s.reason.startsWith('You mentioned')));
+    let home = named;
+    if (!home && cat.cat.existing && area) {
+      // the area's main district (e.g. Cal Poly for classes)
+      const d = scored.filter((s) => s.c.kind === 'district').find((s) => s.c.parentId === area.id);
+      if (d) home = d;
+    }
+    if (home && !strong) {
+      home.score = Math.max(home.score, 0.9);
+      home.reason = cat.cat.existing ? cat.cat.why.replace('{w}', words).replace('{home}', home.c.title) : `Mentions ${words}; ${home.c.title} is where those go`;
+    } else if (!home && !cat.cat.existing) {
+      const parentArea = cat.cat.ownArea ? null : area;
+      if (cat.cat.ownArea && area) {
+        // the category's own area exists already (no candidate: areas aren't homes) -> nothing to make
+      } else {
+        const district = parentArea ? scored.filter((s) => s.c.kind === 'district').find((s) => s.c.parentId === parentArea.id) : undefined;
+        const parentId = district?.c.id ?? parentArea?.id ?? null;
+        const kind = cat.cat.ownArea || !parentId ? 'area' : 'place';
+        const where = parentId ? ((await crumbsFor(x, [parentId])).get(parentId) ?? []).concat([{ id: parentId, title: district?.c.title ?? parentArea!.title, kind: district ? 'district' : 'area' }]) : [];
+        create = {
+          kind,
+          title: kind === 'area' ? cat.cat.area : cat.cat.name,
+          parentId: kind === 'area' ? null : parentId,
+          breadcrumb: where,
+          kit: cat.cat.kit,
+          high: !!cat.cat.high,
+          reason: cat.cat.why.replace('{w}', words).replace('{home}', cat.cat.name),
+        };
+        createFirst = !strong;
+      }
+    }
+  }
 
   const ranked = scored.filter((s) => s.score > 0.05 && s.reason).sort((a, b) => b.score - a.score);
   const picked = ranked.slice(0, 3);
@@ -147,7 +194,7 @@ export async function suggestHome(x: Exec, raw: unknown): Promise<SuggestHomeRes
     };
   });
 
-  return { home: homes[0] ?? null, alternates: homes.slice(1, 3), links };
+  return { home: homes[0] ?? null, alternates: homes.slice(1, 3), links, create, createFirst };
 }
 
 export function homeService(ctx: Ctx) {

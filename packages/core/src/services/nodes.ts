@@ -98,6 +98,12 @@ async function uniqueAddress(x: Exec, wanted: string): Promise<string> {
 
 export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResult> {
   const input = parseInput(createNodeInput, raw);
+  if (input.home && !isPlaceKind(input.kind)) {
+    // a new home first (same transaction), then the item in it
+    const h = input.home;
+    const made = await createNodeTx(t, { kind: h.kind, title: h.title, parentId: h.kind === 'area' ? null : h.parentId, place: { ...(h.kit ? { kit: h.kit } : {}), high: h.high } });
+    input.parentId = made.node.id;
+  }
   const parent = await checkParent(t.tx, input.kind, input.parentId);
   const id = input.id ?? randomUUID();
   if (await getRow(t.tx, id)) throw conflict('exists', 'An item with that id already exists');

@@ -174,7 +174,8 @@ export async function getWorld(x: Exec, seq: number): Promise<WorldData> {
     else pairs.set(key, { from: a, to: b, count: 1, linkId: l.id });
   }
 
-  const grown = worldPlaces.filter((p) => p.kind === 'area').map((p) => p.id);
+  // grown land: every area, plus places whose spot needed new land
+  const grown = worldPlaces.filter((p) => p.kind === 'area' || p.growRadiusM).map((p) => p.id);
   const [pending] = await x
     .select({ n: sql<number>`count(*)::int` })
     .from(suggestions)

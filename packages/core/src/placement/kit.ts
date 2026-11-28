@@ -43,6 +43,8 @@ export interface Category {
   area: string;
   /** True: the category is its own new area (e.g. Outdoors). */
   ownArea?: boolean;
+  /** True: it goes to the area's existing district (school -> Cal Poly), never a new place. */
+  existing?: boolean;
   /** Kit piece, or null: placeholder marker + an asset job. */
   kit: string | null;
   /** Prefer high ground (trails, viewpoints). */
@@ -56,6 +58,7 @@ export const CATEGORIES: Category[] = [
   { id: 'groceries', name: 'Groceries', area: 'Personal', kit: 'shop-front', words: ['grocery', 'groceries', 'buy', 'eggs', 'egg', 'milk', 'bread', 'butter', 'cheese', 'fruit', 'vegetables', 'supermarket', 'store', 'shop', 'shopping'], why: 'Mentions {w}: shopping goes in a new Groceries shop' },
   { id: 'kitchen', name: 'Kitchen', area: 'Personal', kit: null, words: ['recipe', 'recipes', 'cook', 'cooking', 'kitchen', 'ramen', 'miso', 'soup', 'bake', 'baking', 'dinner', 'lunch', 'breakfast', 'meal', 'pasta', 'curry', 'spicy'], why: 'Mentions {w}: food goes in a new Kitchen' },
   { id: 'outdoors', name: 'Outdoors', area: 'Outdoors', ownArea: true, kit: 'trailhead-sign', high: true, words: ['hike', 'hiking', 'trail', 'trails', 'ridge', 'summit', 'peak', 'camp', 'camping', 'climb', 'beach', 'surf', 'kayak', 'backpacking'], why: 'Mentions {w}: a new Outdoors area in the hills' },
+  { id: 'school', name: 'Cal Poly', area: 'Academics', existing: true, kit: null, words: ['quiz', 'exam', 'midterm', 'final', 'class', 'lecture', 'homework', 'course', 'lab', 'syllabus', 'study', 'professor'], why: 'Mentions {w}: classes go to {home}' },
   { id: 'library', name: 'Library', area: 'Academics', kit: 'library', words: ['library', 'read', 'reading', 'book', 'books', 'novel'], why: 'Mentions {w}: reading goes in a new Library' },
 ];
 

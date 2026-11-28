@@ -288,6 +288,17 @@ describe('tools (full token)', () => {
     expect((await call(mcp, 'purge_node', { id: id('market'), confirm: true })).text).toMatch(/purge_places/);
   });
 
+  it('places do not move on an agent’s own initiative: a suggestion, unless the user asked (full token)', async () => {
+    const { mcp } = await rig.connect('Claude Code');
+    const before = (await rig.web.getNode(id('spotter'))).place!;
+    const s = await call(mcp, 'move_node', { id: id('spotter'), parentId: id('tech'), x: before.x + 300, z: before.z });
+    expect(s.data.proposed ?? s.data.suggestionId ?? s.text).toBeTruthy();
+    expect((await rig.web.getNode(id('spotter'))).place).toMatchObject({ x: before.x, z: before.z });
+    expect((await rig.web.listSuggestions('pending')).suggestions.some((x) => x.op.op === 'move_node' && x.op.id === id('spotter'))).toBe(true);
+    await call(mcp, 'move_node', { id: id('spotter'), parentId: id('tech'), x: before.x + 300, z: before.z, userAsked: true });
+    expect((await rig.web.getNode(id('spotter'))).place!.x).toBe(before.x + 300);
+  });
+
   it('logs delete and restore with the token actor', async () => {
     const { mcp } = await rig.connect('Codex (PC)');
     await call(mcp, 'delete_node', { id: id('n7') });
