@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent as RPE } from 'react';
 import { Icon } from './icons';
-import { patchItem, type PlaceInfo } from './store';
+import { patchItem, removeItem, type PlaceInfo } from './store';
+import { Icon4 } from './ui4/icons';
+import { startRename } from './ui4/overlay';
 
 export type Tab = 'notes' | 'tasks' | 'connected';
 export type Detent = 'peek' | 'half' | 'full';
@@ -79,6 +81,26 @@ export function Sheet(p: Props) {
             Notes
           </button>
           <span className="when">{note.updated}</span>
+          {/* UI4 #9: rename and delete here too */}
+          <span className="ui4-nacts">
+            <button aria-label="Rename note" title="Rename" onClick={(e) => {
+                const h3 = e.currentTarget.closest('.sheet')?.querySelector<HTMLElement>('.note h3');
+                startRename(note.id, () => h3?.getBoundingClientRect() ?? null);
+              }}
+            >
+              <Icon4.pencil />
+            </button>
+            <button
+              aria-label="Delete note"
+              title="Delete"
+              onClick={() => {
+                removeItem(note.id);
+                p.setNoteId(null);
+              }}
+            >
+              <Icon.trash />
+            </button>
+          </span>
         </div>
         <article className="note">
           <h3>{note.title}</h3>

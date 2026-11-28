@@ -223,7 +223,7 @@ test.describe('ui4 world island styles', () => {
 });
 
 test.describe('ui4 world focus', () => {
-  test('focusItem flies to the place (heading kept) and pulses the item in its sheet', async ({ page }, info) => {
+  test('focusItem flies to the place (heading kept) and tells the sheets (the pulse is in ui4-panels.spec)', async ({ page }, info) => {
     test.skip(!desktop(info.project.name), 'desktop');
     await openMap(page);
     await fly(page, 'region');
@@ -235,6 +235,5 @@ test.describe('ui4 world focus', () => {
     expect(await got).toEqual({ placeId: pid, itemId: item });
     expect(await W(page, (w) => w.rig.az)).toBeCloseTo(az0, 5);
     expect(await W(page, (w) => w.zoomLevel)).toBe('district');
-    await expect(page.locator(`.sh-row[data-item="${item}"].ui4-pulse`)).toBeAttached({ timeout: 5000 });
   });
 });

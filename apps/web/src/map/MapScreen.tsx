@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SearchResult } from '@atlas/core/api';
 import type { WorldPlace } from '@atlas/core/api';
 import { engineEntity, enginePin, toEngineData, toLatLon } from '../data/frame';
-import { defaultIslandStyle, islandStyleFromPalette, onIslandPreview, resolveIslandStyle, type IslandStyle } from '../world/islandStyles';
 import type { Accents, PaletteId, TapInfo, ZoomLevel } from '../world/types';
 import { World } from '../world/World';
 import { Icon } from './icons';
@@ -16,30 +15,24 @@ import { QuickAdd, type Quick } from './QuickAdd';
 import { Sheet, type Detent, type Tab } from './Sheet';
 import { Toasts } from './Toasts';
 import { TrayButton } from './Tray';
+import { CloseX } from './ui4/CloseX';
+import { Ui4Overlays } from './ui4/Overlays';
+import { applyIsland, useLook } from './ui4/look';
+import { focusItem } from './ui4/focus';
+import { useLast, usePresence } from './ui4/presence';
 import { installZoomGestures } from './drag/gestures';
-import { itemFocused, onFocusRequest, pulseRow } from './drag/focus';
 import './map.css';
 import './cards.css';
 import './p2.css';
 import './tokens.css';
 import './p3.css';
 import './ui4-world.css';
+import './ui4-panels.css';
 
 interface Style {
   palette: PaletteId;
   accents: Accents;
 }
-
-const useMedia = (q: string) => {
-  const [m, setM] = useState(() => matchMedia(q).matches);
-  useEffect(() => {
-    const mq = matchMedia(q);
-    const f = () => setM(mq.matches);
-    mq.addEventListener('change', f);
-    return () => mq.removeEventListener('change', f);
-  }, [q]);
-  return m;
-};
 
 const usePhone = () => {
   const q = '(max-width: 699px)';
@@ -76,18 +69,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   );
   const view: PlaceView = st.settings?.placeView ?? 'cards';
   const setView = useCallback((v: PlaceView) => updateSettings({ placeView: v }), []);
-  // UI4: the site theme (UI only) and the island style (world colors) are separate settings. Until
-  // Settings saves them (`theme`, `islandStyle`), both follow the old single palette.
-  const systemDark = useMedia('(prefers-color-scheme: dark)');
-  const s4 = st.settings as (typeof st.settings & { theme?: 'light' | 'dark' | 'system'; islandStyle?: IslandStyle }) | null;
-  const theme = s4?.theme ?? (style.palette === 'night' ? 'dark' : 'light');
-  const uiDark = theme === 'system' ? systemDark : theme === 'dark';
-  const [islandPreview, setIslandPreview] = useState<IslandStyle | null>(null);
-  useEffect(() => onIslandPreview(setIslandPreview), []);
-  const island: IslandStyle = islandPreview ?? s4?.islandStyle ?? (s4?.theme ? defaultIslandStyle(uiDark) : islandStyleFromPalette(style.palette));
-  const islandKey = JSON.stringify(island);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const pal = useMemo(() => resolveIslandStyle(island).palette, [islandKey]);
+  // UI4 #10: site theme and island style are separate (ui4/look.ts)
+  const look = useLook(st.settings);
   const viewRef = useRef(view);
   viewRef.current = view;
   const [card, setCard] = useState<CardTarget | null>(null);
@@ -140,11 +123,6 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       }),
       w.on('ready', () => setReady(true)),
       w.on('tap', (t) => tapRef.current(t)),
-      w.on('focusItem', ({ placeId, itemId }) => {
-        void ensureLoaded(placeId);
-        pulseRow(itemId);
-        itemFocused(placeId, itemId);
-      }),
       w.on('placeDrag', (d) => {
         if (d.phase === 'start' || d.phase === 'move') {
           setQuick(null);
@@ -172,7 +150,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     offs.push(() => canvas.removeEventListener('dblclick', dbl));
     const s0 = getState();
     const data = toEngineData({ places: Object.values(s0.places), landmarks: s0.boot?.landmarks ?? [], pins: Object.values(s0.pins), links: s0.worldLinks, grown: s0.boot?.grown ?? [] });
-    void w.init(data, island, style.accents);
+    void w.init(data, look.style, style.accents);
     w.setCompass(compassRef.current);
     if (import.meta.env.DEV) (window as unknown as { __atlas: World }).__atlas = w;
     return () => {
@@ -186,8 +164,6 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
 
   // every zoom gesture anywhere in the app goes to the map (never the browser's page zoom)
   useEffect(() => installZoomGestures(rootRef.current!, () => worldRef.current), []);
-  // focus an item from anywhere in the UI (approve a suggestion): fly there, then pulse its row
-  useEffect(() => onFocusRequest((placeId, itemId) => worldRef.current?.focusItem(placeId, itemId)), []);
   // press-and-drag a sheet's name moves its place (the sheet carries the place's name)
   useEffect(() => {
     const root = rootRef.current!;
@@ -260,15 +236,15 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   useEffect(() => {
     const w = worldRef.current;
     if (w && ready) {
-      w.setIslandStyle(JSON.parse(islandKey) as IslandStyle);
+      applyIsland(w, look);
       w.setAccents(style.accents);
     }
     const r = document.documentElement.style;
     r.setProperty('--accent', style.accents.primary);
     r.setProperty('--accent2', style.accents.secondary);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', pal.sky);
-    document.body.style.background = pal.sky;
-  }, [style, ready, pal.sky, islandKey]);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', look.sky);
+    document.body.style.background = look.sky;
+  }, [style, ready, look]);
 
   useEffect(() => {
     setCard(null);
@@ -328,6 +304,11 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   }, [sheetOpen, phone, sheetH]);
 
   const closeCard = useCallback(() => setCard(null), []);
+  // UI4 #7: the card and the quick box animate out too
+  const cardP = usePresence(cardOpen && !!card);
+  const lastCard = useLast(cardOpen ? card : null);
+  const quickP = usePresence(!!quick);
+  const lastQuick = useLast(quick);
   const closeQuick = useCallback(() => setQuick(null), []);
   const openFromSheet = useCallback((placeId: string, itemId: string) => {
     setQuick(null);
@@ -418,7 +399,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   }, [noteId, back, card, quick, moving]);
 
   return (
-    <div ref={rootRef} className={`map${uiDark ? ' dark' : ''}${pal.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={style.palette} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined} data-dragging={dragging ? '1' : undefined}>
+    <div ref={rootRef} className={`map${look.dark ? ' dark' : ''}${look.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={look.base} data-theme={look.dark ? 'dark' : 'light'} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined} data-dragging={dragging ? '1' : undefined}>
       <canvas ref={canvasRef} className="map-canvas" aria-label="Map" />
       <div ref={overlayRef} className="labels" />
       <SearchBar onPick={openResult} onAdded={(a: Added) => (a.grew ? showGrowth(a.placeId) : openResult({ id: a.nodeId, kind: 'note', placeId: a.placeId }))} onHighlight={highlight} />
@@ -447,8 +428,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       <Sheets world={worldRef.current} level={level} phone={phone} ready={ready} skip={cardOpen && card ? card.placeId : null} onOpen={openFromSheet} onMove={(id) => (setQuick(null), setMoving(id))} />
       {level === 'place' && <PinLinks />}
       <PinPreview enabled={view === 'cards' && level === 'place' && !phone} />
-      {cardOpen && card && <PlaceCard target={card} world={worldRef.current} phone={phone} onClose={closeCard} onFocus={(itemId) => setCard((c) => (c ? { ...c, itemId } : c))} />}
-      {quick && <QuickAdd q={quick} world={worldRef.current} phone={phone} onClose={closeQuick} />}
+      {cardP.mounted && lastCard && <PlaceCard target={lastCard} state={cardP.state} world={worldRef.current} phone={phone} onClose={closeCard} onFocus={(itemId) => setCard((c) => (c ? { ...c, itemId } : c))} />}
+      {quickP.mounted && lastQuick && <QuickAdd q={lastQuick} state={quickP.state} world={worldRef.current} phone={phone} onClose={closeQuick} />}
       {dragging && (
         <div className={`move-hint drag-hint glass-strong${dragging.ok ? '' : ' bad'}`} role="status">
           {dragging.ok ? `Drop to move ${placeName(dragging.id)}` : 'Not here: drop it on land'}
@@ -458,14 +439,13 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       {moving && (
         <div className="move-hint glass-strong" role="status">
           Click where {placeName(moving)} should go
-          <button className="link" onClick={() => setMoving(null)}>
-            Cancel
-          </button>
+          <CloseX label="Cancel move" onClick={() => setMoving(null)} />
         </div>
       )}
       {peek && !cardOpen && <AreaPeek id={peek} phone={phone} pointer={pointer} onGo={() => (setPeek(null), go(peek))} />}
-      <TrayButton onHighlight={highlight} />
+      <TrayButton onHighlight={highlight} onFocus={(f) => focusItem(worldRef.current, f.placeId, f.itemId)} />
       <Toasts />
+      <Ui4Overlays />
       <div className="zoom">
         <button className="glass compass" aria-label="Reset to north" title="Reset to north" onClick={() => worldRef.current?.resetNorth()}>
           <span ref={compassRef} className="needle">

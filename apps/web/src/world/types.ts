@@ -129,7 +129,7 @@ export interface WorldEvents {
   /** The island style changed (the UI's label colors follow `dark`). */
   islandStyle: { dark: boolean; sky: string };
   /** focusItem(): the camera reached the place; sheets highlight the item. */
-  focusItem: { placeId: string; itemId: string };
+  focusItem: { placeId: string; itemId: string | null };
 }
 
 export interface PlaceDrag {

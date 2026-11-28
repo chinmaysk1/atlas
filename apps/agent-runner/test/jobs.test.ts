@@ -87,7 +87,7 @@ describe('assets', () => {
     expect(r.message).toMatch(/gave up on Kitchen \(placeholder stays\)/);
     const inv = rig.invocations();
     expect(inv).toHaveLength(2);
-    expect(inv[1]!.prompt).toMatch(/Your previous attempt failed[\s\S]*larger than the 64 m/);
+    expect(inv[1]!.prompt).toMatch(/Your previous attempt failed[\s\S]*larger than the 160 m/); // a place reserves 80 m (UI4 level footprint)
     const [job] = await sql`SELECT status, attempts, error FROM asset_jobs`;
     expect(job).toMatchObject({ status: 'failed', attempts: 2 });
     expect((await rig.svc.world.get()).places.find((p) => p.id === kitchen)?.placeholder).toBe(true);

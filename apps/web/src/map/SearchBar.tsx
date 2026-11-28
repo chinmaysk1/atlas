@@ -6,6 +6,8 @@ import type { HomeSuggestion, LinkSuggestion, NodeKind, SearchResult, SuggestHom
 import { atlas } from '../data/api';
 import { Icon } from './icons';
 import { addWithHome, breadcrumb, connectItems, createItem, getState, isPlaceKind, useStore } from './store';
+import { CloseX } from './ui4/CloseX';
+import { useLast, usePresence } from './ui4/presence';
 
 const RECENT_KEY = 'atlas.recent.v1';
 type Recent = Pick<SearchResult, 'id' | 'kind' | 'title' | 'placeId' | 'breadcrumb'>;
@@ -87,6 +89,10 @@ export function SearchBar({
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const qq = q.trim();
+  // UI4 #7: results and the add card animate out too
+  const dropP = usePresence(open);
+  const addP = usePresence(adding !== null);
+  const lastAdding = useLast(adding);
 
   // live results (a short pause after typing; the latest answer wins)
   useEffect(() => {
@@ -188,9 +194,10 @@ export function SearchBar({
           aria-expanded={open}
           aria-controls="search-list"
         />
+        {(open || q) && <CloseX label={q ? 'Clear search' : 'Close search'} onClick={close} className="ui4-x-search" />}
       </div>
-      {open && (
-        <div id="search-list" className="glass-strong sdrop" role="listbox" onMouseDown={(e) => e.preventDefault()}>
+      {dropP.mounted && (
+        <div id="search-list" className="glass-strong sdrop" data-state={dropP.state} role="listbox" onMouseDown={(e) => e.preventDefault()}>
           {!qq && rows.length > 0 && <div className="sd-h">Recent</div>}
           {!qq && rows.length === 0 && <div className="sd-h">Type to search, or add a thought</div>}
           {qq && busy && rows.length === 0 && <div className="sd-h">Searching…</div>}
@@ -221,9 +228,11 @@ export function SearchBar({
           )}
         </div>
       )}
-      {adding !== null && (
+      {addP.mounted && lastAdding !== null && (
         <AddCard
-          text={adding}
+          key={lastAdding}
+          state={addP.state}
+          text={lastAdding}
           onCancel={() => {
             setAdding(null);
             input.current?.focus();
@@ -267,7 +276,7 @@ function NewHomeRow({ c, on, best, onPick }: { c: NonNullable<SuggestHomeResult[
 }
 
 /** The card after "Add": type, home (best + 2 alternates), suggested links with reasons, then Add. */
-function AddCard({ text, onCancel, onAdded }: { text: string; onCancel: () => void; onAdded: (a: Added) => void }) {
+function AddCard({ text, onCancel, onAdded, state = 'open' }: { text: string; onCancel: () => void; onAdded: (a: Added) => void; state?: 'open' | 'closing' }) {
   const st = useStore();
   const [title, setTitle] = useState(text);
   const [kind, setKind] = useState<(typeof KINDS)[number]['id']>('note');
@@ -335,9 +344,10 @@ function AddCard({ text, onCancel, onAdded }: { text: string; onCancel: () => vo
   };
 
   return (
-    <div ref={ref} className="glass-strong addcard" role="dialog" aria-label="Add a thought" onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={ref} className="glass-strong addcard" data-state={state} role="dialog" aria-label="Add a thought" onMouseDown={(e) => e.stopPropagation()}>
       <div className="ac-title">
         <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Thought" spellCheck={false} onKeyDown={(e) => e.key === 'Enter' && homeOk && void add()} />
+        <CloseX label="Cancel" onClick={onCancel} />
       </div>
       <div className="ac-chips" role="radiogroup" aria-label="Type">
         {KINDS.map((k) => (

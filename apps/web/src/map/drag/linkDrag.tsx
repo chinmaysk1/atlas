@@ -202,6 +202,10 @@ export function LinkDragLayer({ drag, world, phone }: { drag: LinkDrag; world: W
       <div className="ct-hint glass-strong" role="status">
         {drag.over ? 'Release to link' : 'Drop on a note, task, place or edge chip'}
         <span className="lk-esc">Esc cancels</span>
+        {/* UI4-panels #8: a visible âœ•; dropping on it (nothing to link there) cancels */}
+        <span className="ui4-x ui4-x-drop" role="img" aria-label="Drop here to cancel" title="Drop here to cancel (Esc)">
+          <Icon.x />
+        </span>
       </div>
     </div>
   );

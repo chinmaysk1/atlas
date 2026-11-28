@@ -1,0 +1,618 @@
+/* UI round 4, panels agent. Kept apart from map.css so the two round-4 branches merge cleanly. */
+
+/* ---------- #8: one visible ✕ for every mode and overlay ---------- */
+.ui4-x {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  background: rgba(118, 118, 128, 0.14);
+  color: var(--mute);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.ui4-x:hover {
+  background: rgba(118, 118, 128, 0.26);
+  color: var(--fg);
+}
+.ui4-x:focus-visible {
+  outline: 2px solid var(--accent, #0a84ff);
+  outline-offset: 1px;
+}
+.map .ui4-x svg,
+.ui4-x svg {
+  width: 8px;
+  height: 8px;
+  color: currentColor;
+}
+.qa-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 7px;
+}
+.qa-top .qa-h {
+  flex: 1;
+  margin: 0;
+}
+.search .ui4-x-search {
+  margin-right: -4px;
+}
+.ui4-ptop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 0 0;
+}
+.ui4-ptop .seg {
+  flex: 1;
+  margin: 0 0 6px 10px;
+}
+.ui4-ptop .ui4-x {
+  margin-bottom: 6px;
+}
+.pp-top {
+  padding: 2px 10px 2px 14px;
+}
+.pp-top .ui4-x {
+  margin: 0;
+}
+.ui4-ptitle {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ac-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ac-title input {
+  flex: 1;
+  min-width: 0;
+}
+.move-hint .ui4-x {
+  margin-right: -6px;
+}
+.ct-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ct-hint .ui4-x-drop {
+  margin-right: -8px;
+  pointer-events: auto;
+}
+
+/* ---------- #9: edit and delete everywhere ---------- */
+.btn.danger {
+  background: #ff3b30;
+  color: #fff;
+}
+.btn.danger:hover {
+  background: #e0352b;
+}
+.btn:focus-visible {
+  outline: 2px solid var(--accent, #0a84ff);
+  outline-offset: 2px;
+}
+/* sheet rows: Edit and Delete show on hover, over the end of the row */
+.sh-row {
+  position: relative;
+}
+.sh-acts {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  display: flex;
+  gap: 2px;
+  padding-left: 14px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+  background: linear-gradient(90deg, transparent, var(--ui4-rowbg) 14px);
+  border-radius: 0 6px 6px 0;
+}
+.msheet {
+  --ui4-rowbg: color-mix(in srgb, var(--g-bg2) 100%, var(--field));
+}
+.sh-row:hover .sh-acts,
+.sh-row:focus-within .sh-acts {
+  opacity: 1;
+  pointer-events: auto;
+}
+.sheets.linking .sh-acts {
+  display: none;
+}
+.sh-acts button {
+  all: unset;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+  cursor: pointer;
+}
+.sh-acts button:hover {
+  background: var(--field);
+  color: var(--fg);
+}
+.sh-acts button[aria-label^='Delete']:hover {
+  color: #ff3b30;
+}
+.sh-acts svg {
+  width: 13px;
+  height: 13px;
+}
+.sh-edit {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -3px 0;
+}
+.sh-edit input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+  background: var(--field);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #0a84ff) 45%, transparent);
+  user-select: text;
+}
+.sh-edit-x {
+  all: unset;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+  cursor: pointer;
+  flex: none;
+}
+.sh-edit-x:hover {
+  background: var(--field);
+}
+.sh-edit-x svg {
+  width: 8px;
+  height: 8px;
+}
+/* card header: More (rename, delete) */
+.pc-more {
+  all: unset;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+  cursor: pointer;
+}
+.pc-more:hover {
+  background: var(--field);
+  color: var(--fg);
+}
+.pc-more svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* menu at the cursor */
+.ui4-menu {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  min-width: 168px;
+  padding: 5px;
+  border-radius: 11px !important;
+  transform-origin: top left;
+}
+.ui4-menu-h {
+  padding: 4px 9px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mute);
+  max-width: 220px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ui4-menu button {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 7px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ui4-menu button:hover,
+.ui4-menu button:focus-visible {
+  background: var(--field);
+}
+.ui4-menu button.danger {
+  color: #ff3b30;
+}
+.ui4-menu .ic {
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+}
+.ui4-menu .danger .ic {
+  color: inherit;
+}
+.ui4-menu svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* rename field over a label or a title */
+.ui4-rename {
+  flex-direction: row;
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 61;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px 5px 5px;
+  border-radius: 11px !important;
+  animation: ui4-in 0.16s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.ui4-rename input {
+  width: 200px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  outline: none;
+  background: var(--field);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #0a84ff) 45%, transparent);
+  user-select: text;
+}
+
+/* delete with everything in it? */
+.ui4-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.12);
+  animation: ui4-fade 0.16s ease-out;
+}
+.ui4-scrim[data-state='closing'] {
+  opacity: 0;
+  transition: opacity var(--ui4-out, 0.16s) ease-in;
+}
+.ui4-confirm {
+  width: min(340px, calc(100vw - 32px));
+  padding: 14px 16px 14px;
+  border-radius: 14px !important;
+  animation: ui4-in 0.2s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.ui4-confirm-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ui4-confirm h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.ui4-confirm p {
+  margin: 6px 0 14px;
+  color: var(--mute);
+  font-size: 13px;
+}
+.ui4-confirm-bar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ui4-confirm-bar .btn {
+  height: 28px;
+  line-height: 28px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+/* individual translate/scale properties: they never fight an element's inline transform (the per-frame position) */
+@keyframes ui4-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+    scale: 0.98;
+  }
+}
+@keyframes ui4-fade {
+  from {
+    opacity: 0;
+  }
+}
+.ui4-menu {
+  animation: ui4-fade 0.12s ease-out;
+}
+.ui4-menu[data-state='closing'] {
+  opacity: 0;
+  transition: opacity 0.12s ease-in;
+  pointer-events: none;
+}
+/* side sheet note: rename, delete */
+.nbar .when {
+  margin-left: auto;
+}
+.ui4-nacts {
+  display: flex;
+  gap: 2px;
+  margin-left: 8px;
+}
+.ui4-nacts button {
+  all: unset;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+  cursor: pointer;
+}
+.ui4-nacts button:hover {
+  background: var(--field);
+  color: var(--fg);
+}
+.ui4-nacts svg {
+  width: 14px;
+  height: 14px;
+}
+/* phone: no hover, so the sheet's More button always shows */
+.sheets.phone .sh-ib[aria-label^='More'] {
+  opacity: 1;
+}
+
+/* ---------- #10: Theme and Island style ---------- */
+.ui4-look .pp-h {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ui4-info {
+  display: inline-grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  color: var(--mute);
+  cursor: help;
+  outline: none;
+  border-radius: 50%;
+}
+.ui4-info:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent, #0a84ff);
+}
+.ui4-info svg {
+  width: 13px;
+  height: 13px;
+}
+.ui4-look .seg {
+  margin: 2px 14px 6px;
+}
+.ui4-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px 2px;
+  padding: 2px 8px 4px;
+}
+.ui4-sw {
+  all: unset;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 0 4px;
+  border-radius: 9px;
+  cursor: pointer;
+  min-width: 0;
+}
+.ui4-sw:hover {
+  background: var(--field);
+}
+.ui4-sw:focus-visible {
+  outline: 2px solid var(--accent, #0a84ff);
+}
+.ui4-sw .dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18);
+  transition: box-shadow 0.15s;
+}
+.ui4-sw.on .dot {
+  box-shadow: 0 0 0 2px var(--g-bg2), 0 0 0 4px var(--accent, #0a84ff);
+}
+.ui4-sw .dot.auto {
+  background: linear-gradient(135deg, #cfe3b6 0 50%, #2f4a3c 50% 100%);
+}
+.ui4-sw .dot.custom {
+  background: conic-gradient(#ff6b6b, #ffd93d, #6bcb77, #4d96ff, #b06bff, #ff6b6b);
+}
+.ui4-sw .n {
+  font-size: 11px;
+  color: var(--mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.ui4-sw.on .n {
+  color: var(--fg);
+  font-weight: 500;
+}
+.ui4-custom {
+  margin: 2px 14px 4px;
+  padding: 4px 0 2px;
+  border-top: 0.5px solid var(--hair);
+  animation: ui4-in 0.18s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.ui4-crow {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  cursor: pointer;
+}
+.ui4-crow .t {
+  flex: 1;
+  font-size: 12.5px;
+}
+.ui4-cdot {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(127, 127, 127, 0.3);
+}
+.ui4-cdot input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+.ui4-reset {
+  margin: 4px 0 2px;
+  font-size: 12px;
+}
+
+/* ---------- #11: the row an approve just added pulses ---------- */
+.sh-row.ui4-pulse {
+  animation: ui4-pulse 0.9s ease-in-out 2;
+}
+.msheet.ui4-pulse {
+  animation: ui4-pulse-sheet 0.9s ease-in-out 2;
+}
+@keyframes ui4-pulse {
+  0%,
+  100% {
+    background: transparent;
+  }
+  45% {
+    background: color-mix(in srgb, var(--accent, #0a84ff) 22%, transparent);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent, #0a84ff) 55%, transparent);
+  }
+}
+@keyframes ui4-pulse-sheet {
+  45% {
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent, #0a84ff) 70%, transparent), var(--g-shadow);
+  }
+}
+
+/* ---------- #7: every panel opens and closes smoothly ---------- */
+.map {
+  --ui4-out: 0.16s;
+  --ui4-ease: cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+@keyframes ui4-pop {
+  from {
+    opacity: 0;
+    translate: 0 -3px;
+    scale: 0.985;
+  }
+}
+/* these sit at an inline per-frame transform: the old `pop` (a transform) put them at 0,0 for its 140 ms */
+.qadd,
+.peek {
+  animation: ui4-pop 0.16s var(--ui4-ease);
+}
+.pcard {
+  animation: card-in 0.2s var(--ui4-ease);
+}
+.qadd[data-state='closing'],
+.pcard[data-state='closing'],
+.sdrop[data-state='closing'],
+.addcard[data-state='closing'],
+.toast[data-state='closing'] {
+  opacity: 0;
+  scale: 0.97;
+  transition: opacity var(--ui4-out) ease-in, scale var(--ui4-out) ease-in;
+  pointer-events: none;
+}
+.qadd-dot[data-state='closing'] {
+  opacity: 0;
+  transition: opacity var(--ui4-out) ease-in;
+}
+.sdrop,
+.addcard,
+.toast {
+  animation: ui4-pop 0.16s var(--ui4-ease);
+}
+.sdrop {
+  transform-origin: top left;
+}
+/* tray and settings: transform + opacity only; hidden when closed so their glass (backdrop blur) isn't composited */
+.panel {
+  visibility: hidden;
+  transition: opacity 0.16s ease-in, transform 0.16s ease-in, visibility 0s linear 0.16s;
+}
+.open > .panel {
+  visibility: visible;
+  transition: opacity 0.2s var(--ui4-ease), transform 0.22s var(--ui4-ease), visibility 0s;
+}
+/* long lists stay smooth: offscreen rows skip layout and paint */
+.rv-list .sg,
+.sh-row,
+.pp-dev {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
+.rv-list {
+  overscroll-behavior: contain;
+}
+/* in-map sheets fade in when they first show (district zoom) */
+.sheets {
+  animation: ui4-fade 0.22s ease-out;
+}
+.peek {
+  transition: opacity 0.16s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map *,
+  .map *::before {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+.map.ui4-warm .panel {
+  visibility: visible;
+  transition: none;
+}

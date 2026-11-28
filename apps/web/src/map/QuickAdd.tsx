@@ -6,12 +6,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { World } from '../world/World';
 import { safeRect } from './PlaceCard';
 import { createItem, createPlace, placeName, toast } from './store';
+import { CloseX } from './ui4/CloseX';
 
 export type Quick =
   | { mode: 'item'; target: string; ground: { x: number; z: number } | null; x: number; y: number }
   | { mode: 'area' | 'place'; parent: string | null; ground: { x: number; z: number }; x: number; y: number };
 
-export function QuickAdd({ q, world, phone, onClose, onMade }: { q: Quick; world: World | null; phone: boolean; onClose: () => void; onMade?: (id: string) => void }) {
+export function QuickAdd({ q, world, phone, onClose, onMade, state = 'open' }: { q: Quick; world: World | null; phone: boolean; onClose: () => void; onMade?: (id: string) => void; state?: 'open' | 'closing' }) {
   const ref = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const dot = useRef<HTMLDivElement>(null);
@@ -89,10 +90,11 @@ export function QuickAdd({ q, world, phone, onClose, onMade }: { q: Quick; world
 
   return (
     <>
-      <div ref={dot} className="qadd-dot" aria-hidden="true" />
+      <div ref={dot} className="qadd-dot" aria-hidden="true" data-state={state} />
       <form
         ref={ref}
         className={`qadd glass-strong${phone ? ' phone' : ''}`}
+        data-state={state}
         style={{ visibility: 'hidden' }}
         aria-label={title}
         onSubmit={(e) => {
@@ -100,7 +102,10 @@ export function QuickAdd({ q, world, phone, onClose, onMade }: { q: Quick; world
           void submit();
         }}
       >
-        <p className="qa-h">{title}</p>
+        <div className="qa-top">
+          <p className="qa-h">{title}</p>
+          <CloseX label="Cancel" onClick={onClose} />
+        </div>
         <div className="qa-row">
           <input
             ref={input}

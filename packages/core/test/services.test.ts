@@ -488,6 +488,7 @@ describe('suggestions', () => {
     const ok = await h.svc.suggestions.approve(linkS.id);
     expect(ok.suggestion.state).toBe('approved');
     expect(ok.activityId).toBeTruthy();
+    expect(ok.focus?.itemId).toBe(linkS.op.op === 'link' ? linkS.op.link.src : null);
     expect((await h.svc.nodes.get(id('n3'), 0)).links.some((l) => l.dst === id('n5') || l.src === id('n5'))).toBe(true);
     await h.svc.activity.undo(ok.activityId!); // approving is undoable like any write
     expect((await h.svc.nodes.get(id('n3'), 0)).links.some((l) => l.dst === id('n5'))).toBe(false);
@@ -507,7 +508,9 @@ describe('suggestions', () => {
       'Codex',
     );
     expect(s).toMatchObject({ state: 'pending', createdBy: 'Codex', title: 'Add a task “Read chapter 9” to “CSC 365”' });
-    await h.svc.suggestions.approve(s.id);
+    const ok = await h.svc.suggestions.approve(s.id);
+    // UI4: the map flies to where it landed and highlights the new row
+    expect(ok.focus).toMatchObject({ placeId: csc, itemId: expect.any(String) });
     expect((await h.svc.nodes.list({ parentId: csc })).nodes.some((n) => n.title === 'Read chapter 9')).toBe(true);
 
     const bad = await h.svc.suggestions.propose({ op: { op: 'update_node', id: id('t8'), patch: { title: 'x' } }, reason: 'r' }, 'Claude');
@@ -577,6 +580,13 @@ describe('settings and events', () => {
     expect(await h.svc.settings.get()).toMatchObject({ palette: 'day', primary: '#0a84ff', secondary: '#34c759', placeView: 'cards' });
     const s = await h.svc.settings.put({ palette: 'night', primary: '#FF9F0A', placeView: 'sheet' });
     expect(s).toMatchObject({ palette: 'night', primary: '#ff9f0a', secondary: '#34c759', placeView: 'sheet' });
+    // UI4: theme and island style are separate settings; custom colors are stored lowercase and can be cleared
+    expect(await h.svc.settings.get()).toMatchObject({ theme: 'light', islandStyle: 'day', islandCustom: null });
+    const custom = { landLow: '#A8C98A', landHigh: '#6f9a5b', rock: '#b9b2a4', sand: '#e9dcb8', water: '#3d7fb8', foliage: '#4f8a43' };
+    const u = await h.svc.settings.put({ theme: 'dark', islandStyle: 'custom', islandCustom: custom });
+    expect(u).toMatchObject({ theme: 'dark', islandStyle: 'custom', islandCustom: { ...custom, landLow: '#a8c98a' }, palette: 'night' });
+    expect((await h.svc.settings.put({ islandStyle: 'auto', islandCustom: null })).islandCustom).toBeNull();
+    await expect(h.svc.settings.put({ theme: 'sepia' })).rejects.toThrow();
     expect((await h.svc.settings.get()).palette).toBe('night');
     expect(h.events.at(-1)).toMatchObject({ type: 'settings', actor: 'you' });
     await expect(h.svc.settings.put({ primary: 'red' })).rejects.toMatchObject({ code: 'invalid' });

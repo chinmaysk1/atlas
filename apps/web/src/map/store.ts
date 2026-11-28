@@ -672,13 +672,14 @@ export async function restoreRevision(id: string, rev: string) {
 
 export async function approveSuggestion(id: string) {
   const r = await guarded('Approve', () => atlas.approveSuggestion(id));
-  if (!r) return;
+  if (!r) return null;
   set((s) => {
     const suggestions = s.suggestions.filter((x) => x.id !== id);
     return { ...s, suggestions, pendingCount: suggestions.length };
   });
   scheduleRefresh(200);
   for (const p of Object.keys(state.loaded)) void ensureLoaded(p, true);
+  return r.focus ?? null; // UI4 #11: where to fly
 }
 
 export async function dismissSuggestion(id: string) {
@@ -716,4 +717,73 @@ export function updateSettings(patch: SettingsPatch) {
   settingsPatch = { ...settingsPatch, ...patch };
   clearTimeout(settingsTimer);
   settingsTimer = setTimeout(() => void pushSettings(), 350);
+}
+
+/* ------------------------------------------------------------------ UI4-panels: rename and delete anything (kept in one block for merges) */
+
+/** What goes with a node when it's deleted: the places under it and the notes/tasks in all of them. */
+export function underOf(id: string): { places: number; items: number } {
+  if (!state.places[id]) return { places: 0, items: 0 };
+  const ids = placesUnder(id);
+  let items = 0;
+  for (const pid of ids) {
+    const p = state.places[pid];
+    if (p) items += p.counts.notes + p.counts.openTasks + p.counts.doneTasks;
+  }
+  return { places: ids.length - 1, items };
+}
+
+/** Renames a place, district, area or item (optimistic, through the outbox). Undo puts the old name back. */
+export function renameNode(id: string, title: string, opts: { undo?: boolean } = {}) {
+  const t = title.trim();
+  const p = state.places[id];
+  const old = p?.name ?? state.nodes[id]?.title ?? '';
+  if (!t || t === old) return;
+  if (!p) {
+    patchItem(id, { title: t });
+  } else {
+    set((s) => {
+      const n = s.nodes[id];
+      return { ...s, places: { ...s.places, [id]: { ...s.places[id]!, name: t } }, nodes: n ? { ...s.nodes, [id]: { ...n, title: t, updatedAt: now() } } : s.nodes };
+    });
+    send({ opId: opId(), op: 'update_node', id, patch: { title: t } });
+    scheduleRefresh(500);
+  }
+  if (opts.undo !== false) toast(`Renamed to “${t}”`, { action: { label: 'Undo', run: () => renameNode(id, old, { undo: false }) } });
+}
+
+/**
+ * Deletes a node (soft, undoable). A place, district or area takes everything under it along (the
+ * server cascades); the map drops them at once and Undo brings back exactly that batch.
+ */
+export function removeNode(id: string) {
+  const p = state.places[id];
+  if (!p) return removeItem(id);
+  const ids = new Set(placesUnder(id));
+  const gone = [...ids].map((x) => state.places[x]!).filter(Boolean);
+  const links = state.worldLinks.filter((l) => ids.has(l.from) || ids.has(l.to));
+  set((s) => {
+    const places = { ...s.places };
+    for (const x of ids) delete places[x];
+    const nodes = s.nodes[id] ? { ...s.nodes, [id]: { ...s.nodes[id]!, deletedAt: now() } } : s.nodes;
+    return { ...s, places, nodes, worldLinks: s.worldLinks.filter((l) => !ids.has(l.from) && !ids.has(l.to)) };
+  });
+  send({ opId: opId(), op: 'delete_node', id });
+  const extra = gone.length - 1;
+  toast(`Deleted “${p.name}”${extra ? ` and ${extra} ${extra === 1 ? 'place' : 'places'} in it` : ''}`, {
+    action: {
+      label: 'Undo',
+      run: () => {
+        set((s) => {
+          const places = { ...s.places };
+          for (const g of gone) places[g.id] = g;
+          const nodes = s.nodes[id] ? { ...s.nodes, [id]: { ...s.nodes[id]!, deletedAt: null } } : s.nodes;
+          const have = new Set(s.worldLinks.map((l) => l.linkId));
+          return { ...s, places, nodes, worldLinks: [...s.worldLinks, ...links.filter((l) => !have.has(l.linkId))] };
+        });
+        send({ opId: opId(), op: 'restore_node', id });
+        scheduleRefresh(400);
+      },
+    },
+  });
 }

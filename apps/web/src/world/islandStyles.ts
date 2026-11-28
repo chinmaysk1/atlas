@@ -1,7 +1,7 @@
 // Island styles (UI4 item 10): the 3D world's colors, chosen separately from the site theme (UI only).
 // A style is a preset id or Custom ({ base preset, colors }). The world applies one with
-// `world.setIslandStyle(style)`; Settings shows `ISLAND_STYLES` (names + swatches) and previews colors
-// live through `previewIslandStyle()` before they are saved.
+// `world.setIslandStyle(style)`; Settings shows `ISLAND_STYLES` (names + swatches) through
+// map/ui4/look.ts, which also previews custom colors live before they are saved.
 import * as THREE from 'three';
 import { PALETTES, type Palette } from './palettes';
 import type { PaletteId } from './types';
@@ -131,17 +131,4 @@ export function resolveIslandStyle(style: IslandStyle | null | undefined): { pal
   if (preset.id === 'tropical') Object.assign(overrides, { grass: '#9fd67e', water: '#62cfe2' });
   if (preset.id === 'night') Object.assign(overrides, { grass: '#2f5a3a', turf: '#2f6a3f' });
   return { palette: p, models: preset.models, overrides, dark: p.dark, key: JSON.stringify(style ?? 'day') };
-}
-
-// ---------- live preview (Settings' color pickers, before a style is saved) ----------
-type PreviewFn = (s: IslandStyle | null) => void;
-const previewers = new Set<PreviewFn>();
-/** Shows a style on the map right away without saving it; null ends the preview (the saved style returns). */
-export function previewIslandStyle(s: IslandStyle | null) {
-  previewers.forEach((f) => f(s));
-}
-/** The map listens for previews (MapScreen). */
-export function onIslandPreview(f: PreviewFn): () => void {
-  previewers.add(f);
-  return () => previewers.delete(f);
 }

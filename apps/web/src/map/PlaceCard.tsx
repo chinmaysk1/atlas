@@ -8,6 +8,9 @@ import { ago, due } from '../data/time';
 import type { World } from '../world/World';
 import { Icon } from './icons';
 import { Md } from './md';
+import { Icon4 } from './ui4/icons';
+import { openMenu, renameAtSheet, startRename } from './ui4/overlay';
+import { placeMenuItems } from './ui4/Overlays';
 import {
   breadcrumb,
   connectItems,
@@ -297,9 +300,11 @@ interface CardProps {
   phone: boolean;
   onClose: () => void;
   onFocus: (itemId: string | null) => void;
+  /** UI4 #7: 'closing' while it animates out. */
+  state?: 'open' | 'closing';
 }
 
-export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps) {
+export function PlaceCard({ target, world, phone, onClose, onFocus, state = 'open' }: CardProps) {
   const s = useStore();
   const place = s.places[target.placeId];
   const ref = useRef<HTMLElement>(null);
@@ -309,6 +314,18 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
   const [drag, setDrag] = useState<null | { x: number; y: number; over: string | null }>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const focus = target.itemId;
+  // UI4 #8: Esc cancels a connect drag (the card stays open)
+  const dragging = !!drag;
+  useEffect(() => {
+    if (!dragging) return;
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setDrag(null);
+    };
+    addEventListener('keydown', k, true);
+    return () => removeEventListener('keydown', k, true);
+  }, [dragging]);
   const items = itemsOf(s, target.placeId);
   // the card is about one item: the pin's (or the newest one at the place)
   const cur = items.find((x) => x.id === focus) ?? items[0];
@@ -436,12 +453,24 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
 
   return (
     <>
-      <section ref={ref} className={`pcard glass-strong${phone ? ' phone' : ''}`} style={{ visibility: 'hidden' }} aria-label={place.name} onPointerDown={(e) => e.stopPropagation()}>
+      <section ref={ref} className={`pcard glass-strong${phone ? ' phone' : ''}`} data-state={state} style={{ visibility: 'hidden' }} aria-label={place.name} onPointerDown={(e) => e.stopPropagation()}>
         <header className="pc-head">
           <div className="pc-titles">
             <h3>{place.name}</h3>
             <p>{place.subtitle}</p>
           </div>
+          <button
+            className="pc-more"
+            aria-label={`More for ${place.name}`}
+            title="Rename, delete"
+            onClick={(e) => {
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              const h3 = ref.current?.querySelector('.pc-titles h3');
+              openMenu(r.left, r.bottom + 4, placeMenuItems(target.placeId, () => (h3 ? startRename(target.placeId, () => h3.getBoundingClientRect()) : renameAtSheet(target.placeId))), place.name);
+            }}
+          >
+            <Icon4.more />
+          </button>
           <button className="x" aria-label="Close" onClick={onClose}>
             <Icon.x />
           </button>
@@ -666,7 +695,12 @@ function ConnectLayer({ from, to, world, placeId, curId, linked }: { from: { x: 
           {linked.has(e.id) && <Icon.check />}
         </div>
       ))}
-      <div className="ct-hint glass-strong">{to.over ? 'Release to connect' : 'Drop on a place or pin'}</div>
+      <div className="ct-hint glass-strong">
+        {to.over ? 'Release to connect' : 'Drop on a place or pin'}
+        <span className="ui4-x ui4-x-drop" role="img" aria-label="Drop here to cancel" title="Drop here to cancel (Esc)">
+          <Icon.x />
+        </span>
+      </div>
     </div>
   );
 }

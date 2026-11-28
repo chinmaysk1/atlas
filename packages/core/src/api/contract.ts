@@ -30,6 +30,21 @@ export const linkState = z.enum(['approved', 'suggested', 'dismissed']);
 export const suggestionState = z.enum(['pending', 'approved', 'dismissed']);
 export const paletteId = z.enum(['day', 'golden', 'dusk', 'night']);
 export const placeView = z.enum(['cards', 'sheet']);
+/** UI4: the site's look (UI only), separate from the island style (the 3D world's colors). */
+export const uiTheme = z.enum(['light', 'dark', 'system']);
+export type UiTheme = z.infer<typeof uiTheme>;
+/** UI4: custom island colors (the "Custom" island style). */
+export const islandColors = z.object({
+  landLow: hexColor,
+  landHigh: hexColor,
+  rock: hexColor,
+  sand: hexColor,
+  water: hexColor,
+  foliage: hexColor,
+});
+export type IslandColors = z.infer<typeof islandColors>;
+/** UI4: an island style preset id (the world's list), `auto` (follows the theme) or `custom`. */
+export const islandStyleId = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
 /** Kinds that are places on the map (they have a `places` row with x/z). */
 export const PLACE_KINDS = ['area', 'district', 'place'] as const;
 export const placeKind = z.enum(PLACE_KINDS);
@@ -320,6 +335,10 @@ export const settings = z.object({
   primary: hexColor,
   secondary: hexColor,
   placeView,
+  /** UI4 (added): site theme, island style, custom island colors. */
+  theme: uiTheme,
+  islandStyle: islandStyleId,
+  islandCustom: islandColors.nullable(),
   updatedAt: isoDate,
 });
 export type Settings = z.infer<typeof settings>;
@@ -328,6 +347,9 @@ export const settingsPatch = z.object({
   primary: hexColor.optional(),
   secondary: hexColor.optional(),
   placeView: placeView.optional(),
+  theme: uiTheme.optional(),
+  islandStyle: islandStyleId.optional(),
+  islandCustom: islandColors.nullable().optional(),
 });
 export type SettingsPatch = z.infer<typeof settingsPatch>;
 
@@ -599,7 +621,12 @@ export type UndoResult = z.infer<typeof undoResult>;
 
 export const suggestionList = z.object({ suggestions: z.array(suggestion), pendingCount: z.number().int() });
 export type SuggestionList = z.infer<typeof suggestionList>;
-export const suggestionResult = z.object({ suggestion, activityId: uuid.nullable() });
+export const suggestionResult = z.object({
+  suggestion,
+  activityId: uuid.nullable(),
+  /** UI4 (added): where to look after an approve: the place it touched and the item in it (null: a place itself). */
+  focus: z.object({ placeId: uuid, itemId: uuid.nullable() }).nullable().optional(),
+});
 export type SuggestionResult = z.infer<typeof suggestionResult>;
 
 export const changePasswordInput = z.object({

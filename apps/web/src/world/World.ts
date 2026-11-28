@@ -1911,7 +1911,7 @@ export class World {
    * current heading: no automatic turn), then emits `focusItem` so the sheets can highlight the item.
    * An area or district target flies to its own view first.
    */
-  focusItem(placeId: string, itemId: string, ms = 1400) {
+  focusItem(placeId: string, itemId: string | null, ms = 1400) {
     const p = this.placed.get(placeId);
     if (!p) return;
     const done = () => this.emit('focusItem', { placeId, itemId });
