@@ -92,4 +92,19 @@ export const Icon = {
       <circle cx="8" cy="5" r=".4" fill="currentColor" />
     </svg>
   ),
+  trash: () => (
+    <svg viewBox="0 0 16 16" {...P} strokeWidth={1.5}>
+      <path d="M2.8 4.2h10.4M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 8.6c0 .5.4.9.9.9h4.6c.5 0 .9-.4.9-.9l.6-8.6M6.7 7v4M9.3 7v4" />
+    </svg>
+  ),
+  history: () => (
+    <svg viewBox="0 0 16 16" {...P} strokeWidth={1.5}>
+      <path d="M2.4 8a5.6 5.6 0 1 0 1.7-4M2.2 2.6v2.9h2.9M8 4.9V8l2.2 1.4" />
+    </svg>
+  ),
+  undo: () => (
+    <svg viewBox="0 0 16 16" {...P} strokeWidth={1.5}>
+      <path d="M3 6.2h6.4a3.4 3.4 0 0 1 0 6.8H5.6M5.6 3.4L3 6.2l2.6 2.8" />
+    </svg>
+  ),
 };

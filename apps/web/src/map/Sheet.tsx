@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPE } from 'react';
-import type { PlaceInfo } from '../fixtures';
+import { useLayoutEffect, useRef, useState, type PointerEvent as RPE } from 'react';
 import { Icon } from './icons';
+import { patchItem, type PlaceInfo } from './store';
 
 export type Tab = 'notes' | 'tasks' | 'connected';
 export type Detent = 'peek' | 'half' | 'full';
@@ -29,7 +29,6 @@ interface Props {
 
 export function Sheet(p: Props) {
   const { info, tab } = p;
-  const [done, setDone] = useState<Record<string, boolean>>({});
   const [drag, setDrag] = useState<number | null>(null);
   const start = useRef<{ y: number; h: number; t: number } | null>(null);
   const note = p.noteId ? info.notes.find((n) => n.id === p.noteId) : null;
@@ -38,7 +37,6 @@ export function Sheet(p: Props) {
   useLayoutEffect(() => {
     if (p.phone) p.onHeight(height);
   });
-  useEffect(() => setDone({}), [info.id]);
 
   const down = (e: RPE) => {
     if (!p.phone) return;
@@ -106,9 +104,9 @@ export function Sheet(p: Props) {
     body = info.tasks.length ? (
       <div className="rows">
         {info.tasks.map((t) => {
-          const d = done[t.id] ?? t.done;
+          const d = t.done;
           return (
-            <button className={`row${d ? ' done' : ''}`} key={t.id} onClick={() => setDone((s) => ({ ...s, [t.id]: !d }))}>
+            <button className={`row${d ? ' done' : ''}`} key={t.id} onClick={() => patchItem(t.id, { status: d ? 'open' : 'done' })}>
               <span className="cb">{d && <Icon.check />}</span>
               <span className="t">{t.title}</span>
               {t.due && !d && <span className="meta">{t.due}</span>}

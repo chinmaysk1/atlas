@@ -1,17 +1,32 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { searchIndex, type SearchItem } from '../fixtures';
+// One bar to search or add: results come from the search API as you type (the last row adds your text as a
+// new thought), hover or arrow keys light up the place on the map, and adding opens a card where you pick
+// the type, the home and the links before it drops a pin.
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import type { HomeSuggestion, LinkSuggestion, NodeKind, SearchResult, SuggestHomeResult } from '@atlas/core/api';
+import { atlas } from '../data/api';
 import { Icon } from './icons';
+import { breadcrumb, connectItems, createItem, getState, isPlaceKind, useStore } from './store';
 
-const RECENT = ['spotter', 't6', 'n7'];
+const RECENT_KEY = 'atlas.recent.v1';
+type Recent = Pick<SearchResult, 'id' | 'kind' | 'title' | 'placeId' | 'breadcrumb'>;
 
-function score(it: SearchItem, q: string) {
-  const t = it.title.toLowerCase();
-  if (t.startsWith(q)) return 4;
-  if (new RegExp(`\\b${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(t)) return 3;
-  if (t.includes(q)) return 2;
-  const words = q.split(/\s+/).filter((w) => w.length > 2);
-  return words.length && words.some((w) => t.includes(w)) ? 1 : 0;
+function loadRecent(): Recent[] {
+  try {
+    const r = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as Recent[];
+    return Array.isArray(r) ? r.slice(0, 5) : [];
+  } catch {
+    return [];
+  }
 }
+function pushRecent(r: Recent) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([r, ...loadRecent().filter((x) => x.id !== r.id)].slice(0, 5)));
+  } catch {
+    /* storage can be unavailable */
+  }
+}
+
+const crumbText = (c: { title: string }[]) => c.map((x) => x.title).join(' › ');
 
 function Mark({ text, q }: { text: string; q: string }) {
   const i = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
@@ -25,30 +40,111 @@ function Mark({ text, q }: { text: string; q: string }) {
   );
 }
 
-export function SearchBar({ onPick }: { onPick: (id: string, kind: SearchItem['kind'], placeId: string) => void }) {
+/** What search can still do without a connection: titles in what is already loaded. */
+function localSearch(q: string): SearchResult[] {
+  const s = getState();
+  const ql = q.toLowerCase();
+  const out: SearchResult[] = [];
+  const crumb = (id: string | null) => {
+    const names: { id: string; title: string; kind: NodeKind }[] = [];
+    for (let p = id ? s.places[id]?.parentId : null; p; p = s.places[p]?.parentId) names.unshift({ id: p, title: s.places[p]?.name ?? '', kind: s.places[p]?.kind ?? 'place' });
+    return names;
+  };
+  for (const p of Object.values(s.places)) {
+    if (p.name.toLowerCase().includes(ql)) out.push({ id: p.id, kind: p.kind, title: p.name, snippet: '', status: null, score: 3, via: 'title', viaTitle: null, breadcrumb: crumb(p.id), placeId: p.id, updatedAt: '' });
+  }
+  for (const n of Object.values(s.nodes)) {
+    if (n.deletedAt || isPlaceKind(n.kind) || !n.parentId) continue;
+    if (n.title.toLowerCase().includes(ql)) {
+      out.push({ id: n.id, kind: n.kind, title: n.title, snippet: '', status: n.status, score: 2, via: 'title', viaTitle: null, breadcrumb: [...crumb(n.parentId), { id: n.parentId, title: s.places[n.parentId]?.name ?? '', kind: 'place' }], placeId: n.parentId, updatedAt: n.updatedAt });
+    }
+  }
+  return out.slice(0, 8);
+}
+
+export interface Added {
+  nodeId: string;
+  placeId: string;
+}
+
+export function SearchBar({
+  onPick,
+  onAdded,
+  onHighlight,
+}: {
+  onPick: (r: Pick<SearchResult, 'id' | 'kind' | 'placeId'>) => void;
+  onAdded: (a: Added) => void;
+  onHighlight: (placeId: string | null) => void;
+}) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [act, setAct] = useState(0);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [results, setResults] = useState<SearchResult[]>([]);
+  const [recent, setRecent] = useState<Recent[]>(loadRecent);
+  const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const qq = q.trim();
-  const results = useMemo(() => {
-    if (!qq) return RECENT.map((id) => searchIndex.find((s) => s.id === id)!).filter(Boolean);
-    const ql = qq.toLowerCase();
-    return searchIndex
-      .map((it) => [score(it, ql) + (it.kind === 'place' ? 0.3 : 0), it] as const)
-      .filter(([s]) => s > 0.3)
-      .sort((a, b) => b[0] - a[0])
-      .slice(0, 6)
-      .map(([, it]) => it);
-  }, [qq]);
-  const n = results.length + (qq ? 1 : 0);
 
-  const choose = (i: number) => {
-    const r = results[i];
-    if (r) onPick(r.id, r.kind, r.placeId);
+  // live results (a short pause after typing; the latest answer wins)
+  useEffect(() => {
+    if (!qq) {
+      setResults([]);
+      setBusy(false);
+      return;
+    }
+    let cancelled = false;
+    setBusy(true);
+    const t = setTimeout(async () => {
+      let r: SearchResult[];
+      try {
+        r = await atlas.search(qq, { limit: 8 });
+      } catch {
+        r = localSearch(qq);
+      }
+      if (!cancelled) {
+        setResults(r);
+        setBusy(false);
+        setAct(0);
+      }
+    }, 120);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [qq]);
+
+  const rows: (Recent | SearchResult)[] = useMemo(() => (qq ? results : recent), [qq, results, recent]);
+  const n = rows.length + (qq ? 1 : 0);
+
+  // light up the place of the active row on the map
+  useEffect(() => {
+    const r = open && !adding ? rows[act] : null;
+    onHighlight(r?.placeId ?? null);
+  }, [open, act, rows, adding, onHighlight]);
+  useEffect(() => () => onHighlight(null), [onHighlight]);
+
+  const close = () => {
     setQ('');
     setOpen(false);
+    setAdding(null);
     input.current?.blur();
+  };
+  const choose = (i: number) => {
+    const r = rows[i];
+    if (r && i < rows.length) {
+      if (r.placeId) {
+        const rec: Recent = { id: r.id, kind: r.kind, title: r.title, placeId: r.placeId, breadcrumb: r.breadcrumb };
+        pushRecent(rec);
+        setRecent(loadRecent());
+        onPick({ id: r.id, kind: r.kind, placeId: r.placeId });
+      }
+      return close();
+    }
+    if (qq) {
+      setAdding(qq);
+      setOpen(false);
+    }
   };
   const key = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
@@ -57,8 +153,10 @@ export function SearchBar({ onPick }: { onPick: (id: string, kind: SearchItem['k
     } else if (e.key === 'ArrowUp') {
       setAct((a) => (a + n - 1) % Math.max(1, n));
       e.preventDefault();
-    } else if (e.key === 'Enter') choose(act);
-    else if (e.key === 'Escape') {
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      choose(act);
+    } else if (e.key === 'Escape') {
       setOpen(false);
       input.current?.blur();
     }
@@ -77,32 +175,38 @@ export function SearchBar({ onPick }: { onPick: (id: string, kind: SearchItem['k
             setQ(e.target.value);
             setAct(0);
             setOpen(true);
+            setAdding(null);
           }}
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 120)}
           onKeyDown={key}
           autoComplete="off"
           spellCheck={false}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls="search-list"
         />
       </div>
       {open && (
-        <div className="glass-strong sdrop" role="listbox" onMouseDown={(e) => e.preventDefault()}>
-          {!qq && <div className="sd-h">Recent</div>}
-          {results.map((r, i) => (
-            <div key={r.kind + r.id} className={`sr${i === act ? ' act' : ''}`} role="option" aria-selected={i === act} onMouseEnter={() => setAct(i)} onClick={() => choose(i)}>
-              <span className={`ti k-${r.kind}`}>{r.kind === 'place' ? <Icon.pin /> : r.kind === 'note' ? <Icon.note /> : <Icon.task />}</span>
+        <div id="search-list" className="glass-strong sdrop" role="listbox" onMouseDown={(e) => e.preventDefault()}>
+          {!qq && rows.length > 0 && <div className="sd-h">Recent</div>}
+          {!qq && rows.length === 0 && <div className="sd-h">Type to search, or add a thought</div>}
+          {qq && busy && rows.length === 0 && <div className="sd-h">Searching…</div>}
+          {rows.map((r, i) => (
+            <div key={r.id} className={`sr${i === act ? ' act' : ''}`} role="option" aria-selected={i === act} onMouseEnter={() => setAct(i)} onClick={() => choose(i)}>
+              <span className={`ti k-${isPlaceKind(r.kind) ? 'place' : r.kind === 'task' ? 'task' : 'note'}`}>{isPlaceKind(r.kind) ? <Icon.pin /> : r.kind === 'task' ? <Icon.task /> : <Icon.note />}</span>
               <span className="tx">
                 <span className="tt">
                   <Mark text={r.title} q={qq} />
                 </span>
-                <span className="tc">{r.crumb}</span>
+                <span className="tc">{crumbText(r.breadcrumb) || 'Area'}</span>
               </span>
             </div>
           ))}
           {qq && (
             <>
-              {results.length > 0 && <div className="sdiv" />}
-              <div className={`sr add${act === results.length ? ' act' : ''}`} role="option" aria-selected={act === results.length} onMouseEnter={() => setAct(results.length)} onClick={() => choose(results.length)}>
+              {rows.length > 0 && <div className="sdiv" />}
+              <div className={`sr add${act === rows.length ? ' act' : ''}`} role="option" aria-selected={act === rows.length} onMouseEnter={() => setAct(rows.length)} onClick={() => choose(rows.length)}>
                 <span className="ti k-add">
                   <Icon.add />
                 </span>
@@ -115,6 +219,157 @@ export function SearchBar({ onPick }: { onPick: (id: string, kind: SearchItem['k
           )}
         </div>
       )}
+      {adding !== null && (
+        <AddCard
+          text={adding}
+          onCancel={() => {
+            setAdding(null);
+            input.current?.focus();
+          }}
+          onAdded={(a) => {
+            close();
+            onAdded(a);
+          }}
+        />
+      )}
     </>
+  );
+}
+
+const KINDS: { id: Extract<NodeKind, 'note' | 'task' | 'idea' | 'decision' | 'someday'>; label: string }[] = [
+  { id: 'note', label: 'Note' },
+  { id: 'task', label: 'Task' },
+  { id: 'idea', label: 'Idea' },
+  { id: 'decision', label: 'Decision' },
+  { id: 'someday', label: 'Someday' },
+];
+
+/** The card after "Add": type, home (best + 2 alternates), suggested links with reasons, then Add. */
+function AddCard({ text, onCancel, onAdded }: { text: string; onCancel: () => void; onAdded: (a: Added) => void }) {
+  const st = useStore();
+  const [title, setTitle] = useState(text);
+  const [kind, setKind] = useState<(typeof KINDS)[number]['id']>('note');
+  const [sug, setSug] = useState<SuggestHomeResult | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [home, setHome] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const [more, setMore] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // ask for homes and links whenever the text or the type changes (after a short pause)
+  useEffect(() => {
+    let cancelled = false;
+    setFailed(false);
+    const t = setTimeout(async () => {
+      try {
+        const r = await atlas.suggestHome(title.trim() || text, kind === 'task' ? 'task' : kind);
+        if (cancelled) return;
+        setSug(r);
+        setHome((h) => (h && [r.home, ...r.alternates].some((x) => x?.nodeId === h) ? h : (r.home?.nodeId ?? null)));
+        setPicked((p) => Object.fromEntries(r.links.map((l) => [l.nodeId, p[l.nodeId] ?? true])));
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    }, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [title, kind, text]);
+
+  useEffect(() => {
+    const k = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && onCancel();
+    addEventListener('keydown', k);
+    return () => removeEventListener('keydown', k);
+  }, [onCancel]);
+
+  // homes to offer: what the server suggested, plus everything for "somewhere else" (and offline)
+  const homes: HomeSuggestion[] = sug ? ([sug.home, ...sug.alternates].filter(Boolean) as HomeSuggestion[]) : [];
+  const all = Object.values(st.places)
+    .filter((p) => p.kind !== 'area')
+    .map((p) => ({ id: p.id, name: p.name, crumb: breadcrumb(p.id) }));
+  const homeOk = home && st.places[home];
+  const add = () => {
+    const t = title.trim();
+    if (!t || !home) return;
+    const id = createItem({ placeId: home, kind, title: t });
+    for (const l of sug?.links ?? []) if (picked[l.nodeId]) connectItems(id, l.nodeId);
+    onAdded({ nodeId: id, placeId: home });
+  };
+
+  return (
+    <div ref={ref} className="glass-strong addcard" role="dialog" aria-label="Add a thought" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="ac-title">
+        <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Thought" spellCheck={false} onKeyDown={(e) => e.key === 'Enter' && homeOk && add()} />
+      </div>
+      <div className="ac-chips" role="radiogroup" aria-label="Type">
+        {KINDS.map((k) => (
+          <button key={k.id} className={`chip${kind === k.id ? ' on' : ''}`} role="radio" aria-checked={kind === k.id} onClick={() => setKind(k.id)}>
+            {k.label}
+          </button>
+        ))}
+      </div>
+      <div className="ac-h">
+        Home
+        <span className="info" tabIndex={0} aria-label="Why these homes" title="Best match first, then two others. Based on the words in your thought and what each place already holds.">
+          <Icon.info />
+        </span>
+      </div>
+      <div className="ac-list" role="radiogroup" aria-label="Home">
+        {!sug && !failed && <p className="why">Finding a home…</p>}
+        {failed && <p className="why">Offline, so pick a home yourself.</p>}
+        {homes.map((h, i) => (
+          <button key={h.nodeId} className={`ac-row${home === h.nodeId ? ' on' : ''}`} role="radio" aria-checked={home === h.nodeId} onClick={() => setHome(h.nodeId)}>
+            <span className="radio" />
+            <span className="tx">
+              <span className="tt">
+                {h.title}
+                {i === 0 && <em>Best match</em>}
+              </span>
+              <span className="tc">{h.reason}</span>
+            </span>
+          </button>
+        ))}
+        {(more || failed || (sug && homes.length === 0)) && (
+          <select className="ac-select" aria-label="Choose another home" value={homeOk ? home! : ''} onChange={(e) => setHome(e.target.value || null)}>
+            <option value="">Choose a place…</option>
+            {all.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.crumb ? `${p.crumb} › ${p.name}` : p.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {!more && !failed && homes.length > 0 && (
+          <button className="link ac-more" onClick={() => setMore(true)}>
+            Somewhere else…
+          </button>
+        )}
+      </div>
+      {sug && sug.links.length > 0 && (
+        <>
+          <div className="ac-h">Links</div>
+          <div className="ac-list">
+            {sug.links.map((l: LinkSuggestion) => (
+              <button key={l.nodeId} className={`ac-row${picked[l.nodeId] ? ' on' : ''}`} role="checkbox" aria-checked={!!picked[l.nodeId]} onClick={() => setPicked((p) => ({ ...p, [l.nodeId]: !p[l.nodeId] }))}>
+                <span className="check">{picked[l.nodeId] && <Icon.check />}</span>
+                <span className="tx">
+                  <span className="tt">{l.title}</span>
+                  <span className="tc">{l.reason}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="ac-bar">
+        <button className="btn" onClick={onCancel}>
+          Cancel
+        </button>
+        <button className="btn pri" disabled={!title.trim() || !homeOk} onClick={add}>
+          Add
+        </button>
+      </div>
+    </div>
   );
 }

@@ -530,14 +530,26 @@ export class World {
     for (const p of this.placed.values()) this.scenePins(p);
     const boxes = this.lmObjects.map((l) => ({ owner: l.owner, box: this.trueBox(l.o) }));
     const defs: PinDef[] = [];
-    const counts = new Map<string, number>();
+    // pins that already have a spot keep it; the rest take the next free one
+    const used = new Map<string, Set<number>>();
+    for (const pin of this.data.pins) {
+      const n = this.pinSpot.get(pin.id);
+      if (n !== undefined) used.set(pin.placeId, (used.get(pin.placeId) ?? new Set()).add(n));
+    }
     for (const pin of this.data.pins) {
       const p = this.placed.get(pin.placeId);
       if (!p) continue;
       let pos = pin.slot ? p.pinSpots.get(pin.slot) : undefined;
       if (!pos) {
-        const n = counts.get(p.e.id) ?? 0;
-        counts.set(p.e.id, n + 1);
+        let n = this.pinSpot.get(pin.id);
+        if (n === undefined) {
+          const u = used.get(p.e.id) ?? new Set<number>();
+          n = 0;
+          while (u.has(n)) n++;
+          u.add(n);
+          used.set(p.e.id, u);
+          this.pinSpot.set(pin.id, n);
+        }
         const a = n * 2.1 + 0.6, r = n ? 30 : 0;
         const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
         // sit on the building under the place (landmark top), else just above the ground
@@ -917,9 +929,12 @@ export class World {
       this.hoverTarget = { x: p.x, z: p.z, r };
     }
     this.lastHoverInfo = '';
-    this.emit('hover', id);
+    if (!this.quietHover) this.emit('hover', id);
     if (!id) this.emit('hoverInfo', null);
   }
+  private quietHover = false;
+  /** Pin spot index per pin id, so pins don't hop around when others come and go. */
+  private pinSpot = new Map<string, number>();
 
   /** Sends hoverInfo with the hovered entity's on-screen anchor (its label point) when it moves. */
   private emitHoverInfo() {
@@ -1194,6 +1209,41 @@ export class World {
   addPin(pin: WorldPin) {
     this.data = { ...this.data, pins: [...this.data.pins, pin] };
     this.buildPins();
+  }
+  /** Replaces all pins (live data). Only a retitle or a done-toggle? The pin elements are updated in place. */
+  setPins(pins: WorldPin[]) {
+    const prev = new Map(this.data.pins.map((p) => [p.id, p]));
+    const same = prev.size === pins.length && pins.every((p) => {
+      const q = prev.get(p.id);
+      return q && q.placeId === p.placeId && q.slot === p.slot && q.type === p.type;
+    });
+    this.data = { ...this.data, pins };
+    if (same) this.pins.patch(pins);
+    else this.buildPins();
+  }
+  /** Replaces the place-to-place links (arcs). */
+  setLinks(links: WorldData['links']) {
+    this.data = { ...this.data, links };
+    this.updateArcs();
+  }
+  /** Renames entities (labels follow). */
+  setNames(names: Record<string, string>) {
+    let changed = false;
+    for (const p of this.placed.values()) {
+      const n = names[p.e.id];
+      if (n && n !== p.e.name) {
+        p.e.name = n;
+        changed = true;
+      }
+    }
+    if (changed) this.buildLabels();
+  }
+  /** Lights up an entity's land and label like a hover, without raising a hover event (search results). */
+  highlight(id: string | null) {
+    if (id && !this.placed.has(id)) id = null;
+    this.quietHover = true;
+    this.setHover(id);
+    this.quietHover = false;
   }
 }
 

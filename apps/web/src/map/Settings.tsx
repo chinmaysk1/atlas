@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ApiError, type SessionInfo } from '@atlas/core/api';
+import { atlas } from '../data/api';
+import { ago } from '../data/time';
 import { PALETTE_ORDER, PALETTES } from '../world/palettes';
 import type { Accents, PaletteId } from '../world/types';
 import { Icon } from './icons';
@@ -18,6 +21,118 @@ function Swatches({ value, list, onChange, label }: { value: string; list: strin
       <label className={`sw-dot custom${custom ? ' on' : ''}`} style={custom ? { background: value } : undefined} title="Custom">
         <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label={`Custom ${label.toLowerCase()}`} />
       </label>
+    </div>
+  );
+}
+
+/** "Chrome on Windows" from a user-agent string. */
+function deviceName(ua: string | null): string {
+  if (!ua) return 'Unknown device';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const os = /iPhone|iPad/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${browser} on ${os}` : browser;
+}
+
+function Devices({ open }: { open: boolean }) {
+  const [list, setList] = useState<SessionInfo[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    atlas.listSessions().then(
+      (r) => alive && (setList(r), setFailed(false)),
+      () => alive && setFailed(true),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+  const out = async (id: string) => {
+    setList((l) => l && l.filter((x) => x.id !== id));
+    try {
+      await atlas.deleteSession(id);
+    } catch {
+      setFailed(true);
+    }
+  };
+  return (
+    <>
+      <div className="pp-h">Signed-in devices</div>
+      <div className="pp-devices">
+        {failed && !list && <p className="why">Needs a connection.</p>}
+        {list?.map((d) => (
+          <div className="pp-dev" key={d.id}>
+            <span className="tx">
+              <span className="tt">{deviceName(d.userAgent)}</span>
+              <span className="tc">{d.current ? 'This device' : `Last seen ${ago(d.lastSeenAt)}`}</span>
+            </span>
+            {!d.current && (
+              <button className="btn sm" onClick={() => void out(d.id)}>
+                Sign out
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Password() {
+  const [show, setShow] = useState(false);
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (next !== again) return setMsg({ ok: false, text: 'The new passwords don’t match.' });
+    setBusy(true);
+    setMsg(null);
+    try {
+      await atlas.changePassword({ currentPassword: cur, newPassword: next });
+      setMsg({ ok: true, text: 'Password changed.' });
+      setCur('');
+      setNext('');
+      setAgain('');
+      setShow(false);
+    } catch (err) {
+      const e2 = err instanceof ApiError ? err : null;
+      const text =
+        e2?.code === 'invalid_credentials' || e2?.code === 'wrong_password'
+          ? 'That current password isn’t right.'
+          : (e2?.fields?.newPassword?.[0] ?? (e2?.isNetwork ? 'You’re offline.' : 'Couldn’t change it.'));
+      setMsg({ ok: false, text });
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="pp-pw">
+      {!show ? (
+        <button className="btn" onClick={() => (setShow(true), setMsg(null))}>
+          Change password
+        </button>
+      ) : (
+        <form onSubmit={(e) => void submit(e)}>
+          <input type="password" autoComplete="current-password" placeholder="Current password" aria-label="Current password" value={cur} onChange={(e) => setCur(e.target.value)} required />
+          <input type="password" autoComplete="new-password" placeholder="New password" aria-label="New password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={10} />
+          <input type="password" autoComplete="new-password" placeholder="New password again" aria-label="New password again" value={again} onChange={(e) => setAgain(e.target.value)} required />
+          <div className="row">
+            <button type="button" className="btn" onClick={() => setShow(false)}>
+              Cancel
+            </button>
+            <button className="btn pri" disabled={busy}>
+              Save
+            </button>
+          </div>
+        </form>
+      )}
+      {msg && (
+        <p className={`pp-msg${msg.ok ? ' ok' : ''}`} role="status">
+          {msg.text}
+        </p>
+      )}
     </div>
   );
 }
@@ -84,6 +199,8 @@ export function SettingsButton(props: {
             Sign out
           </button>
         </div>
+        <Password />
+        <Devices open={open} />
       </div>
       <button className="glass sq" aria-label="Settings" title="Settings" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Icon.gear />

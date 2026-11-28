@@ -1,10 +1,9 @@
 // Hover an area, district or place (its label or its land) to see the latest notes and open tasks there.
 // On phone, the first tap on a label shows this; tapping the card zooms in.
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { world as worldData, entityName } from '../fixtures';
 import { Icon } from './icons';
 import { safeRect } from './PlaceCard';
-import { age, placesUnder, snippet, useStore } from './store';
+import { placeName, placesUnder, useStore } from './store';
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -45,16 +44,13 @@ export function AreaPeek({ id, phone, pointer: ptr, onGo }: { id: string; phone:
     return () => cancelAnimationFrame(raf);
   }, [id, phone, ptr]);
 
-  const ent = worldData.entities.find((e) => e.id === id);
+  const ent = s.places[id];
+  if (!ent) return null;
   const ids = placesUnder(id);
-  if (!ent || !ids.length) return null;
-  const notes = ids
-    .flatMap((p) => s.places[p]!.notes.map((n) => ({ ...n, place: p })))
-    .sort((a, b) => age(a.updated) - age(b.updated))
-    .slice(0, 3);
-  const open = ids.reduce((k, p) => k + s.places[p]!.tasks.filter((t) => !t.done).length, 0);
+  const notes = ent.recent.filter((r) => r.type === 'note').slice(0, 3);
+  const open = ent.subtree.openTasks;
   const placeCount = ids.length;
-  const sub = ent.kind === 'place' ? (s.places[id]?.subtitle ?? '') : `${placeCount} ${placeCount === 1 ? 'place' : 'places'}`;
+  const sub = ent.kind === 'place' ? ent.subtitle : `${placeCount} ${placeCount === 1 ? 'place' : 'places'}`;
 
   return (
     <div ref={ref} className={`peek glass-strong${phone ? ' tap' : ''}`} style={{ opacity: 0 }} role={phone ? 'button' : 'tooltip'} onClick={phone ? onGo : undefined}>
@@ -68,7 +64,7 @@ export function AreaPeek({ id, phone, pointer: ptr, onGo }: { id: string; phone:
           {notes.map((n) => (
             <li key={n.id}>
               <span className="pk-nt">{n.title}</span>
-              <span className="pk-ns">{snippet(n.body) || (ent.kind === 'place' ? '' : entityName(n.place))}</span>
+              <span className="pk-ns">{n.snippet || (ent.kind === 'place' ? '' : placeName(n.placeId))}</span>
             </li>
           ))}
         </ul>

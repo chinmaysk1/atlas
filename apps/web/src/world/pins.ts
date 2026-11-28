@@ -29,7 +29,26 @@ export class Pins {
 
   constructor(private root: HTMLElement) {}
 
+  /** Updates titles and done marks of pins that are already on screen (same ids, same spots). */
+  patch(defs: { id: string; title: string; done?: boolean }[]) {
+    const by = new Map(this.list.map((p) => [p.id, p]));
+    for (const d of defs) {
+      const p = by.get(d.id);
+      if (!p) continue;
+      const t = p.el.querySelector('.pin-t');
+      if (t && t.textContent !== d.title) {
+        t.textContent = d.title;
+        p.w = 0;
+      }
+      p.el.classList.toggle('pin-done', !!d.done);
+      p.title = d.title;
+      p.done = d.done;
+    }
+  }
+
   set(defs: PinDef[]) {
+    // a card open on a pin keeps its mark through a rebuild
+    const open = new Set(this.list.filter((p) => p.el.classList.contains('open')).map((p) => p.id));
     for (const p of this.list) p.el.remove();
     this.list = defs.map((d) => {
       const el = document.createElement('div');
@@ -39,6 +58,7 @@ export class Pins {
       el.dataset.place = d.placeId;
       el.innerHTML = `<div class="pin-card"><span class="pin-ic">${ICON[d.type]}</span><span class="pin-t"></span></div><span class="pin-stem"></span><span class="pin-dot"></span>`;
       el.querySelector('.pin-t')!.textContent = d.title;
+      if (open.has(d.id)) el.classList.add('open');
       el.addEventListener('click', (e) => {
         e.stopPropagation();
         this.onClick?.(d.id, d.placeId);

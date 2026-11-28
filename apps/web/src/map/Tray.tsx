@@ -1,26 +1,111 @@
+// The tray: Suggestions (approve or dismiss; hovering one lights up the place it touches) and Activity
+// (who did what, where, when; Restore on deletes, Undo for the last 20 actions). The badge counts pending suggestions.
 import { useEffect, useRef, useState } from 'react';
-import { activity, suggestions } from '../fixtures';
+import type { Activity, Suggestion } from '@atlas/core/api';
+import { ago } from '../data/time';
 import { Icon } from './icons';
+import { approveSuggestion, dismissSuggestion, loadActivity, loadSuggestions, restoreFromActivity, undoActivity, useStore } from './store';
 
-const avatar = (w: string) => <span className={`av ${w.toLowerCase()}`}>{w === 'You' ? 'Y' : w[0]}</span>;
+const who = (a: string) => (a === 'you' ? 'You' : a);
+const avatar = (a: string) => <span className={`av ${who(a).toLowerCase()}`}>{who(a)[0]}</span>;
 
-export function TrayButton() {
+function SuggestionRow({ s, onHover }: { s: Suggestion; onHover: (placeId: string | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const run = async (f: (id: string) => Promise<void>) => {
+    setBusy(true);
+    await f(s.id);
+    setBusy(false);
+    onHover(null);
+  };
+  return (
+    <div className="sg" onMouseEnter={() => onHover(s.refs.find((r) => r.placeId)?.placeId ?? null)} onMouseLeave={() => onHover(null)}>
+      {avatar(s.createdBy)}
+      <div className="sx">
+        <div className="st">{s.title}</div>
+        <div className="smeta">
+          {who(s.createdBy)} · {ago(s.createdAt)}
+          {s.sourceRef ? ` · ${s.sourceRef}` : ''}
+        </div>
+        <div className="sw2">{s.reason}</div>
+        <div className="sb">
+          <button className="btn sm pri" disabled={busy} onClick={() => void run(approveSuggestion)}>
+            Approve
+          </button>
+          <button className="btn sm" disabled={busy} onClick={() => void run(dismissSuggestion)}>
+            Dismiss
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ActivityRow({ a }: { a: Activity }) {
+  const st = useStore();
+  const [busy, setBusy] = useState(false);
+  const deleted = a.action === 'delete' && !!a.targetId && !a.undoneAt && st.nodes[a.targetId]?.deletedAt !== null;
+  return (
+    <div className="sg">
+      {avatar(a.actor)}
+      <div className="sx">
+        <div className="at">
+          <b>{who(a.actor)}</b> {a.summary}
+        </div>
+        <div className="smeta">
+          {a.where ? `${a.where} · ` : ''}
+          {ago(a.at)}
+        </div>
+        {(deleted || (a.undoable && a.action !== 'delete')) && (
+          <div className="sb">
+            {deleted ? (
+              <button className="btn sm pri" onClick={() => void restoreFromActivity(a)}>
+                Restore
+              </button>
+            ) : (
+              <button
+                className="btn sm"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  await undoActivity(a.id);
+                  setBusy(false);
+                }}
+              >
+                <Icon.undo />
+                Undo
+              </button>
+            )}
+          </div>
+        )}
+        {a.undoneAt && <div className="smeta">Undone</div>}
+      </div>
+    </div>
+  );
+}
+
+export function TrayButton({ onHighlight }: { onHighlight: (placeId: string | null) => void }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
+  const st = useStore();
   useEffect(() => {
     if (!open) return;
+    void loadSuggestions();
+    void loadActivity();
     const f = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('pointerdown', f);
     return () => document.removeEventListener('pointerdown', f);
   }, [open]);
+  useEffect(() => {
+    if (!open) onHighlight(null);
+  }, [open, onHighlight]);
   return (
     <div className={`tray${open ? ' open' : ''}`} ref={ref}>
       <button className="glass sq" aria-label="Suggestions and activity" title="Suggestions and activity" onClick={() => setOpen((o) => !o)}>
         <Icon.tray />
-        <span className="badge">{suggestions.length}</span>
+        {st.pendingCount > 0 && <span className="badge">{st.pendingCount}</span>}
       </button>
       <div className="glass-strong panel" role="dialog" aria-label="Suggestions and activity" aria-hidden={!open}>
         <div className="seg two">
@@ -29,34 +114,17 @@ export function TrayButton() {
           <button onClick={() => setTab(1)}>Activity</button>
         </div>
         <div className="rv-list">
-          {tab === 0
-            ? suggestions.map((s) => (
-                <div className="sg" key={s.title}>
-                  {avatar(s.who)}
-                  <div className="sx">
-                    <div className="st">{s.title}</div>
-                    <div className="smeta">
-                      {s.who} · {s.when}
-                    </div>
-                    <div className="sw2">{s.why}</div>
-                    <div className="sb">
-                      <button className="btn sm pri">Approve</button>
-                      <button className="btn sm">Dismiss</button>
-                    </div>
-                  </div>
-                </div>
-              ))
-            : activity.map((a) => (
-                <div className="sg" key={a.text}>
-                  {avatar(a.who)}
-                  <div className="sx">
-                    <div className="at">
-                      <b>{a.who}</b> {a.text}
-                    </div>
-                    <div className="smeta">{a.when}</div>
-                  </div>
-                </div>
-              ))}
+          {tab === 0 ? (
+            st.suggestions.length ? (
+              st.suggestions.map((s) => <SuggestionRow key={s.id} s={s} onHover={onHighlight} />)
+            ) : (
+              <p className="why tray-empty">Nothing to review.</p>
+            )
+          ) : st.activity.length ? (
+            st.activity.map((a) => <ActivityRow key={a.id} a={a} />)
+          ) : (
+            <p className="why tray-empty">No activity yet.</p>
+          )}
         </div>
       </div>
     </div>

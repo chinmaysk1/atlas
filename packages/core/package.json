@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./auth": "./src/auth.ts",
+    "./api": "./src/api/index.ts",
     "./placement": "./src/placement/index.ts"
   },
   "scripts": {

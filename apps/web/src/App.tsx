@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, getMe, login, logout, setup, type MeResponse } from './api';
 import { MapScreen } from './map/MapScreen';
+import { boot, shutdown, useStore } from './map/store';
+import { createClient } from '@atlas/core/api';
+import { setClient } from './data/api';
 
 function Logo() {
   return (
@@ -198,22 +201,58 @@ function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Home({ me, onSignedOut }: { me: MeResponse; onSignedOut: () => void }) {
+function Home({ username, onSignedOut, signOut }: { username: string; onSignedOut: () => void; signOut: () => Promise<void> }) {
+  const st = useStore();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    void boot();
+  }, [attempt]);
+  useEffect(() => {
+    if (st.signedOut) {
+      shutdown();
+      onSignedOut();
+    }
+  }, [st.signedOut, onSignedOut]);
   const out = async () => {
     try {
-      await logout();
+      await signOut();
     } finally {
+      shutdown();
       onSignedOut();
     }
   };
-  return <MapScreen username={me.user?.username ?? ''} onSignOut={() => void out()} />;
+  if (st.status === 'error')
+    return (
+      <Card title="Can’t load your map" subtitle="Check your connection and try again.">
+        <button
+          className="secondary"
+          onClick={() => {
+            shutdown();
+            setAttempt((a) => a + 1);
+          }}
+        >
+          Retry
+        </button>
+      </Card>
+    );
+  if (st.status !== 'ready') return <main className="stage" />;
+  return <MapScreen username={username} onSignOut={() => void out()} />;
 }
 
-/** Dev-only: `?dev` opens the map without a server, for local screenshots. Not in production builds. */
+/** Dev-only: `?dev` opens the map on an in-memory fake server, for local work. Not in production builds. */
 const devBypass = import.meta.env.DEV && new URLSearchParams(location.search).has('dev');
 
 export function App() {
-  if (devBypass) return <MapScreen username="dev" onSignOut={() => location.assign('/')} />;
+  const [ready, setReady] = useState(!devBypass);
+  useEffect(() => {
+    if (!devBypass) return;
+    void import('./data/fake').then((m) => {
+      setClient(createClient(m.createFakeFetch()));
+      setReady(true);
+    });
+  }, []);
+  if (!ready) return <main className="stage" />;
+  if (devBypass) return <Home username="dev" onSignedOut={() => location.assign('/')} signOut={async () => undefined} />;
   return <AuthedApp />;
 }
 
@@ -243,7 +282,7 @@ function AuthedApp() {
       </Card>
     );
   if (!me) return <main className="stage" />;
-  if (me.user) return <Home me={me} onSignedOut={() => void refresh()} />;
+  if (me.user) return <Home username={me.user.username} onSignedOut={() => void refresh()} signOut={() => logout().then(() => undefined)} />;
   if (me.setupRequired) return <Setup onDone={() => void refresh()} />;
   return <Login onDone={() => void refresh()} />;
 }

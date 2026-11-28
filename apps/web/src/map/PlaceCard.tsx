@@ -1,11 +1,33 @@
 // Place view B: no side sheet. Hover a scene pin for a one-line preview; click it to open a glass card
 // anchored to the pin, where you read, add and edit notes and tasks and connect them to other places.
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as RKE, type PointerEvent as RPE } from 'react';
-import { breadcrumb, entityName, world as worldData } from '../fixtures';
+// Edits save by themselves a moment after you stop typing, and every note keeps a History.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as RKE, type PointerEvent as RPE } from 'react';
+import type { Node, Revision } from '@atlas/core/api';
+import { atlas } from '../data/api';
+import { ago, due } from '../data/time';
 import type { World } from '../world/World';
 import { Icon } from './icons';
 import { Md } from './md';
-import { addItem, bindPin, editNote, editTask, findItem, getState, linkItems, linkPlaces, pinOf, snippet, useStore } from './store';
+import {
+  breadcrumb,
+  connectItems,
+  connectPlaces,
+  connectedOf,
+  createItem,
+  ensureLoaded,
+  getState,
+  itemLinks,
+  itemsOf,
+  patchItem,
+  pinLinks,
+  placeName,
+  removeItem,
+  removeLink,
+  restoreRevision,
+  saving,
+  snippet,
+  useStore,
+} from './store';
 
 export interface CardTarget {
   placeId: string;
@@ -62,15 +84,206 @@ export function PinPreview({ enabled }: { enabled: boolean }) {
     return () => cancelAnimationFrame(raf);
   }, [pin]);
   if (!pin) return null;
-  const pdef = worldData.pins.find((p) => p.id === pin);
-  const itemId = s.pinItem[pin];
-  const placeId = pdef?.placeId ?? document.querySelector<HTMLElement>(`.pin[data-pin="${pin}"]`)?.dataset.place;
-  const f = placeId && itemId ? findItem(placeId, itemId) : null;
-  if (!f) return null;
-  const line = f.kind === 'note' ? snippet(f.it.body) || 'No details yet' : f.it.done ? 'Done' : f.it.due ? `Open · due ${f.it.due}` : 'Open';
+  const node = s.nodes[pin];
+  const p = s.pins[pin];
+  if (!p) return null;
+  const line = p.type === 'note' ? snippet(node?.bodyMd ?? p.snippet) || 'No details yet' : p.done ? 'Done' : node?.dueAt ? `Open · due ${due(node.dueAt)}` : 'Open';
   return (
     <div ref={ref} className="pin-peek glass-strong" style={{ opacity: 0 }} aria-hidden="true">
       {line}
+    </div>
+  );
+}
+
+// ---------- one note or task: read, edit with autosave, history, delete ----------
+const SAVE_MS = 700;
+
+function ItemRow({ node, flash, onDone }: { node: Node; flash: boolean; onDone?: () => void }) {
+  const s = useStore();
+  const isTask = node.kind === 'task';
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(node.title);
+  const [body, setBody] = useState(node.bodyMd);
+  const [hist, setHist] = useState<Revision[] | null | 'error'>(null);
+  const [showHist, setShowHist] = useState(false);
+  const last = useRef({ title: node.title, body: node.bodyMd });
+  const live = useRef({ title, body, editing, dropped: false });
+  live.current = { title, body, editing, dropped: live.current.dropped };
+
+  // new item: start from its text
+  useEffect(() => {
+    if (!live.current.editing) {
+      setTitle(node.title);
+      setBody(node.bodyMd);
+      last.current = { title: node.title, body: node.bodyMd };
+    }
+  }, [node.id, node.title, node.bodyMd]);
+
+  const commit = useCallback(() => {
+    const l = live.current;
+    if (l.dropped) return;
+    const patch: { title?: string; bodyMd?: string } = {};
+    const t = l.title.trim() || last.current.title;
+    if (t !== last.current.title) patch.title = t;
+    if (!isTask && l.body.replace(/\s+$/, '') !== last.current.body) patch.bodyMd = l.body.replace(/\s+$/, '');
+    if (!Object.keys(patch).length) return;
+    last.current = { title: patch.title ?? last.current.title, body: patch.bodyMd ?? last.current.body };
+    patchItem(node.id, patch);
+  }, [node.id, isTask]);
+
+  // autosave: a moment after the last keystroke
+  useEffect(() => {
+    if (!editing) return;
+    const t = setTimeout(commit, SAVE_MS);
+    return () => clearTimeout(t);
+  }, [title, body, editing, commit]);
+  // closing the card (or another item taking over) saves what is typed
+  useEffect(() => () => commit(), [commit]);
+
+  const dirty = editing && (title.trim() !== last.current.title || (!isTask && body.replace(/\s+$/, '') !== last.current.body));
+  const hint = dirty || saving(s, node.id) ? 'Saving…' : 'Saved';
+
+  const finish = () => {
+    commit();
+    setEditing(false);
+    onDone?.();
+  };
+  const keys = (e: RKE) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      finish();
+    } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (e.target as HTMLElement).tagName === 'INPUT')) {
+      e.preventDefault();
+      finish();
+    }
+  };
+
+  const openHistory = async () => {
+    if (showHist) return setShowHist(false);
+    commit();
+    setShowHist(true);
+    setHist(null);
+    try {
+      setHist(await atlas.listRevisions(node.id));
+    } catch {
+      setHist('error');
+    }
+  };
+  const restore = async (r: Revision) => {
+    const res = await restoreRevision(node.id, r.id);
+    if (res) {
+      last.current = { title: res.node.title, body: res.node.bodyMd };
+      setTitle(res.node.title);
+      setBody(res.node.bodyMd);
+      setShowHist(false);
+    }
+  };
+
+  const done = node.status === 'done';
+  const meta = isTask ? (done ? '' : due(node.dueAt)) : ago(node.updatedAt);
+  const links = itemLinks(s, node.id);
+  const remove = () => {
+    live.current.dropped = true;
+    removeItem(node.id);
+  };
+
+  return (
+    <div className={`pc-row open${isTask && done ? ' done' : ''}${flash ? ' flash' : ''}`} data-item={node.id}>
+      <div className="pc-line">
+        {isTask ? (
+          <button className="cb" aria-label={done ? 'Mark open' : 'Mark done'} onClick={() => patchItem(node.id, { status: done ? 'open' : 'done' })}>
+            {done && <Icon.check />}
+          </button>
+        ) : (
+          <span className="pc-ic">
+            <Icon.note />
+          </span>
+        )}
+        {editing ? (
+          <input className="pc-title-in" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={keys} aria-label="Title" />
+        ) : (
+          <button className="pc-t" onClick={() => setEditing(true)}>
+            {node.title}
+          </button>
+        )}
+        {!editing && <span className="meta">{meta}</span>}
+      </div>
+      {!isTask && (
+        <div className="pc-body">
+          {editing ? (
+            <div className="pc-edit">
+              <textarea value={body} rows={Math.min(8, Math.max(3, body.split('\n').length + 1))} onChange={(e) => setBody(e.target.value)} onKeyDown={keys} aria-label="Note" placeholder="Write here. **bold**, *italic*, - lists" />
+            </div>
+          ) : (
+            <button className="pc-read" onClick={() => setEditing(true)} title="Click to edit">
+              <Md text={node.bodyMd} />
+            </button>
+          )}
+        </div>
+      )}
+      {links.length > 0 && (
+        <div className="pc-ilinks">
+          <Icon.link />
+          <span className="pc-il-list">
+            {links.map((l) => (
+              <span key={l.linkId} className="pc-il">
+                {l.title}
+                <button aria-label={`Remove link to ${l.title}`} title="Remove link" onClick={() => removeLink(l.linkId)}>
+                  <Icon.x />
+                </button>
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
+      <div className="pc-acts">
+        {editing ? (
+          <>
+            <span className="hint" aria-live="polite" data-saving={hint === 'Saving…' ? '1' : '0'}>
+              {hint}
+            </span>
+            <button className="btn pri" onClick={finish}>
+              Done
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="hint" aria-live="polite" data-saving={hint === 'Saving…' ? '1' : '0'}>
+              {saving(s, node.id) ? 'Saving…' : ''}
+            </span>
+            <button className={`ib${showHist ? ' on' : ''}`} aria-label="History" title="History" onClick={() => void openHistory()}>
+              <Icon.history />
+            </button>
+            <button className="ib" aria-label="Delete" title="Delete" onClick={remove}>
+              <Icon.trash />
+            </button>
+          </>
+        )}
+      </div>
+      {showHist && (
+        <div className="pc-hist" aria-label="History">
+          {hist === null && <p className="why">Loading…</p>}
+          {hist === 'error' && <p className="why">History needs a connection.</p>}
+          {Array.isArray(hist) && hist.length === 0 && <p className="why">No earlier versions.</p>}
+          {Array.isArray(hist) &&
+            hist.map((r, i) => (
+              <div className="pc-rev" key={r.id}>
+                <span className="tx">
+                  <span className="tt">{r.snapshot.title}</span>
+                  <span className="tc">
+                    {ago(r.at)} · {r.actor === 'you' ? 'You' : r.actor} · {r.reason}
+                    {snippet(r.snapshot.bodyMd) ? ` · ${snippet(r.snapshot.bodyMd).slice(0, 48)}` : ''}
+                  </span>
+                </span>
+                {i === 0 ? <span className="cur">Current</span> : (
+                  <button className="btn sm" onClick={() => void restore(r)}>
+                    Restore
+                  </button>
+                )}
+              </div>
+            ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -84,24 +297,28 @@ interface CardProps {
   onFocus: (itemId: string | null) => void;
 }
 
-type Edit = { id: string; title: string; body: string } | null;
-
 export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps) {
   const s = useStore();
-  const info = s.places[target.placeId];
+  const place = s.places[target.placeId];
   const ref = useRef<HTMLElement>(null);
-  const [edit, setEdit] = useState<Edit>(null);
   const [draft, setDraft] = useState('');
   const [kind, setKind] = useState<'note' | 'task'>('note');
   const [picker, setPicker] = useState(false);
   const [drag, setDrag] = useState<null | { x: number; y: number; over: string | null }>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const focus = target.itemId;
-  const anchorPin = pinOf(focus ?? info?.notes[0]?.id ?? info?.tasks[0]?.id ?? '');
+  const items = itemsOf(s, target.placeId);
+  // the card is about one item: the pin's (or the newest one at the place)
+  const cur = items.find((x) => x.id === focus) ?? items[0];
+  const curId = cur?.id ?? null;
+  const rest = items.filter((x) => x.id !== curId);
+  const anchorPin = curId && s.pins[curId] ? curId : (items.find((x) => s.pins[x.id])?.id ?? null);
   const hRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
-    setEdit(null);
+    void ensureLoaded(target.placeId);
+  }, [target.placeId]);
+  useEffect(() => {
     setPicker(false);
   }, [target.placeId, focus]);
   // reading shouldn't chase a slowly orbiting camera
@@ -114,7 +331,7 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
     const el = pinEl(anchorPin);
     el?.classList.add('open');
     return () => el?.classList.remove('open');
-  }, [anchorPin]);
+  }, [anchorPin, s.pins]);
 
   // follow the anchor every frame
   useLayoutEffect(() => {
@@ -162,7 +379,7 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
     let down: { x: number; y: number; inside: boolean } | null = null;
     const pd = (e: PointerEvent) => {
       const t = e.target as HTMLElement;
-      down = { x: e.clientX, y: e.clientY, inside: !!t.closest?.('.pcard, .pin, .ct-layer, .arc-chip, .settings, .tray, .search, .sdrop, .zoom, .back') };
+      down = { x: e.clientX, y: e.clientY, inside: !!t.closest?.('.pcard, .pin, .ct-layer, .arc-chip, .settings, .tray, .search, .sdrop, .zoom, .back, .toasts') };
     };
     const pu = (e: PointerEvent) => {
       if (down && !down.inside && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) onClose();
@@ -176,52 +393,20 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
     };
   }, [onClose]);
 
-  if (!info) return null;
-  const items = [...info.notes.map((n) => ({ kind: 'note' as const, n })), ...info.tasks.map((t) => ({ kind: 'task' as const, t }))];
-  const idOf = (x: (typeof items)[number]) => (x.kind === 'note' ? x.n.id : x.t.id);
-  // the card is about one item: the pin's (or the first one at the place)
-  const cur = items.find((x) => idOf(x) === focus) ?? items[0];
-  const curId = cur ? idOf(cur) : null;
-  const rest = items.filter((x) => idOf(x) !== curId);
+  if (!place) return null;
 
-  const saveEdit = () => {
-    if (!edit) return;
-    const f = findItem(target.placeId, edit.id);
-    const title = edit.title.trim() || (f?.it.title ?? '');
-    if (f?.kind === 'note') editNote(target.placeId, edit.id, { title, body: edit.body.replace(/\s+$/, '') });
-    else if (f) editTask(target.placeId, edit.id, { title });
-    const pid = pinOf(edit.id);
-    const t = pid && document.querySelector(`.pin[data-pin="${pid}"] .pin-t`);
-    if (t) t.textContent = title;
-    setEdit(null);
-  };
-  const editKeys = (e: RKE) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      setEdit(null);
-    } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (e.target as HTMLElement).tagName === 'INPUT')) {
-      e.preventDefault();
-      saveEdit();
-    }
-  };
   const add = () => {
     const title = draft.trim();
     if (!title) return;
-    const id = addItem(target.placeId, kind, title);
-    const pinId = `pin-${id}`;
-    bindPin(pinId, id);
-    world?.addPin({ id: pinId, placeId: target.placeId, title, type: kind });
+    const id = createItem({ placeId: target.placeId, kind, title });
     setDraft('');
     onFocus(id);
   };
   const connect = (to: string) => {
     if (to.startsWith('item:')) {
       const other = to.slice(5);
-      if (curId && linkItems(curId, other)) setFlash(other);
-    } else if (linkPlaces(target.placeId, to)) {
-      world?.addLink(target.placeId, to);
-      setFlash(to);
-    }
+      if (curId && connectItems(curId, other)) setFlash(other);
+    } else if (connectPlaces(target.placeId, to)) setFlash(to);
     setTimeout(() => setFlash(null), 1600);
   };
 
@@ -242,85 +427,18 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
     setDrag(null);
   };
 
-  const others = worldData.entities.filter((e) => e.kind === 'place' && e.id !== target.placeId);
-  const linked = new Set(info.connected.map((c) => c.to));
-  const itemLinks = curId ? s.pinLinks.filter((l) => l.a === curId || l.b === curId).map((l) => (l.a === curId ? l.b : l.a)) : [];
-
-  const row = (x: (typeof items)[number]) => {
-    const id = x.kind === 'note' ? x.n.id : x.t.id;
-    const open = true;
-    const title = x.kind === 'note' ? x.n.title : x.t.title;
-    const editing = edit?.id === id;
-    return (
-      <div key={id} className={`pc-row${open ? ' open' : ''}${x.kind === 'task' && x.t.done ? ' done' : ''}${flash === id ? ' flash' : ''}`} data-item={id}>
-        <div className="pc-line">
-          {x.kind === 'task' ? (
-            <button className="cb" aria-label={x.t.done ? 'Mark open' : 'Mark done'} onClick={() => editTask(target.placeId, id, { done: !x.t.done })}>
-              {x.t.done && <Icon.check />}
-            </button>
-          ) : (
-            <span className="pc-ic">
-              <Icon.note />
-            </span>
-          )}
-          {editing ? (
-            <input className="pc-title-in" autoFocus value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} onKeyDown={editKeys} aria-label="Title" />
-          ) : (
-            <button className="pc-t" onClick={() => (open ? setEdit({ id, title, body: x.kind === 'note' ? x.n.body : '' }) : onFocus(id))}>
-              {title}
-            </button>
-          )}
-          {!editing && <span className="meta">{x.kind === 'note' ? x.n.updated : x.t.done ? '' : (x.t.due ?? '')}</span>}
-        </div>
-        {open && x.kind === 'note' && (
-          <div className="pc-body">
-            {editing ? (
-              <div className="pc-edit">
-                <textarea value={edit.body} rows={Math.min(8, Math.max(3, edit.body.split('\n').length + 1))} onChange={(e) => setEdit({ ...edit, body: e.target.value })} onKeyDown={editKeys} aria-label="Note" placeholder="Write here. **bold**, *italic*, - lists" />
-                <div className="pc-edit-bar">
-                  <span className="hint">⌘↩ save · Esc cancel</span>
-                  <button className="btn" onClick={() => setEdit(null)}>
-                    Cancel
-                  </button>
-                  <button className="btn pri" onClick={saveEdit}>
-                    Save
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button className="pc-read" onClick={() => setEdit({ id, title, body: x.n.body })} title="Click to edit">
-                <Md text={x.n.body} />
-              </button>
-            )}
-          </div>
-        )}
-        {open && x.kind === 'task' && editing && (
-          <div className="pc-edit-bar task">
-            <button className="btn" onClick={() => setEdit(null)}>
-              Cancel
-            </button>
-            <button className="btn pri" onClick={saveEdit}>
-              Save
-            </button>
-          </div>
-        )}
-        {open && itemLinks.length > 0 && (
-          <div className="pc-ilinks">
-            <Icon.link />
-            {itemLinks.map((o) => findItem(target.placeId, o)?.it.title).filter(Boolean).join(', ')}
-          </div>
-        )}
-      </div>
-    );
-  };
+  const others = Object.values(s.places).filter((e) => e.kind === 'place' && e.id !== target.placeId);
+  const connected = connectedOf(s, target.placeId);
+  const linked = new Set(connected.map((c) => c.to));
+  const itemLinked = curId ? new Set(itemLinks(s, curId).map((l) => l.other)) : new Set<string>();
 
   return (
     <>
-      <section ref={ref} className={`pcard glass-strong${phone ? ' phone' : ''}`} style={{ visibility: 'hidden' }} aria-label={entityName(target.placeId)} onPointerDown={(e) => e.stopPropagation()}>
+      <section ref={ref} className={`pcard glass-strong${phone ? ' phone' : ''}`} style={{ visibility: 'hidden' }} aria-label={place.name} onPointerDown={(e) => e.stopPropagation()}>
         <header className="pc-head">
           <div className="pc-titles">
-            <h3>{entityName(target.placeId)}</h3>
-            <p>{info.subtitle}</p>
+            <h3>{place.name}</h3>
+            <p>{place.subtitle}</p>
           </div>
           <button className="x" aria-label="Close" onClick={onClose}>
             <Icon.x />
@@ -346,36 +464,30 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
                   {linked.has(e.id) && <Icon.check />}
                 </button>
               ))}
-              {curId && items.length > 1 && <div className="pc-sub">Here</div>}
+              {curId && rest.length > 0 && <div className="pc-sub">Here</div>}
               {curId &&
-                items
-                  .filter((x) => (x.kind === 'note' ? x.n.id : x.t.id) !== curId)
-                  .map((x) => {
-                    const id = x.kind === 'note' ? x.n.id : x.t.id;
-                    const done = itemLinks.includes(id);
-                    return (
-                      <button key={id} className="pc-prow" disabled={done} onClick={() => (connect(`item:${id}`), setPicker(false))}>
-                        <span className="pc-ic sm">{x.kind === 'note' ? <Icon.note /> : <Icon.task />}</span>
-                        <span className="tx">
-                          <span className="tt">{x.kind === 'note' ? x.n.title : x.t.title}</span>
-                        </span>
-                        {done && <Icon.check />}
-                      </button>
-                    );
-                  })}
+                rest.map((x) => (
+                  <button key={x.id} className="pc-prow" disabled={itemLinked.has(x.id)} onClick={() => (connect(`item:${x.id}`), setPicker(false))}>
+                    <span className="pc-ic sm">{x.kind === 'task' ? <Icon.task /> : <Icon.note />}</span>
+                    <span className="tx">
+                      <span className="tt">{x.title}</span>
+                    </span>
+                    {itemLinked.has(x.id) && <Icon.check />}
+                  </button>
+                ))}
             </div>
           </div>
         ) : (
           <>
-            <div className="pc-list">{cur ? row(cur) : <p className="pc-empty">Nothing here yet.</p>}</div>
+            <div className="pc-list">{cur ? <ItemRow key={cur.id} node={cur} flash={flash === cur.id} /> : <p className="pc-empty">{s.loaded[target.placeId] ? 'Nothing here yet.' : 'Loading…'}</p>}</div>
             {rest.length > 0 && (
               <div className="pc-more">
                 <span className="pc-more-h">{rest.length} more here</span>
                 <div className="pc-more-list">
                   {rest.map((x) => (
-                    <button key={idOf(x)} className={`pc-mini k-${x.kind}${x.kind === 'task' && x.t.done ? ' done' : ''}`} onClick={() => onFocus(idOf(x))} title={x.kind === 'note' ? x.n.title : x.t.title}>
-                      {x.kind === 'note' ? <Icon.note /> : <Icon.task />}
-                      <span>{x.kind === 'note' ? x.n.title : x.t.title}</span>
+                    <button key={x.id} className={`pc-mini k-${x.kind === 'task' ? 'task' : 'note'}${x.status === 'done' ? ' done' : ''}`} onClick={() => onFocus(x.id)} title={x.title}>
+                      {x.kind === 'task' ? <Icon.task /> : <Icon.note />}
+                      <span>{x.title}</span>
                     </button>
                   ))}
                 </div>
@@ -402,8 +514,8 @@ export function PlaceCard({ target, world, phone, onClose, onFocus }: CardProps)
             </form>
             <footer className="pc-foot">
               <div className="pc-links">
-                {info.connected.length === 0 && <span className="none">No links yet</span>}
-                {info.connected.map((c) => (
+                {connected.length === 0 && <span className="none">No links yet</span>}
+                {connected.map((c) => (
                   <span key={c.to} className={`pc-chip${flash === c.to ? ' flash' : ''}`}>
                     <i />
                     {c.label}
@@ -435,10 +547,9 @@ function targetAt(x: number, y: number, curId: string | null): string | null {
     const r = el.getBoundingClientRect();
     if (x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) return el.dataset.target!;
   }
-  const st = getState();
   let best: string | null = null, bd = 28;
   for (const el of document.querySelectorAll<HTMLElement>('.pin:not(.off):not(.open)')) {
-    const item = st.pinItem[el.dataset.pin!];
+    const item = el.dataset.pin;
     if (!item || item === curId) continue;
     const d = dotXY(el);
     const chip = (el.querySelector('.pin-card') as HTMLElement).getBoundingClientRect();
@@ -456,7 +567,8 @@ function targetAt(x: number, y: number, curId: string | null): string | null {
 /** While dragging: the line from the handle and a chip for every other place (at the screen edge if off screen). */
 function ConnectLayer({ from, to, world, placeId, curId, linked }: { from: { x: number; y: number }; to: { x: number; y: number; over: string | null }; world: World | null; placeId: string; curId: string | null; linked: Set<string> }) {
   const chips = useRef<Map<string, HTMLDivElement>>(new Map());
-  const others = worldData.entities.filter((e) => e.kind === 'place' && e.id !== placeId);
+  const s = useStore();
+  const others = Object.values(s.places).filter((e) => e.kind === 'place' && e.id !== placeId);
   useLayoutEffect(() => {
     let raf = 0;
     const tick = () => {
@@ -501,8 +613,7 @@ function ConnectLayer({ from, to, world, placeId, curId, linked }: { from: { x: 
   useEffect(() => {
     const map = document.querySelector('.map');
     map?.classList.add('connecting');
-    const st = getState();
-    const els = [...document.querySelectorAll<HTMLElement>('.pin')].filter((el) => st.pinItem[el.dataset.pin!] && st.pinItem[el.dataset.pin!] !== curId && !el.classList.contains('open'));
+    const els = [...document.querySelectorAll<HTMLElement>('.pin')].filter((el) => el.dataset.pin && el.dataset.pin !== curId && !el.classList.contains('open'));
     els.forEach((el) => el.classList.add('ct-cand'));
     return () => {
       map?.classList.remove('connecting');
@@ -511,16 +622,13 @@ function ConnectLayer({ from, to, world, placeId, curId, linked }: { from: { x: 
   }, [curId]);
   useEffect(() => {
     document.querySelectorAll('.pin.ct-over').forEach((el) => el.classList.remove('ct-over'));
-    if (to.over?.startsWith('item:')) {
-      const pid = pinOf(to.over.slice(5));
-      pinEl(pid)?.classList.add('ct-over');
-    }
+    if (to.over?.startsWith('item:')) pinEl(to.over.slice(5))?.classList.add('ct-over');
   }, [to.over]);
 
   // snap the end onto the target
   let ex = to.x, ey = to.y;
   if (to.over) {
-    const el = to.over.startsWith('item:') ? pinEl(pinOf(to.over.slice(5))) : chips.current.get(to.over);
+    const el = to.over.startsWith('item:') ? pinEl(to.over.slice(5)) : chips.current.get(to.over);
     if (el) {
       const r = el.getBoundingClientRect();
       if (to.over.startsWith('item:')) {
@@ -552,7 +660,7 @@ function ConnectLayer({ from, to, world, placeId, curId, linked }: { from: { x: 
           data-target={e.id}
         >
           <i />
-          {e.name}
+          {placeName(e.id)}
           {linked.has(e.id) && <Icon.check />}
         </div>
       ))}
@@ -564,16 +672,20 @@ function ConnectLayer({ from, to, world, placeId, curId, linked }: { from: { x: 
 /** Links between items in one place, drawn between their pins. */
 export function PinLinks() {
   const s = useStore();
+  const list = pinLinks(s);
   const ref = useRef<SVGSVGElement>(null);
+  const key = list.map((l) => l.id).join('|');
   useEffect(() => {
-    if (!s.pinLinks.length) return;
+    if (!list.length) return;
     let raf = 0;
     const tick = () => {
       const svg = ref.current;
       if (svg) {
+        const cur = pinLinks(getState());
         svg.querySelectorAll('path').forEach((p, i) => {
-          const l = s.pinLinks[i]!;
-          const a = pinEl(pinOf(l.a)), b = pinEl(pinOf(l.b));
+          const l = cur[i];
+          if (!l) return p.setAttribute('d', '');
+          const a = pinEl(l.a), b = pinEl(l.b);
           if (!pinShown(a) || !pinShown(b)) return p.setAttribute('d', '');
           const A = dotXY(a!), B = dotXY(b!);
           const lift = Math.max(24, Math.hypot(A.x - B.x, A.y - B.y) * 0.22);
@@ -584,12 +696,13 @@ export function PinLinks() {
     };
     tick();
     return () => cancelAnimationFrame(raf);
-  }, [s.pinLinks]);
-  if (!s.pinLinks.length) return null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  if (!list.length) return null;
   return (
     <svg ref={ref} className="pin-links">
-      {s.pinLinks.map((l) => (
-        <path key={l.a + l.b} />
+      {list.map((l) => (
+        <path key={l.id} />
       ))}
     </svg>
   );
