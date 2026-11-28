@@ -118,6 +118,10 @@ uniform vec4 uPadR[4];
 uniform vec3 uPadC[4];
 uniform int uNPad;
 uniform float uLift;
+uniform vec4 uDecal;
+uniform vec3 uDecalS;
+uniform vec3 uDecalC;
+uniform sampler2D uDecalTex;
 varying vec3 vW;
 varying vec3 vN;
 varying float vDepth;
@@ -125,6 +129,11 @@ varying float vH;
 varying float vAO;
 void main() {
   float rel = vH - seaLevel(vW.xz);
+  // a painted letter laid on the hillside (the P): lives in the ground shading, so it is never buried or floating
+  vec2 dd = vW.xz - uDecal.xy;
+  vec2 duv = vec2(dd.x * uDecal.z - dd.y * uDecal.w, dd.x * uDecal.w + dd.y * uDecal.z) / uDecalS.xy + .5;
+  float inDecal = step(0., duv.x) * step(duv.x, 1.) * step(0., duv.y) * step(duv.y, 1.);
+  float paint = texture2D(uDecalTex, clamp(duv, 0., 1.)).r * inDecal * uDecalS.z * smoothstep(.2, .8, rel);
   vec3 n = normalize(vN);
   float slope = 1. - n.y;
   float north = clamp(-n.z / max(length(n.xz), 1e-3), 0., 1.);
@@ -156,6 +165,7 @@ void main() {
   sh *= 1. - slope * .12;
   sh *= 1. - clamp(ao, 0., 1.) * .16 + clamp(-ao, 0., 1.) * .06;
   col *= sh;
+  col = mix(col, uDecalC * mix(1., sh, .35), paint);
   // dark palettes lift the land a little, like moonlight
   col = mix(col, col * 1.3 + vec3(.012, .018, .028), uLift);
   // water: an antialiased waterline on the contour, shallows from the real sea floor
@@ -232,6 +242,10 @@ export class Terrain {
       uPadC: { value: Array.from({ length: 4 }, () => new THREE.Color()) },
       uNPad: { value: 0 },
       uLift: { value: 0 },
+      uDecal: { value: new THREE.Vector4(0, 0, 1, 0) },
+      uDecalS: { value: new THREE.Vector3(1, 1, 0) },
+      uDecalC: { value: new THREE.Color('#ffffff') },
+      uDecalTex: { value: null as THREE.Texture | null },
     };
     this.material = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG });
     this.material.side = THREE.DoubleSide;
@@ -337,6 +351,18 @@ export class Terrain {
       (u.uPadC!.value as THREE.Color[])[i]!.copy(p.color);
     });
     u.uNPad!.value = Math.min(4, pads.length);
+  }
+
+  /**
+   * A mask texture laid on the ground: centered at x/z, w x d meters, turned by rot (same sense as
+   * an object's rotation.y; the texture's top row is local -Z). alpha 0 hides it.
+   */
+  setDecal(tex: THREE.Texture | null, x: number, z: number, w: number, d: number, rot: number, alpha: number, color?: THREE.Color) {
+    const u = this.material.uniforms;
+    u.uDecalTex!.value = tex;
+    (u.uDecal!.value as THREE.Vector4).set(x, z, Math.cos(rot), Math.sin(rot));
+    (u.uDecalS!.value as THREE.Vector3).set(w, d, tex ? alpha : 0);
+    if (color) (u.uDecalC!.value as THREE.Color).copy(color);
   }
 
   setHover(x: number, z: number, r: number, amt: number, tint: string) {
