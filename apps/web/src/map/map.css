@@ -1,4 +1,4 @@
-/* Map screen. Sizes follow docs/design/prototype/map.css (Mac-app scale). */
+/* Map screen. Sizes follow docs/design/prototype/map.css (Mac-app scale); the HUD is ~15% larger since the P1 review. */
 .map {
   --fg: #1d1d1f;
   --mute: #6e6e73;
@@ -84,17 +84,18 @@
   position: absolute;
   top: max(16px, env(safe-area-inset-top));
   left: 16px;
-  width: 300px;
-  height: 36px;
+  width: 344px;
+  height: 42px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
+  gap: 9px;
+  padding: 0 14px;
+  border-radius: 13px !important;
   z-index: 30;
 }
 .search svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   flex: none;
   color: var(--mute);
 }
@@ -105,7 +106,7 @@
   background: none;
   outline: none;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--fg);
   user-select: text;
 }
@@ -114,9 +115,9 @@
 }
 .sdrop {
   position: absolute;
-  top: calc(max(16px, env(safe-area-inset-top)) + 42px);
+  top: calc(max(16px, env(safe-area-inset-top)) + 48px);
   left: 16px;
-  width: 300px;
+  width: 344px;
   padding: 5px;
   z-index: 31;
   animation: pop 0.16s ease-out;
@@ -211,46 +212,46 @@
 /* back chip */
 .back {
   position: absolute;
-  top: calc(max(16px, env(safe-area-inset-top)) + 44px);
+  top: calc(max(16px, env(safe-area-inset-top)) + 50px);
   left: 16px;
-  height: 26px;
-  padding: 0 10px 0 8px;
+  height: 30px;
+  padding: 0 12px 0 10px;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   font-weight: 500;
-  font-size: 12px;
-  border-radius: 13px !important;
+  font-size: 13px;
+  border-radius: 15px !important;
   cursor: pointer;
   z-index: 20;
   transition: left 0.3s, top 0.3s;
   animation: pop 0.2s ease-out;
 }
 .back svg {
-  width: 6px;
-  height: 10px;
+  width: 7px;
+  height: 12px;
   color: var(--accent);
 }
 .map.sheet-open:not(.phone) .back {
   left: 368px;
-  top: calc(max(16px, env(safe-area-inset-top)) + 48px);
+  top: calc(max(16px, env(safe-area-inset-top)) + 56px);
 }
 
 /* square buttons */
 .sq {
-  width: 32px;
-  height: 32px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   display: grid;
   place-items: center;
   cursor: pointer;
   color: var(--ctl) !important;
-  border-radius: 10px !important;
+  border-radius: 11px !important;
   position: relative;
 }
 .sq svg {
-  width: 17px;
-  height: 17px;
+  width: 19px;
+  height: 19px;
 }
 .open > .sq {
   color: var(--accent) !important;
@@ -261,17 +262,17 @@
   position: absolute;
   right: 16px;
   bottom: max(16px, env(safe-area-inset-bottom));
-  width: 32px;
+  width: 38px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   z-index: 20;
   transition: bottom 0.3s;
 }
 .compass {
-  width: 32px;
-  height: 32px;
+  width: 38px;
+  height: 38px;
   border-radius: 50% !important;
   padding: 0;
   display: grid;
@@ -280,24 +281,24 @@
 }
 .needle {
   display: grid;
-  width: 20px;
-  height: 20px;
+  width: 23px;
+  height: 23px;
 }
 .needle svg {
-  width: 20px;
-  height: 20px;
+  width: 23px;
+  height: 23px;
 }
 .zpill {
-  width: 32px;
-  border-radius: 10px !important;
+  width: 38px;
+  border-radius: 11px !important;
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 .zpill button {
   all: unset;
-  width: 32px;
-  height: 32px;
+  width: 38px;
+  height: 36px;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -307,11 +308,11 @@
   background: rgba(127, 127, 127, 0.08);
 }
 .zpill svg {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
 }
 .zpill hr {
-  margin: 0 7px;
+  margin: 0 8px;
   border: 0;
   height: 0.5px;
   background: var(--hair);
@@ -328,21 +329,21 @@
   position: absolute;
   top: -5px;
   right: -5px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
   background: #ff3b30;
   color: #fff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  line-height: 16px;
+  line-height: 18px;
   text-align: center;
   box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.95);
 }
 .tray .panel {
   position: absolute;
-  top: 40px;
+  top: 46px;
   right: 0;
   width: 340px;
   display: flex;
@@ -466,8 +467,8 @@
 .settings .panel {
   position: absolute;
   left: 0;
-  bottom: 40px;
-  width: 244px;
+  bottom: 46px;
+  width: 256px;
   padding: 6px 0 10px;
   transform-origin: bottom left;
 }
@@ -571,10 +572,10 @@
 /* sheet */
 .sheet {
   position: absolute;
-  top: calc(max(16px, env(safe-area-inset-top)) + 48px);
+  top: calc(max(16px, env(safe-area-inset-top)) + 56px);
   left: 16px;
   width: 340px;
-  max-height: calc(100% - 96px);
+  max-height: calc(100% - 104px);
   z-index: 22;
   display: flex;
   flex-direction: column;
@@ -1071,17 +1072,61 @@
     left: 16px;
   }
   .search {
-    height: 40px;
-    border-radius: 12px !important;
+    height: 46px;
+    border-radius: 14px !important;
   }
   .search input {
-    font-size: 16px;
+    font-size: 17px;
+  }
+  .search svg {
+    width: 17px;
+    height: 17px;
+  }
+  .sdrop {
+    top: calc(max(16px, env(safe-area-inset-top)) + 52px);
   }
   .back {
-    top: calc(max(16px, env(safe-area-inset-top)) + 48px);
+    top: calc(max(16px, env(safe-area-inset-top)) + 56px);
+    height: 32px;
+    font-size: 14px;
+    border-radius: 16px !important;
   }
   .tray {
-    top: calc(max(16px, env(safe-area-inset-top)) + 48px);
+    top: calc(max(16px, env(safe-area-inset-top)) + 56px);
+  }
+  .sq,
+  .compass {
+    width: 42px;
+    height: 42px;
+  }
+  .sq {
+    border-radius: 12px !important;
+  }
+  .sq svg {
+    width: 20px;
+    height: 20px;
+  }
+  .zoom,
+  .zpill,
+  .zpill button {
+    width: 42px;
+  }
+  .zpill {
+    border-radius: 12px !important;
+  }
+  .zpill button {
+    height: 40px;
+  }
+  .needle,
+  .needle svg {
+    width: 25px;
+    height: 25px;
+  }
+  .tray .panel {
+    top: 50px;
+  }
+  .settings .panel {
+    bottom: 50px;
   }
   .tray .panel {
     width: min(340px, calc(100vw - 32px));
@@ -1137,7 +1182,9 @@
     line-height: 28px;
   }
   .map.sheet-open .zoom,
-  .map.sheet-open .settings {
+  .map.sheet-open .settings,
+  .map.card-open .zoom,
+  .map.card-open .settings {
     opacity: 0;
     pointer-events: none;
   }

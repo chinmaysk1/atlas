@@ -79,6 +79,12 @@ export const Icon = {
       <path d="M10 17.5l3-7.5h-6z" fill="#aeaeb2" />
     </svg>
   ),
+  link: () => (
+    <svg viewBox="0 0 16 16" {...P} strokeWidth={1.6}>
+      <path d="M6.9 9.1a2.9 2.9 0 0 0 4.1 0l2.2-2.2a2.9 2.9 0 0 0-4.1-4.1l-.9.9" />
+      <path d="M9.1 6.9a2.9 2.9 0 0 0-4.1 0L2.8 9.1a2.9 2.9 0 0 0 4.1 4.1l.9-.9" />
+    </svg>
+  ),
   info: () => (
     <svg viewBox="0 0 16 16" {...P} strokeWidth={1.4}>
       <circle cx="8" cy="8" r="6.2" />
