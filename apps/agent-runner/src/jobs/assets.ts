@@ -29,11 +29,16 @@ export const ASSET_TOOLS = [
   'Glob',
   'Grep',
   'Bash(atlas-asset:*)',
+  'Bash(atlas-asset check)',
   'mcp__atlas__get_node',
   'mcp__atlas__get_context',
   'mcp__atlas__search',
   'mcp__atlas__get_style_guide',
 ];
+
+export const TOOLS_HINT =
+  'Reminder: create and change files ONLY with the Write/Edit tools (never shell redirects or heredocs); the only shell command you may run is exactly `atlas-asset check` on its own (no cd, ;, &&, pipes or redirects). If a shell command is denied, do not stop: keep going with Write/Edit and the bare `atlas-asset check`. To look at preview.png use the Read tool.';
+const DENIED = /permission|denied|not allowed|blocked/i;
 
 /** Builds + checks <dir>/model.ts in a child process (agent code never runs inside the runner itself). */
 export function buildInChild(dir: string, timeoutMs = 120_000): Promise<BuildReport | null> {
@@ -124,7 +129,7 @@ async function attempt(ctx: JobContext, job: AssetJob, n: number, feedback: stri
     dir,
     feedback: feedback ? `\n## Your previous attempt failed\n${feedback}\nFix these problems this time.\n` : '',
   });
-  const r = await ctx.invoke({ prompt: text, cwd: dir, allowedTools: ASSET_TOOLS, addDirs: [config.worldDir] });
+  const r = await ctx.invoke({ prompt: text, cwd: dir, allowedTools: ASSET_TOOLS, addDirs: [config.worldDir], tier: ctx.tierFor() });
   if (!r.ok) ctx.log(`the CLI did not finish cleanly (code ${r.code}${r.timedOut ? ', timed out' : ''}); checking what it wrote anyway`);
   const report = await buildInChild(dir);
   if (!report) {
@@ -133,7 +138,7 @@ async function attempt(ctx: JobContext, job: AssetJob, n: number, feedback: stri
   }
   if (!report.pass) return { ok: false, error: report.failures.join('; ') };
   const review = readSelfReview(dir);
-  if (!review.ok) return { ok: false, error: review.problem };
+  if (!review.ok) return { ok: false, error: review.problem + (/missing/.test(review.problem) || DENIED.test(r.output) ? ` ${TOOLS_HINT}` : '') };
   return { ok: true, report, dir };
 }
 

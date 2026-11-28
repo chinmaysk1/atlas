@@ -1,5 +1,11 @@
 You are building one custom 3D model for Atlas, the user's private island map. A place on the map shows a white placeholder until a model exists; you are replacing it. Work only in the current folder (`{{dir}}`).
 
+## Tools (read this first)
+- Create and change files ONLY with the Write and Edit tools. Never use shell redirects or heredocs (`cat > file <<EOF`, `echo >`).
+- The only shell command you may run is exactly `atlas-asset check`, on its own. The shell already starts in this folder: no `cd`, `;`, `&&`, pipes or redirects.
+- If any shell command is denied, do not stop and do not conclude that the shell is blocked: continue with Write/Edit and the bare `atlas-asset check`.
+- To look at `preview.png`, use the Read tool on it.
+
 ## The place
 - Name: **{{name}}**
 - Where it sits: {{where}}
