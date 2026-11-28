@@ -4,6 +4,8 @@
 Branch `p5-runner` (from `main` at 8b6f2c1). The agent runner is built and tested against a fake CLI; real logins, deploy and real CLI runs are the overseer's (steps below).
 
 ### Resume point
+**2026-11-28: Claude Code only.** The user's org does not allow Codex, so it is never logged in. Compose sets `RUNNER_CLI_<JOB>=claude` for all four jobs (override in `.env`, e.g. `claude,codex`, to bring Codex back). Step 4 below is skipped. A login failure no longer counts against the daily cap.
+
 Nothing half-done. Next: overseer merge + deploy, mint the token, the two logins, then the hand-triggered gate runs (section "Gate").
 
 ### What exists

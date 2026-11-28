@@ -82,6 +82,11 @@ services:
       TZ: ${RUNNER_TZ:-America/Los_Angeles}
       RUNNER_DAILY_CAP: ${RUNNER_DAILY_CAP:-12}
       RUNNER_DISABLE: ${RUNNER_DISABLE:-}
+      # Claude Code only: the user's org does not allow Codex (2026-11-28). Set e.g. "claude,codex" to bring it back.
+      RUNNER_CLI_ASSETS: ${RUNNER_CLI_ASSETS:-claude}
+      RUNNER_CLI_CANVAS: ${RUNNER_CLI_CANVAS:-claude}
+      RUNNER_CLI_EXTRACT: ${RUNNER_CLI_EXTRACT:-claude}
+      RUNNER_CLI_LINKS: ${RUNNER_CLI_LINKS:-claude}
       RUNNER_CODEX_SANDBOX: ${RUNNER_CODEX_SANDBOX:-workspace-write}
       CANVAS_BASE_URL: ${CANVAS_BASE_URL:-}
       CANVAS_COOKIES_FILE: /canvas/cookies.json

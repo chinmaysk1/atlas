@@ -167,6 +167,19 @@ describe('runner: cap, back-off, fallback (fake CLI)', () => {
     expect(t.status.read().backoff.claude).toBeUndefined();
   });
 
+  it('a login problem backs off for 2 h but does not use up the daily cap', async () => {
+    const t = setup({ order: { assets: ['claude'], canvas: ['claude'], extract: ['claude'], links: ['claude'] } });
+    t.script({ steps: [{ print: 'Not logged in · Please run /login' }, { exit: 1 }] });
+    const now = new Date('2026-11-28T10:00:00Z');
+    const r = await runJob('canvas', { config: t.cfg, status: t.status, jobs: jobs(invokeOnce()), connect: stubAtlas, now: () => now, log: () => {} });
+    expect(r.result).toBe('limited');
+    const s = t.status.read();
+    expect(s.backoff.claude?.reason).toMatch(/^auth/);
+    expect(Date.parse(s.backoff.claude!.until) - now.getTime()).toBe(2 * 3600_000);
+    expect(s.cap.used).toBe(0);
+    expect(s.jobs.canvas).toMatchObject({ cliRuns: 1 });
+  });
+
   it('the daily cap stops further CLI runs until the next day', async () => {
     const t = setup({ dailyCap: 2 });
     t.status = new StatusStore(t.cfg.stateDir, 2);

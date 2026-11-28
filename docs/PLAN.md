@@ -243,7 +243,7 @@ Unit-test the engine with a fixture table: "Blind-test the new voice clips" → 
 
 1. ~~Approve the P1 look slice~~ Approved 2026-11-27 (place view B).
 2. Create the Atlas account (own username + password) with the one-time setup code the overseer provides.
-3. Approve the one-time Claude Code + Codex CLI logins on the VM (the agent starts them; the user clicks approve).
+3. ~~Approve the one-time CLI logins on the VM~~ Done 2026-11-28: Claude Code signed in (`claude setup-token`). Codex skipped: the user's org does not allow it; the runner uses Claude only.
 4. If the Oracle security list blocks Atlas's ports and the agent can't open it via CLI: open them in the Oracle Cloud console (the agent will give exact steps).
 5. Add Atlas to the iPhone home screen (Safari → Share → Add to Home Screen).
 6. Review the first import batch in the review queue.

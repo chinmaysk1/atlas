@@ -141,6 +141,8 @@ export async function runJob(name: JobName, deps: RunnerDeps): Promise<{ result:
             let until = '';
             status.update((st) => {
               until = recordLimit(st, cli, hit, now(), config.backoffBaseMs, config.backoffMaxMs).toISOString();
+              // a CLI that is not logged in spent no quota: give the cap run back
+              if (hit.kind === 'auth') st.cap.used = Math.max(0, st.cap.used - 1);
             });
             log(`${cli} hit a ${hit.kind === 'auth' ? 'login problem' : 'usage limit'}; backing off until ${until}`, { line: hit.line });
             continue; // the next allowed CLI, if any
