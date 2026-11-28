@@ -26,7 +26,10 @@ test('setup, stay signed in, sign out, sign in', async ({ page }, info) => {
     await expect(page.getByRole('tab', { name: 'Side sheet' })).toBeVisible();
   };
   await page.goto('/');
-  const needsSetup = await page.getByRole('heading', { name: 'Create your account' }).isVisible();
+  // isVisible() doesn't wait: wait until the app has rendered one of the two screens, then branch.
+  const setupHeading = page.getByRole('heading', { name: 'Create your account' });
+  await expect(setupHeading.or(page.getByRole('heading', { name: 'Atlas' }))).toBeVisible();
+  const needsSetup = await setupHeading.isVisible();
 
   if (needsSetup) {
     await shot('setup');
