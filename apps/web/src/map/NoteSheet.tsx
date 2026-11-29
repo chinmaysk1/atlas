@@ -14,7 +14,9 @@ import { Icon4 } from './ui4/icons';
 import { openMenu, type MenuItem } from './ui4/overlay';
 import { pickerAt } from './ui6/Picker';
 import { Attachments, useFileDrop, type AttachFocus } from './ui6/Attachments';
+import { Locations } from './ui6/Locations';
 import { dateToIso, dateValue } from './ui6/place';
+import { Icon6 } from './ui6/icons';
 
 const SAVE_MS = 700;
 
@@ -58,6 +60,7 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
   const [editing, setEditing] = useState(false);
   const [hist, setHist] = useState<Revision[] | null | 'error'>(null);
   const [showHist, setShowHist] = useState(false);
+  const [addingLoc, setAddingLoc] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const last = useRef({ title: node.title, body: node.bodyMd });
   const live = useRef({ title, body, dropped: false });
@@ -132,6 +135,7 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
     { label: 'Rename', icon: <Icon4.pencil />, run: rename },
     { label: 'Move to…', icon: <Icon.move />, run: () => pickerAt('move', node.id, el) },
     { label: 'Connect to…', icon: <Icon.link />, run: () => pickerAt('connect', node.id, el) },
+    { label: 'Add location', icon: <Icon6.folder />, run: () => setAddingLoc(true) },
     { label: 'History', icon: <Icon.history />, run: () => void openHistory() },
     { label: 'Delete', icon: <Icon.trash />, danger: true, run: remove },
   ];
@@ -192,7 +196,7 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
         <button
           className="ns-ib"
           aria-label={`More for “${node.title}”`}
-          title="Rename, move, connect, history, delete"
+          title="Rename, move, connect, add location, history, delete"
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             openMenu(r.left, r.bottom + 4, menuItems(e.currentTarget), node.title);
@@ -275,6 +279,7 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
             </div>
           )}
         </div>
+        <Locations key={'loc:' + node.id} nodeId={node.id} adding={addingLoc} onFormClosed={() => setAddingLoc(false)} />
         <Attachments nodeId={node.id} focus={focus} />
         <div className="ns-sec">
           <div className="ns-sec-h">

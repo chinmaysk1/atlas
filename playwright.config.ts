@@ -26,7 +26,7 @@ export default defineConfig({
     // UI4: the user's browser. Desktop Firefox for the world specs (GPU prefs as in apps/web/scripts/ui4-browsers.mjs)
     {
       name: 'firefox',
-      testMatch: /ui(4-(world|panels)|5|6|6-api|6b)\.spec/,
+      testMatch: /(ui(4-(world|panels)|5|6|6-api|6b)|locations)\.spec/,
       use: {
         browserName: 'firefox',
         viewport: { width: 1440, height: 900 },

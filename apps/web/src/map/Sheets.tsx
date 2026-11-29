@@ -19,6 +19,7 @@ import { openMenu, renameAtSheet } from './ui4/overlay';
 import { placeMenuItems } from './ui6/actions';
 import { pickerAt } from './ui6/Picker';
 import { Icon6 } from './ui6/icons';
+import { Locations } from './ui6/Locations';
 import { usePulse } from './ui4/focus';
 // ---- ui4-world: drag-to-link (edge chips, Esc cancels) lives in map/drag/linkDrag.tsx
 import { dropTarget, LinkDragLayer, useDragCancel, type LinkDrag as Drag } from './drag/linkDrag';
@@ -317,17 +318,18 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
         <button
           className="sh-ib"
           aria-label={`More for ${p.name}`}
-          title="Add, rename, move, connect, delete"
+          title="Add, location, rename, move, connect, delete"
           onClick={(e) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
             const el = e.currentTarget;
-            openMenu(r.left, r.bottom + 4, placeMenuItems(id, { rename: () => renameAtSheet(id), move: () => onMove(id), add: () => (onAdd ? onAdd(id) : setAdding(true)), connect: () => pickerAt('connect', id, el) }), p.name);
+            openMenu(r.left, r.bottom + 4, placeMenuItems(id, { rename: () => renameAtSheet(id), move: () => onMove(id), add: () => (onAdd ? onAdd(id) : setAdding(true)), connect: () => pickerAt('connect', id, el), el }), p.name);
           }}
         >
           <Icon4.more />
         </button>
       </header>
       {p.placeholder && <p className="sh-cap">Model coming on the next agent run</p>}
+      <Locations nodeId={id} compact />
       <div className="sh-list">
         {items.length === 0 && !adding && <p className="sh-empty">{s.loaded[id] ? 'Nothing here yet.' : 'Loading…'}</p>}
         {items.map((n) => {

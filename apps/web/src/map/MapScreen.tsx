@@ -20,6 +20,7 @@ import { Ui4Overlays } from './ui4/Overlays';
 import { applyIsland, useLook } from './ui4/look';
 import { focusItem } from './ui4/focus';
 import { Picker } from './ui6/Picker';
+import { LocationsPopover } from './ui6/Locations';
 import { UndoBar } from './ui6/UndoBar';
 import { placeMenuAt, setPlaceActions } from './ui6/actions';
 import { openMenu } from './ui4/overlay';
@@ -460,6 +461,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       <Toasts />
       <Ui4Overlays />
       <Picker />
+      <LocationsPopover />
       <UndoBar />
       <div className="zoom">
         <button className="glass compass" aria-label="Reset to north" title="Reset to north" onClick={() => worldRef.current?.resetNorth()}>

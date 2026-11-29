@@ -6,7 +6,10 @@ import { ago } from '../data/time';
 import { Icon } from './icons';
 import { CloseX } from './ui4/CloseX';
 import { usePresence } from './ui4/presence';
-import { approveSuggestion, dismissSuggestion, loadActivity, loadSuggestions, restoreFromActivity, undoActivity, useStore } from './store';
+import { approveSuggestion, dismissSuggestion, loadActivity, loadSuggestions, restoreFromActivity, setSuggestionLocations, undoActivity, useStore } from './store';
+import { guessLocationKind, locationName } from '@atlas/core/api';
+import { Icon4 } from './ui4/icons';
+import { KindIcon, LocationForm } from './ui6/Locations';
 
 const who = (a: string) => (a === 'you' ? 'You' : a);
 /** A plain verb for what an agent's suggestion would do (the server also fills the title). */
@@ -50,6 +53,7 @@ function SuggestionRow({ s, onHover, onFocus }: { s: Suggestion; onHover: (place
           {s.sourceRef ? ` · ${s.sourceRef}` : ''}
         </div>
         <div className="sw2">{s.reason}</div>
+        <SuggestionLocations s={s} />
         <div className="sb">
           <button className="btn sm pri" disabled={busy} onClick={() => void approve()}>
             Approve
@@ -59,6 +63,42 @@ function SuggestionRow({ s, onHover, onFocus }: { s: Suggestion; onHover: (place
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** LOCATIONS: the folder (or file/link) a suggestion would set, editable before approving. */
+function SuggestionLocations({ s }: { s: Suggestion }) {
+  const [editing, setEditing] = useState<number | null>(null);
+  const raw = s.op.op === 'create_node' ? s.op.node.locations : s.op.op === 'update_node' ? s.op.patch.locations : undefined;
+  if (!raw?.length) return null;
+  const list = raw.map((l) => ({ kind: l.kind ?? guessLocationKind(l.value), value: l.value, label: l.label ?? null }));
+  const save = (next: typeof list) => void setSuggestionLocations(s.id, next).then((ok) => ok && setEditing(null));
+  return (
+    <div className="sg-locs" aria-label="Location">
+      {list.map((l, i) =>
+        editing === i ? (
+          <LocationForm key={i} initial={l} onCancel={() => setEditing(null)} onSave={(v) => save(list.map((x, j) => (j === i ? v : x)))} />
+        ) : (
+          <div key={i} className="loc-row" data-kind={l.kind}>
+            <span className="ic" aria-hidden="true">
+              <KindIcon kind={l.kind} />
+            </span>
+            <span className="tx">
+              <span className="tt" title={l.value}>
+                {locationName(l)}
+              </span>
+              <span className="tc path">{l.value}</span>
+            </span>
+            <button className="ib" aria-label={`Edit location ${locationName(l)}`} title="Edit before approving" onClick={() => setEditing(i)}>
+              <Icon4.pencil />
+            </button>
+            <button className="ib" aria-label={`Remove location ${locationName(l)}`} title="Leave it out" onClick={() => save(list.filter((_, j) => j !== i))}>
+              <Icon.trash />
+            </button>
+          </div>
+        ),
+      )}
     </div>
   );
 }

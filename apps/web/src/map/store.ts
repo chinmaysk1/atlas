@@ -9,6 +9,7 @@ import {
   type Activity,
   type Attachment,
   type Link,
+  type Location,
   type Node,
   type NodeKind,
   type NodeRef,
@@ -294,7 +295,9 @@ function onEvent(e: SseEvent) {
   } else if (e.type === 'suggestion') {
     set((s) => {
       const rest = s.suggestions.filter((x) => x.id !== e.suggestion.id);
-      const suggestions = e.op === 'created' ? [e.suggestion, ...rest] : rest;
+      // LOCATIONS: an edited suggestion keeps its spot in the list
+      const suggestions =
+        e.op === 'updated' ? s.suggestions.map((x) => (x.id === e.suggestion.id ? e.suggestion : x)) : e.op === 'created' ? [e.suggestion, ...rest] : rest;
       return { ...s, suggestions, pendingCount: suggestions.length };
     });
     if (e.op === 'approved') scheduleRefresh();
@@ -670,6 +673,59 @@ export function patchItem(id: string, patch: ItemPatch) {
   // typing in a note autosaves every pause; a run of those is one "edit"
   const key = patch.status === undefined && patch.dueAt === undefined ? `edit:${id}` : undefined;
   record({ label, key, undo: () => rawPatch(id, before), redo: () => rawPatch(id, patch) });
+}
+
+/* ------------------------------------------------------------------ LOCATIONS */
+
+/** A node's folders/files/links: from its node when loaded, else from the map place. */
+export function locationsOf(s: State, id: string): Location[] {
+  return s.nodes[id]?.locations ?? s.places[id]?.locations ?? [];
+}
+
+function rawLocations(id: string, list: Location[]) {
+  set((s) => {
+    let next = s;
+    const n = s.nodes[id];
+    if (n) next = putNode(next, { ...n, locations: list, updatedAt: now() });
+    const p = next.places[id];
+    if (p) next = { ...next, places: { ...next.places, [id]: { ...p, locations: list } } };
+    return next;
+  });
+  send({ opId: opId(), op: 'update_node', id, patch: { locations: list.map((l) => ({ id: l.id, kind: l.kind, value: l.value, label: l.label })) } });
+}
+
+/** Replace a node's locations (add / edit / remove all come through here); one undo step. */
+export function setLocations(id: string, next: Location[], label: string) {
+  const before = locationsOf(state, id);
+  rawLocations(id, next);
+  record({ label, undo: () => rawLocations(id, before), redo: () => rawLocations(id, next) });
+}
+
+export function addLocation(id: string, loc: Omit<Location, 'id'>) {
+  setLocations(id, [...locationsOf(state, id), { ...loc, id: uuid() }], `add a location to ${q(nodeTitle(id))}`);
+}
+export function editLocation(id: string, loc: Location) {
+  setLocations(id, locationsOf(state, id).map((l) => (l.id === loc.id ? loc : l)), `edit a location of ${q(nodeTitle(id))}`);
+}
+export function removeLocation(id: string, locId: string) {
+  const title = nodeTitle(id);
+  const next = locationsOf(state, id).filter((l) => l.id !== locId);
+  const before = locationsOf(state, id);
+  rawLocations(id, next);
+  const e = record({ label: `remove a location from ${q(title)}`, undo: () => rawLocations(id, before), redo: () => rawLocations(id, next) });
+  undoToast(`Removed a location from ${q(title)}`, e);
+}
+
+/** LOCATIONS: change the locations a pending suggestion would set (e.g. the folder of a proposed project). */
+export async function setSuggestionLocations(id: string, list: { kind: Location['kind']; value: string; label: string | null }[]) {
+  try {
+    const s = await atlas.setSuggestionLocations(id, list);
+    set((st) => ({ ...st, suggestions: st.suggestions.map((x) => (x.id === id ? s : x)) }));
+    return true;
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : 'Could not save that location', { tone: 'error' });
+    return false;
+  }
 }
 
 export function removeItem(id: string) {
