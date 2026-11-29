@@ -14,6 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@atlas/core": "workspace:*",
     "@atlas/world": "workspace:*",
     "@gltf-transform/core": "^4.5.1",
     "@gltf-transform/extensions": "^4.5.1",
@@ -24,7 +25,6 @@
     "tsx": "^4.19.2"
   },
   "devDependencies": {
-    "@atlas/core": "workspace:*",
     "@atlas/server": "workspace:*",
     "@hono/node-server": "^1.13.7",
     "@types/node": "^22.10.5",

@@ -288,6 +288,7 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     health: () => call('health'),
     /** UI6: attachment storage use and the 5 GB warning flag (from the health response). */
     storage: async (): Promise<StorageInfo | null> => (await call('health')).storage ?? null,
+    importStatus: () => call('importStatus'),
     me,
     setup: (body: { setupCode: string; username: string; password: string }) => call('setup', { body }),
     login: async (body: { username: string; password: string }) => {

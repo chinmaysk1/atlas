@@ -253,6 +253,47 @@ export const storageInfo = z.object({
 });
 export type StorageInfo = z.infer<typeof storageInfo>;
 
+export const IMPORT_REQUEST_BYTES = 256 * 1024;
+export const IMPORT_BATCH_LIMIT = 40;
+const importId = z.string().regex(/^[0-9a-f]{64}$/);
+const importText = (max: number) => z.string().max(max).refine((s) => !s.includes('\u0000'), 'Invalid text');
+export const importExcerpt = z.object({
+  id: importId,
+  tool: z.enum(['codex', 'claude']),
+  sessionId: z.string().regex(/^[\w-]{1,128}$/),
+  at: isoDate,
+  project: importText(200),
+  role: z.enum(['user', 'assistant']),
+  text: importText(2048).refine((s) => s.trim().length > 0 && new TextEncoder().encode(s).length <= 2048, 'Use 1–2048 bytes of text'),
+}).strict();
+export type ImportExcerpt = z.infer<typeof importExcerpt>;
+export const importBatch = z.object({ excerpts: z.array(importExcerpt).min(1).max(IMPORT_BATCH_LIMIT) }).strict();
+export const importReceipt = z.object({ accepted: z.number().int().nonnegative(), duplicates: z.number().int().nonnegative() });
+export const importStatus = z.object({
+  lastImportedAt: isoDate.nullable(),
+  received: z.number().int().nonnegative(),
+  pending: z.number().int().nonnegative(),
+  proposed: z.number().int().nonnegative(),
+});
+export type ImportStatus = z.infer<typeof importStatus>;
+
+export const importCandidate = z.object({
+  excerptId: importId,
+  kind: z.enum(['project', 'task', 'decision']),
+  parentId: uuid.nullable(),
+  title: importText(300).transform((s) => s.trim()).refine(Boolean),
+  bodyMd: importText(2000),
+  reason: importText(500).transform((s) => s.trim()).refine(Boolean),
+}).strict();
+export type ImportCandidate = z.infer<typeof importCandidate>;
+export const importCandidates = z.array(importCandidate).max(15);
+export const importClaim = z.object({ limit: z.number().int().min(1).max(IMPORT_BATCH_LIMIT).default(IMPORT_BATCH_LIMIT) }).strict();
+export const importLease = z.object({ claimId: uuid }).strict();
+export const importAck = importLease.extend({ candidates: importCandidates });
+const importTarget = z.object({ id: uuid, kind: z.string(), title: z.string(), parentId: uuid.nullable() });
+export const importClaimResult = z.object({ claimId: uuid.nullable(), excerpts: z.array(importExcerpt), targets: z.array(importTarget) });
+export type ImportClaimResult = z.infer<typeof importClaimResult>;
+
 /** A search that found nothing (kept so meaning-based search can be judged from real misses). */
 export const searchMiss = z.object({ id: uuid, query: z.string(), actor, at: isoDate });
 export type SearchMiss = z.infer<typeof searchMiss>;
@@ -291,6 +332,7 @@ export const sourceInput = z.object({
   path: z.string().max(500).nullish(),
   excerpt: z.string().max(2000).nullish(),
   url: z.string().max(1000).nullish(),
+  at: isoDate.optional(),
 });
 export type SourceInput = z.input<typeof sourceInput>;
 
@@ -754,7 +796,7 @@ export type ErrorResponse = z.infer<typeof errorResponse>;
 
 /* ------------------------------------------------------------------ MCP tokens (P4) */
 
-export const tokenScope = z.enum(['full', 'propose']);
+export const tokenScope = z.enum(['full', 'propose', 'import']);
 export type TokenScope = z.infer<typeof tokenScope>;
 export const tokenInfo = z.object({
   id: uuid,
@@ -1047,6 +1089,12 @@ export const routes = {
   /* settings */
   getSettings: { method: 'GET', path: '/settings', auth: true, csrf: false, res: settings },
   putSettings: { method: 'PUT', path: '/settings', auth: true, csrf: true, body: settingsPatch, res: settings },
+  importStatus: { method: 'GET', path: '/import/status', auth: true, csrf: false, res: importStatus },
+  /* Bearer-only importer and runner routes. They use their own scope guards. */
+  importUpload: { method: 'POST', path: '/import', auth: false, csrf: false, body: importBatch, res: importReceipt },
+  importClaim: { method: 'POST', path: '/import/claim', auth: false, csrf: false, body: importClaim, res: importClaimResult },
+  importAck: { method: 'POST', path: '/import/ack', auth: false, csrf: false, body: importAck, res: z.object({ proposed: z.number().int().nonnegative() }) },
+  importRelease: { method: 'POST', path: '/import/release', auth: false, csrf: false, body: importLease, res: z.object({ ok: z.boolean() }) },
 
   /* account */
   changePassword: {

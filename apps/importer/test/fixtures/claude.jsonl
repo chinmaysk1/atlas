@@ -1,0 +1,5 @@
+{"type":"user","userType":"external","cwd":"/tmp/gardens-demo","sessionId":"claude-example","timestamp":"2026-11-28T10:00:02.000Z","message":{"role":"user","content":[{"type":"text","text":"Record the choice to plant rosemary."},{"type":"image","source":{"type":"base64","data":"PRIVATE IMAGE"}}]}}
+{"type":"user","cwd":"/tmp/gardens-demo","sessionId":"claude-example","timestamp":"2026-11-28T10:00:03.000Z","isMeta":true,"message":{"role":"user","content":"PRIVATE HOOK"}}
+{"type":"user","sessionId":"claude-example","timestamp":"2026-11-28T10:00:04.000Z","toolUseResult":{},"message":{"role":"user","content":[{"type":"text","text":"PRIVATE TOOL RESULT"},{"type":"tool_result","content":"PRIVATE TOOL RESULT"}]}}
+{"type":"assistant","sessionId":"claude-example","timestamp":"2026-11-28T10:00:05.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"PRIVATE REASONING"},{"type":"text","text":"Rosemary needs less water."},{"type":"tool_use","input":{"text":"PRIVATE TOOL INPUT"}}]}}
+{"type":"attachment","sessionId":"claude-example","timestamp":"2026-11-28T10:00:06.000Z","attachment":{"text":"PRIVATE ATTACHMENT"}}

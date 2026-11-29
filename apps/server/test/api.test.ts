@@ -7,11 +7,14 @@ import {
   createClient,
   createEventBus,
   createServices,
+  IMPORT_BATCH_LIMIT,
+  IMPORT_REQUEST_BYTES,
   migrate,
   routes,
   seedDatabase,
   seedId,
   type AtlasClient,
+  type ImportExcerpt,
   type SseEvent,
 } from '@atlas/core';
 import { createApp } from '../src/app';
@@ -40,7 +43,7 @@ interface Rig {
 async function makeRig(): Promise<Rig> {
   await migrate(sql);
   await sql`TRUNCATE users, sessions, auth_throttle CASCADE`;
-  await sql`TRUNCATE nodes, links, places, landmarks, suggestions, revisions, activity, sources, sync_ops, assets, asset_jobs RESTART IDENTITY CASCADE`;
+  await sql`TRUNCATE nodes, links, places, landmarks, suggestions, revisions, activity, sources, sync_ops, assets, asset_jobs, import_excerpts RESTART IDENTITY CASCADE`;
   await seedDatabase(db, { fixtures: true });
   const dataDir = mkdtempSync(join(tmpdir(), 'atlas-data-'));
   dirs.push(dataDir);
@@ -103,6 +106,116 @@ afterAll(async () => {
 });
 
 const spotter = id('spotter');
+
+const excerpt = (n: number, text = 'Plan the next workshop'): ImportExcerpt => ({
+  id: n.toString(16).padStart(64, '0'), tool: 'codex', sessionId: 'example-session', role: 'user',
+  project: 'workshop', text, at: '2026-11-20T21:14:00.000Z',
+});
+
+const bearerPost = (path: string, secret: string, body: unknown) => rig.raw(path, {
+  method: 'POST', origin: null, body: JSON.stringify(body), headers: { authorization: `Bearer ${secret}` },
+});
+
+describe('import API', () => {
+  it('restricts uploads to import tokens and keeps those tokens out of all read and runner endpoints', async () => {
+    const importer = await rig.client.createToken({ name: 'pc API test', scope: 'import' });
+    const full = await rig.client.createToken({ name: 'full API test', scope: 'full' });
+    const propose = await rig.client.createToken({ name: 'propose API test', scope: 'propose' });
+    const batch = { excerpts: [excerpt(1)] };
+    expect((await rig.raw('/api/import', { method: 'POST', body: JSON.stringify(batch), cookie: rig.cookie, csrf: rig.csrf })).status).toBe(401);
+    expect((await bearerPost('/api/import', 'invalid-example-secret', batch)).status).toBe(401);
+    expect((await bearerPost('/api/import', full.secret, batch)).status).toBe(403);
+    expect((await bearerPost('/api/import', propose.secret, batch)).status).toBe(403);
+    expect((await bearerPost('/api/import', importer.secret, batch)).status).toBe(200);
+    expect((await bearerPost('/api/import/claim', importer.secret, {})).status).toBe(403);
+    expect((await bearerPost('/api/import/ack', importer.secret, {})).status).toBe(403);
+    expect((await bearerPost('/api/import/release', importer.secret, {})).status).toBe(403);
+    expect((await bearerPost('/mcp', importer.secret, {})).status).toBe(403);
+    const headers = { authorization: `Bearer ${importer.secret}` };
+    expect((await rig.raw('/agent-files/00000000-0000-4000-8000-000000000000', { headers })).status).toBe(403);
+    expect((await rig.raw('/api/import/status', { headers })).status).toBe(401);
+    await rig.client.revokeToken(importer.token.id);
+    expect((await bearerPost('/api/import', importer.secret, batch)).status).toBe(401);
+  });
+
+  it('deduplicates by id and normalized text and validates request and excerpt sizes', async () => {
+    const { secret } = await rig.client.createToken({ name: 'dedupe API test', scope: 'import' });
+    expect(await rig.client.importStatus()).toEqual({ received: 0, pending: 0, proposed: 0, lastImportedAt: null });
+    const send = (excerpts: ImportExcerpt[]) => bearerPost('/api/import', secret, { excerpts });
+    const row = excerpt(1, 'Plan the Café workshop');
+    expect(await (await send([row, excerpt(2, '  PLAN\tTHE Ｃafé workshop  ')])).json()).toEqual({ accepted: 1, duplicates: 1 });
+    expect(await (await send([excerpt(1, 'This has a different text'), { ...row, id: excerpt(3).id, tool: 'claude' }])).json())
+      .toEqual({ accepted: 0, duplicates: 2 });
+    expect((await send([excerpt(4, '🚲'.repeat(512))])).status).toBe(200);
+    expect((await send([excerpt(5, '🚲'.repeat(513))])).status).toBe(400);
+    expect((await send(Array.from({ length: IMPORT_BATCH_LIMIT + 1 }, (_, n) => excerpt(n)))).status).toBe(400);
+    const streamed = new Request(`${ORIGIN}/api/import`, {
+      method: 'POST', headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+      body: new ReadableStream({
+        start(controller) {
+          for (let n = 0; n < 5; n++) controller.enqueue(Buffer.alloc(IMPORT_REQUEST_BYTES / 4, 32));
+          controller.close();
+        },
+      }),
+      duplex: 'half',
+    } as RequestInit);
+    expect((await rig.app.request(streamed)).status).toBe(413);
+    expect(await rig.client.importStatus()).toMatchObject({
+      received: 2, pending: 2, proposed: 0, lastImportedAt: expect.any(String),
+    });
+  });
+
+  it('leases disjoint batches and only their owner can acknowledge or release them', async () => {
+    const { secret } = await rig.client.createToken({ name: 'queue API test', scope: 'import' });
+    const runner = await rig.client.createToken({ name: 'worker API test', scope: 'propose' });
+    const other = await rig.client.createToken({ name: 'other worker API test', scope: 'propose' });
+    await bearerPost('/api/import', secret, { excerpts: [excerpt(1, 'First'), excerpt(2, 'Second')] });
+    const claim = async (token: string) => {
+      const response = await bearerPost('/api/import/claim', token, { limit: 1 });
+      expect(response.status).toBe(200);
+      return routes.importClaim.res.parse(await response.json());
+    };
+    const [a, b] = await Promise.all([claim(runner.secret), claim(other.secret)]);
+    expect(a.excerpts[0]!.id).not.toBe(b.excerpts[0]!.id);
+    expect((await bearerPost('/api/import/ack', other.secret, { claimId: a.claimId, candidates: [] })).status).toBe(409);
+    await bearerPost('/api/import/release', other.secret, { claimId: a.claimId });
+    expect((await claim(other.secret)).excerpts).toEqual([]);
+    await bearerPost('/api/import/release', runner.secret, { claimId: a.claimId });
+    const reclaimed = await claim(other.secret);
+    expect(reclaimed.excerpts[0]!.id).toBe(a.excerpts[0]!.id);
+    expect(await (await bearerPost('/api/import/ack', other.secret, { claimId: reclaimed.claimId, candidates: [] })).json()).toEqual({ proposed: 0 });
+    await sql`UPDATE import_excerpts SET claim_until = now() - interval '1 second' WHERE claim_id = ${b.claimId}`;
+    expect((await claim(runner.secret)).excerpts[0]!.id).toBe(b.excerpts[0]!.id);
+    expect(await rig.client.importStatus()).toMatchObject({ received: 2, pending: 1, proposed: 0 });
+  });
+
+  it('seeds a blank island through approval and shares the first Projects area', async () => {
+    await sql`TRUNCATE nodes, suggestions CASCADE`;
+    const importer = await rig.client.createToken({ name: 'seed API importer', scope: 'import' });
+    const runner = await rig.client.createToken({ name: 'seed API worker', scope: 'propose' });
+    const row = excerpt(1);
+    await bearerPost('/api/import', importer.secret, { excerpts: [row] });
+    const claim = routes.importClaim.res.parse(await (await bearerPost('/api/import/claim', runner.secret, {})).json());
+    expect(claim.targets).toEqual([]);
+    const candidates = ['Workshop map', 'Workshop calendar'].map((title) => ({
+      excerptId: row.id, title, kind: 'project', parentId: null, bodyMd: '', reason: 'Agreed in the workshop chat',
+    }));
+    expect(await (await bearerPost('/api/import/ack', runner.secret, { claimId: claim.claimId, candidates })).json())
+      .toEqual({ proposed: 2 });
+    expect(await sql`SELECT id FROM nodes`).toHaveLength(0);
+    const queue = await createServices(db).suggestions.list('pending');
+    expect(queue.suggestions).toHaveLength(2);
+    const svc = createServices(db);
+    await Promise.all(queue.suggestions.map(({ id }) => svc.suggestions.approve(id)));
+    const [area] = await sql`SELECT id, title FROM nodes WHERE kind = 'area'`;
+    expect(area).toMatchObject({ title: 'Projects' });
+    expect(await sql`SELECT title, parent_id FROM nodes WHERE kind = 'project' ORDER BY title`).toEqual([
+      { title: 'Workshop calendar', parent_id: area!.id },
+      { title: 'Workshop map', parent_id: area!.id },
+    ]);
+    expect(await sql`SELECT id FROM nodes WHERE kind = 'area'`).toHaveLength(1);
+  });
+});
 
 describe('auth and CSRF', () => {
   it('every authenticated route answers 401 without a session', async () => {

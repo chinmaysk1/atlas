@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, type SessionInfo } from '@atlas/core/api';
+import { ApiError, type ImportStatus, type SessionInfo } from '@atlas/core/api';
 import { Tokens } from './Tokens';
 import { atlas } from '../data/api';
 import { ago } from '../data/time';
@@ -169,6 +169,35 @@ function Shortcuts() {
   );
 }
 
+function ImportRow({ open }: { open: boolean }) {
+  const [status, setStatus] = useState<ImportStatus>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    setFailed(false);
+    atlas.importStatus().then((result) => {
+      if (current) setStatus(result);
+    }).catch(() => {
+      if (current) setFailed(true);
+    });
+    return () => { current = false; };
+  }, [open]);
+  return (
+    <section aria-label="Import">
+      <div className="pp-h">Import</div>
+      <div className="pp-account">
+        <span className="t">{failed ? 'Import status unavailable' : status
+          ? status.lastImportedAt ? `Last import ${ago(status.lastImportedAt)}` : 'No imports yet'
+          : 'Loading import status…'}</span>
+      </div>
+      {status && !failed && <div className="pp-account">
+        <span className="t">{status.received} received · {status.pending} pending · {status.proposed} proposed</span>
+      </div>}
+    </section>
+  );
+}
+
 export function SettingsButton(props: {
   style: { palette: PaletteId; accents: Accents };
   /** Unused since UI4 (Theme and Island style live in ui4/Appearance.tsx). */
@@ -230,6 +259,7 @@ export function SettingsButton(props: {
         </div>
         <Password />
         <Devices open={open} />
+        <ImportRow open={open} />
         <Tokens open={open} />
       </div>
       <button className="glass sq" aria-label="Settings" title="Settings" aria-expanded={open} onClick={() => setOpen((o) => !o)}>

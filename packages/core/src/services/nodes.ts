@@ -200,7 +200,7 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
         path: s.path ?? null,
         excerpt: s.excerpt ?? '',
         url: s.url ?? null,
-        at: t.now,
+        at: s.at ? new Date(s.at) : t.now,
       })),
     );
   }
