@@ -74,6 +74,11 @@ export const node = z.object({
   sort: z.number(),
   /** Where its pin sits in the place scene (recipe slot name), if chosen. */
   slot: z.string().nullable(),
+  /**
+   * UI6: a short summary (at most ~150 words) of what this project/area/district/place holds, kept
+   * fresh by the nightly agent job. Optional so older fixtures still type-check; the server always sends it.
+   */
+  summary: z.string().nullable().optional(),
   createdBy: actor,
   createdAt: isoDate,
   updatedAt: isoDate,
@@ -186,6 +191,72 @@ export const activity = z.object({
 });
 export type Activity = z.infer<typeof activity>;
 
+/* ------------------------------------------------------------------ attachments (UI6) */
+
+/** 25 MB per file; video may be up to 200 MB. Enforced by the server (413 `too_large`); check on the client too. */
+export const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
+export const ATTACHMENT_MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+/** Total size of all files above which Settings and the health endpoint show a warning. */
+export const ATTACHMENT_STORAGE_WARN_BYTES = 5 * 1024 * 1024 * 1024;
+/** The size limit that applies to a file of this mime type. */
+export const attachmentLimitFor = (mime: string): number =>
+  mime.toLowerCase().startsWith('video/') ? ATTACHMENT_MAX_VIDEO_BYTES : ATTACHMENT_MAX_BYTES;
+
+/** What a viewer should do with it: `image`, `video`, `audio` and `pdf` have inline viewers, the rest download. */
+export const attachmentKind = z.enum(['image', 'video', 'audio', 'pdf', 'document', 'text', 'other']);
+export type AttachmentKind = z.infer<typeof attachmentKind>;
+/**
+ * `none`: not applicable (or nothing found); `pending`: queued; `done`; `failed`.
+ * textStatus = text extracted on the server (PDF text layer, docx, txt/md/csv/json).
+ * describeStatus = an agent wrote a description (images, videos, PDFs without a text layer).
+ */
+export const attachmentStatus = z.enum(['none', 'pending', 'done', 'failed']);
+export type AttachmentStatus = z.infer<typeof attachmentStatus>;
+
+export const attachment = z.object({
+  id: uuid,
+  /** The note/task/... it is attached to. */
+  nodeId: uuid,
+  filename: z.string(),
+  mime: z.string(),
+  size: z.number().int(),
+  sha256: z.string(),
+  kind: attachmentKind,
+  textStatus: attachmentStatus,
+  describeStatus: attachmentStatus,
+  /** PDFs only (known once the text is extracted). */
+  pageCount: z.number().int().nullable(),
+  /** Short agent-written description (images, videos, scanned PDFs), once there is one. */
+  description: z.string().nullable(),
+  /** `/api/attachments/<id>/file`: use as `src` of an img/video/audio/iframe (session cookie). Add `?download=1` to force a download. */
+  url: z.string(),
+  createdBy: actor,
+  createdAt: isoDate,
+  /** Set while it is in the trash (Undo / restore bring it back). */
+  deletedAt: isoDate.nullable(),
+});
+export type Attachment = z.infer<typeof attachment>;
+
+export const attachmentResult = z.object({ attachment, activityId: uuid.nullable() });
+export type AttachmentResult = z.infer<typeof attachmentResult>;
+/** `created: false` means this node already had a file with the same content (sha256): the existing one is returned. */
+export const uploadResult = z.object({ attachment, created: z.boolean(), activityId: uuid.nullable() });
+export type UploadResult = z.infer<typeof uploadResult>;
+
+/** Storage use of all attachment files (in the health response and for the Settings warning). */
+export const storageInfo = z.object({
+  bytes: z.number().int(),
+  files: z.number().int(),
+  warnBytes: z.number().int(),
+  /** True when bytes > warnBytes (the 5 GB soft limit). */
+  warn: z.boolean(),
+});
+export type StorageInfo = z.infer<typeof storageInfo>;
+
+/** A search that found nothing (kept so meaning-based search can be judged from real misses). */
+export const searchMiss = z.object({ id: uuid, query: z.string(), actor, at: isoDate });
+export type SearchMiss = z.infer<typeof searchMiss>;
+
 /* ------------------------------------------------------------------ inputs (declared before the suggestion op uses them) */
 
 const title = z.string().trim().min(1).max(300);
@@ -268,6 +339,8 @@ export const updateNodeInput = z
     revisitAt: isoDate.nullable().optional(),
     sort: z.number().optional(),
     slot: z.string().max(64).nullable().optional(),
+    /** UI6: a short summary (at most ~1200 characters / 150 words). Null clears it. */
+    summary: z.string().max(1200).nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'Nothing to change' });
 export type UpdateNodeInput = z.input<typeof updateNodeInput>;
@@ -493,6 +566,10 @@ export const nodeDetail = z.object({
   /** Both ends of every link, by id (title, kind, breadcrumb, map place). */
   refs: z.record(nodeRef),
   sources: z.array(source),
+  /** UI6: live attachments of the node itself (not of its children). */
+  attachments: z.array(attachment).optional(),
+  /** UI6: live attachment count per returned child (only those with at least one), for a paperclip on sheet rows. */
+  attachmentCounts: z.record(z.number().int()).optional(),
 });
 export type NodeDetail = z.infer<typeof nodeDetail>;
 
@@ -517,6 +594,22 @@ export const searchResult = z.object({
   /** The place/district/area to highlight on the map. */
   placeId: uuid.nullable(),
   updatedAt: isoDate,
+  /**
+   * UI6: `node` (default) or `attachment`. For an attachment hit, `id`, `kind`, `title`, `breadcrumb` and
+   * `placeId` describe the node it is attached to (open that node's sheet), `snippet` is the matching
+   * text, and `attachment` says which file and page.
+   */
+  hit: z.enum(['node', 'attachment']).optional(),
+  attachment: z
+    .object({
+      id: uuid,
+      filename: z.string(),
+      mime: z.string(),
+      /** 1-based PDF page of the match, or null (no pages / the description). */
+      page: z.number().int().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 export type SearchResult = z.infer<typeof searchResult>;
 
@@ -717,6 +810,13 @@ export const sseEvent = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('suggestion'), op: z.enum(['created', 'approved', 'dismissed']), suggestion }),
   z.object({ ...base, type: z.literal('activity'), activity }),
   z.object({ ...base, type: z.literal('settings'), settings }),
+  /** UI6: an attachment was added, changed (text extracted, described), deleted, restored or purged (file gone). */
+  z.object({
+    ...base,
+    type: z.literal('attachment'),
+    op: z.enum(['created', 'updated', 'deleted', 'restored', 'purged']),
+    attachment,
+  }),
   /** The server cannot replay what you missed: refetch (GET /world, open cards). */
   z.object({ ...base, type: z.literal('resync') }),
 ]);
@@ -742,6 +842,8 @@ export interface RouteDef {
   res: z.ZodTypeAny;
   /** Server-sent events (the client uses `subscribe`, not `call`). */
   stream?: true;
+  /** UI6: the request body is not JSON (multipart upload); use the dedicated client method, not `call`. */
+  raw?: true;
 }
 
 const idParam = z.object({ id: uuid });
@@ -758,7 +860,14 @@ const csvOf = <T extends z.ZodTypeAny>(item: T) =>
 
 export const routes = {
   /* existing auth routes (P0) */
-  health: { method: 'GET', path: '/health', auth: false, csrf: false, res: z.object({ ok: z.boolean() }) },
+  health: {
+    method: 'GET',
+    path: '/health',
+    auth: false,
+    csrf: false,
+    /** UI6: `storage` is the attachment file total with the 5 GB warning flag. */
+    res: z.object({ ok: z.boolean(), storage: storageInfo.optional() }),
+  },
   me: { method: 'GET', path: '/me', auth: false, csrf: false, res: meResponse },
   setup: {
     method: 'POST',
@@ -875,8 +984,19 @@ export const routes = {
       types: csvOf(nodeKind).optional(),
       under: uuid.optional(),
       limit: z.coerce.number().int().min(1).max(50).optional(),
+      /** UI6: `0` leaves out attachment hits (default: they are included). */
+      attachments: z.enum(['0', '1']).optional(),
     }),
     res: z.object({ results: z.array(searchResult) }),
+  },
+  /** UI6: searches that found nothing, newest first. */
+  searchMisses: {
+    method: 'GET',
+    path: '/search/misses',
+    auth: true,
+    csrf: false,
+    query: z.object({ limit: z.coerce.number().int().min(1).max(500).optional() }),
+    res: z.object({ misses: z.array(searchMiss) }),
   },
   suggestHome: {
     method: 'POST',
@@ -952,6 +1072,50 @@ export const routes = {
     params: z.object({ id: z.string().min(1).max(128) }),
     res: okResponse,
   },
+
+  /* attachments (UI6). The file bytes live at GET /api/attachments/:id/file (session cookie; not in this
+     registry: it is binary, supports Range, `?download=1` forces a download). */
+  listAttachments: {
+    method: 'GET',
+    path: '/nodes/:id/attachments',
+    auth: true,
+    csrf: false,
+    params: idParam,
+    query: z.object({ deleted: z.enum(['0', '1']).optional() }),
+    res: z.object({ attachments: z.array(attachment) }),
+  },
+  /**
+   * multipart/form-data with ONE `file` part (streamed to disk; 413 `too_large` over the limit, 400
+   * `no_file`). Use `client.uploadAttachment`. 201 when new, 200 when the node already had the same bytes.
+   */
+  uploadAttachment: {
+    method: 'POST',
+    path: '/nodes/:id/attachments',
+    auth: true,
+    csrf: true,
+    params: idParam,
+    res: uploadResult,
+    raw: true,
+  },
+  getAttachment: { method: 'GET', path: '/attachments/:id', auth: true, csrf: false, params: idParam, res: attachment },
+  deleteAttachment: {
+    method: 'DELETE',
+    path: '/attachments/:id',
+    auth: true,
+    csrf: true,
+    params: idParam,
+    res: attachmentResult,
+  },
+  restoreAttachment: {
+    method: 'POST',
+    path: '/attachments/:id/restore',
+    auth: true,
+    csrf: true,
+    params: idParam,
+    res: attachmentResult,
+  },
+  /** Permanent: removes the file. Only for attachments that are in the trash. */
+  purgeAttachment: { method: 'POST', path: '/attachments/:id/purge', auth: true, csrf: true, params: idParam, res: okResponse },
 
   /* MCP tokens + client setup (P4). The MCP endpoint itself is /mcp (not under /api), Bearer auth. */
   listTokens: { method: 'GET', path: '/tokens', auth: true, csrf: false, res: z.object({ tokens: z.array(tokenInfo) }) },
