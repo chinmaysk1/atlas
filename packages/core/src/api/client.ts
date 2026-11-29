@@ -6,6 +6,12 @@ import {
   routes,
   sseEvent,
   type Activity,
+  type Attachment,
+  type AttachmentResult,
+  type SearchMiss,
+  type StorageInfo,
+  type UploadResult,
+  attachmentLimitFor,
   type ChangePasswordInput,
   type CreateLinkInput,
   type CreateNodeInput,
@@ -65,6 +71,29 @@ export class ApiError extends Error {
   get isNetwork() {
     return this.status === 0;
   }
+}
+
+/** The slice of XMLHttpRequest the upload uses (this package has no DOM types). */
+interface Xhr {
+  open(method: string, url: string): void;
+  withCredentials: boolean;
+  setRequestHeader(k: string, v: string): void;
+  upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null };
+  onload: (() => void) | null;
+  onerror: (() => void) | null;
+  onabort: (() => void) | null;
+  status: number;
+  responseText: string;
+  abort(): void;
+  send(body: unknown): void;
+}
+
+export interface UploadOptions {
+  /** Called with the share of bytes sent (0..1). Uses XMLHttpRequest, because fetch cannot report upload progress. */
+  onProgress?: (fraction: number) => void;
+  signal?: AbortSignal;
+  /** Overrides the file's own name. */
+  filename?: string;
 }
 
 export interface SubscribeOptions {
@@ -185,6 +214,66 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     return m;
   }
 
+  /** One multipart upload (the `uploadAttachment` route). Checks the size limit first; retries once on a stale CSRF token. */
+  async function upload(nodeId: string, file: Blob, o: UploadOptions = {}): Promise<UploadResult> {
+    const name = o.filename ?? (file as File).name ?? 'file';
+    const mime = file.type || 'application/octet-stream';
+    const limit = attachmentLimitFor(mime);
+    if (file.size > limit) {
+      const mb = Math.round(limit / 1048576);
+      throw new ApiError(413, 'too_large', `That file is ${(file.size / 1048576).toFixed(1)} MB; the limit is ${mb} MB${mb === 25 ? ' (200 MB for video)' : ''}.`);
+    }
+    const url = `${api}/nodes/${encodeURIComponent(nodeId)}/attachments`;
+    const attempt = async (): Promise<{ status: number; text: string }> => {
+      if (!csrf) await me();
+      const form = new FormData();
+      form.append('file', file, name);
+      if (o.onProgress && typeof (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest !== 'undefined') {
+        return new Promise((resolve, reject) => {
+          const xhr = new (globalThis as unknown as { XMLHttpRequest: new () => Xhr }).XMLHttpRequest();
+          xhr.open('POST', url);
+          xhr.withCredentials = true;
+          xhr.setRequestHeader('accept', 'application/json');
+          if (csrf) xhr.setRequestHeader('x-csrf-token', csrf);
+          for (const [k, v] of Object.entries(options.headers ?? {})) xhr.setRequestHeader(k, v);
+          xhr.upload.onprogress = (e) => e.lengthComputable && o.onProgress!(e.loaded / e.total);
+          xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText });
+          xhr.onerror = () => reject(new ApiError(0, 'network', 'Network error'));
+          xhr.onabort = () => reject(new ApiError(0, 'aborted', 'Upload cancelled'));
+          o.signal?.addEventListener('abort', () => xhr.abort());
+          xhr.send(form);
+        });
+      }
+      const headers: Record<string, string> = { accept: 'application/json', ...options.headers };
+      if (csrf) headers['x-csrf-token'] = csrf;
+      try {
+        const res = await fetchImpl(url, { method: 'POST', headers, body: form, credentials: 'same-origin', signal: o.signal });
+        const text = await res.text();
+        o.onProgress?.(1);
+        return { status: res.status, text };
+      } catch (err) {
+        throw new ApiError(0, 'network', err instanceof Error ? err.message : 'Network error');
+      }
+    };
+    let r = await attempt();
+    if (r.status === 403 && /bad_csrf/.test(r.text)) {
+      csrf = null;
+      r = await attempt();
+    }
+    let json: unknown = null;
+    try {
+      json = r.text ? JSON.parse(r.text) : null;
+    } catch {
+      /* not JSON */
+    }
+    if (r.status < 200 || r.status >= 300) {
+      const e = (json ?? {}) as { error?: string; message?: string };
+      throw new ApiError(r.status, e.error ?? `http_${r.status}`, e.message);
+    }
+    if (options.validate) return routes.uploadAttachment.res.parse(json);
+    return json as UploadResult;
+  }
+
   const client = {
     /** Generic typed call by route name (the methods below are thin wrappers). */
     call,
@@ -197,6 +286,8 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     },
 
     health: () => call('health'),
+    /** UI6: attachment storage use and the 5 GB warning flag (from the health response). */
+    storage: async (): Promise<StorageInfo | null> => (await call('health')).storage ?? null,
     me,
     setup: (body: { setupCode: string; username: string; password: string }) => call('setup', { body }),
     login: async (body: { username: string; password: string }) => {
@@ -227,8 +318,10 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     createLink: (body: CreateLinkInput): Promise<LinkResult> => call('createLink', { body }),
     deleteLink: (id: string) => call('deleteLink', { params: { id } }),
 
-    search: async (q: string, o: { types?: NodeKind[]; under?: string; limit?: number } = {}): Promise<SearchResult[]> =>
-      (await call('search', { query: { q, types: o.types?.join(','), under: o.under, limit: o.limit } })).results,
+    search: async (q: string, o: { types?: NodeKind[]; under?: string; limit?: number; attachments?: boolean } = {}): Promise<SearchResult[]> =>
+      (await call('search', { query: { q, types: o.types?.join(','), under: o.under, limit: o.limit, attachments: o.attachments === undefined ? undefined : o.attachments ? '1' : '0' } })).results,
+    /** UI6: searches that found nothing, newest first. */
+    searchMisses: async (limit?: number): Promise<SearchMiss[]> => (await call('searchMisses', { query: { limit } })).misses,
     suggestHome: (text: string, kind: 'note' | 'task' | 'idea' | 'project' | 'decision' | 'someday' = 'note'): Promise<SuggestHomeResult> =>
       call('suggestHome', { body: { text, kind } }),
 
@@ -249,6 +342,18 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     createToken: (body: CreateTokenInput): Promise<CreateTokenResult> => call('createToken', { body }),
     revokeToken: async (id: string): Promise<TokenInfo> => (await call('deleteToken', { params: { id } })).token,
     mcpSetup: (): Promise<McpSetup> => call('mcpSetup'),
+
+    /** UI6: live attachments of a node (`deleted: true`: the trashed ones). */
+    listAttachments: async (nodeId: string, o: { deleted?: boolean } = {}): Promise<Attachment[]> =>
+      (await call('listAttachments', { params: { id: nodeId }, query: { deleted: o.deleted === undefined ? undefined : o.deleted ? '1' : '0' } })).attachments,
+    /** UI6: uploads one file (multipart, streamed). Throws `ApiError` 413 `too_large` over 25 MB (200 MB for video). */
+    uploadAttachment: upload,
+    getAttachment: (id: string): Promise<Attachment> => call('getAttachment', { params: { id } }),
+    deleteAttachment: (id: string): Promise<AttachmentResult> => call('deleteAttachment', { params: { id } }),
+    restoreAttachment: (id: string): Promise<AttachmentResult> => call('restoreAttachment', { params: { id } }),
+    purgeAttachment: (id: string) => call('purgeAttachment', { params: { id } }),
+    /** UI6: where the bytes are (img/video/audio/iframe `src`, or a download link with `download`). */
+    attachmentUrl: (id: string, o: { download?: boolean } = {}): string => `${api}/attachments/${encodeURIComponent(id)}/file${o.download ? '?download=1' : ''}`,
 
     /** Sends an offline outbox batch. Safe to replay: each op carries its own `opId`. */
     sync: (ops: SyncOp[]): Promise<SyncResult> => call('sync', { body: { ops } }),
