@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { assetJobs, landmarks, links, nodes, places, revisions, sources } from '../db/schema';
 import { KIT, kitFor } from '../placement';
-import { AREA_GROW_R, autoSpot, fitSpot, loadMap, loadTerrain, newPlaceRadius } from './placing';
+import { AREA_GROW_R, autoSpot, dryLand, fitSpot, loadMap, loadTerrain, newPlaceRadius } from './placing';
+import { groupIds, shiftGroup } from './groupMove';
 import {
   createNodeInput,
   moveNodeInput,
@@ -311,17 +312,21 @@ export async function moveNodeTx(t: TxCtx, id: string, raw: unknown): Promise<Mu
   if (parent && (await isWithin(t.tx, id, parent.id))) throw badRequest('cycle', 'Cannot move something into itself');
   if ((input.x === undefined) !== (input.z === undefined)) throw badRequest('invalid', 'Give both x and z');
   const prevPlace = await getPlace(t.tx, id);
-  if (input.fit && prevPlace && input.x !== undefined && input.z !== undefined && row.kind !== 'district') {
-    // a drop on the map: land, flat, free (of everything but itself), else the nearest spot that is
+  if (input.fit && prevPlace && input.x !== undefined && input.z !== undefined) {
+    // a drop on the map: land, flat, free (of everything but itself and what's in it), else the nearest spot that is
     const terrain = loadTerrain();
     if (terrain) {
       const map = await loadMap(t.tx);
       const me = map.byId.get(id);
-      const others = { ...map, items: map.items.filter((i) => i.id !== id && i.parent !== id) };
+      const mine = row.kind === 'place' ? new Set([id]) : await groupIds(t, id); // UI6: an area/district moves with everything in it
+      const others = { ...map, items: map.items.filter((i) => !mine.has(i.id) && i.parent !== id) };
       const s = fitSpot(terrain, others, row.kind === 'area' ? 'area' : 'place', { x: input.x, z: input.z }, me?.radius ?? 40, row.parentId ?? undefined);
-      if (!s) throw conflict('no_room', 'No open, flat land near there. Try another spot.');
-      input.x = s.x;
-      input.z = s.z;
+      // a district that finds no free spot of its full size still goes where it was dropped, if that's dry land
+      if (!s && !(row.kind === 'district' && dryLand(terrain, map, input.x, input.z))) throw conflict('no_room', 'No open, flat land near there. Try another spot.');
+      if (s) {
+        input.x = s.x;
+        input.z = s.z;
+      }
     }
   }
   const movesOnMap = input.x !== undefined && input.z !== undefined && !!prevPlace;
@@ -344,6 +349,8 @@ export async function moveNodeTx(t: TxCtx, id: string, raw: unknown): Promise<Mu
   if (mapChanged) {
     undo.push({ t: 'place_state', row: prevPlace! });
     await t.tx.update(places).set({ x: input.x!, z: input.z!, lat: null, lon: null }).where(eq(places.nodeId, id));
+    // UI6 #3: an area or district takes its places, landmarks and label anchors along
+    if (row.kind === 'area' || row.kind === 'district') await shiftGroup(t, id, input.x! - prevPlace!.x, input.z! - prevPlace!.z, undo);
   }
   await revise(t, after!, 'move');
   const crumbs = (await crumbsFor(t.tx, [id])).get(id) ?? [];

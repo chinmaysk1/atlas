@@ -345,8 +345,9 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     }
     setQuick(null);
   };
+  // places move at district zoom; areas and districts (UI6) can be moved from the island view too
   useEffect(() => {
-    if (level === 'region') setMoving(null);
+    if (level === 'region' && movingRef.current && getState().places[movingRef.current]?.kind === 'place') setMoving(null);
   }, [level]);
   const select = useCallback((id: string | null) => worldRef.current?.select(id), []);
   const go = useCallback((id: string) => {
@@ -462,13 +463,13 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       {quickP.mounted && lastQuick && <QuickAdd q={lastQuick} state={quickP.state} world={worldRef.current} phone={phone} onClose={closeQuick} />}
       {dragging && (
         <div className={`move-hint drag-hint glass-strong${dragging.ok ? '' : ' bad'}`} role="status">
-          {dragging.ok ? `Drop to move ${placeName(dragging.id)}` : 'Not here: drop it on land'}
+          {dragging.ok ? `Drop to move ${placeName(dragging.id)}${st.places[dragging.id]?.kind !== 'place' ? ' with everything in it' : ''}` : 'Not here: drop it on land'}
           <span className="lk-esc">Esc cancels</span>
         </div>
       )}
       {moving && (
         <div className="move-hint glass-strong" role="status">
-          Click where {placeName(moving)} should go
+          Click where {placeName(moving)}{st.places[moving]?.kind !== 'place' ? ' and everything in it' : ''} should go
           <CloseX label="Cancel move" onClick={() => setMoving(null)} />
         </div>
       )}

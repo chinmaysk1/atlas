@@ -801,11 +801,13 @@ export async function movePlace(id: string, x: number, z: number): Promise<strin
   const from = { x: p.x, z: p.z };
   try {
     const to = (await rawMove(id, x, z)) ?? { x, z };
-    record({
+    const e = record({
       label: `move ${p.name}`,
       undo: async () => void (await rawMove(id, from.x, from.z)),
       redo: async () => void (await rawMove(id, to.x, to.z)),
     });
+    // UI6: a whole landmark moving is a big change: say so, with Undo right there
+    if (p.kind !== 'place') undoToast(`Moved ${q(p.name)} with everything in it`, e);
     return null;
   } catch (err) {
     if (err instanceof ApiError && err.isNetwork) return 'You’re offline. Moving needs a connection.';

@@ -150,6 +150,36 @@ if (want('phone')) {
   await done(ctx, 'phone-note');
 }
 
+// ---------- move a whole landmark (area) + undo ----------
+async function dragLabel(page, id, dx, dy) {
+  const box = await page.locator(`.lbl[data-id="${id}"]`).boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 20; i++) await page.mouse.move(x + (dx * i) / 20, y + (dy * i) / 20);
+  return { x: x + dx, y: y + dy };
+}
+if (want('move')) {
+  const { ctx, page } = await open(DESKTOP, true);
+  await page.evaluate(() => window.__atlas.flyTo('region', 600));
+  await settle(page);
+  const area = await page.evaluate(() => [...window.__atlas.placed.values()].find((p) => p.e.kind === 'area' && p.e.name === 'Projects')?.e.id);
+  await shot(page, 'move-0-before');
+  await dragLabel(page, area, -260, 140);
+  await page.waitForTimeout(400);
+  await shot(page, 'move-1-dragging');
+  await page.mouse.up();
+  await page.waitForTimeout(2500);
+  await settle(page, 800);
+  await shot(page, 'move-2-dropped');
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(2500);
+  await settle(page, 800);
+  await shot(page, 'move-3-undone');
+  // a district from its sheet at district zoom
+  await done(ctx, 'move-landmark');
+}
+
 writeFileSync(join(OUT, `errors${ff}.json`), JSON.stringify(errors, null, 2));
 console.log(errors.length ? `${errors.length} page errors` : 'no page errors');
 await browser.close();

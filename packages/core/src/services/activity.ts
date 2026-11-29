@@ -112,6 +112,8 @@ export function activityService(ctx: Ctx) {
             emitLink(t, 'deleted', after!);
           } else if (step.t === 'landmark_owner') {
             await t.tx.update(landmarks).set({ ownerId: step.ownerId }).where(eq(landmarks.id, step.id));
+          } else if (step.t === 'landmark_state') {
+            await t.tx.update(landmarks).set({ x: step.x, z: step.z, lat: step.lat, lon: step.lon }).where(eq(landmarks.id, step.id));
           } else if (step.t === 'source_owner') {
             await t.tx.update(sources).set({ nodeId: step.nodeId }).where(eq(sources.id, step.id));
           }

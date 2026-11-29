@@ -162,7 +162,7 @@ export class World {
     };
     this.labels.visible = (id) => this.labelVisible(id);
     this.labels.onPress = (id, e) => {
-      if (e.pointerType !== 'touch' && e.button === 0 && this.placed.get(id)?.e.kind === 'place' && this.level !== 'region') this.pressPlace(id, e);
+      if (e.pointerType !== 'touch' && e.button === 0 && this.canDrag(id)) this.pressPlace(id, e);
     };
     this.rig.claim = this.claimPointer;
     this.pins.onClick = (pinId, placeId) => this.emit('pin', { pinId, placeId });
@@ -1633,7 +1633,7 @@ export class World {
     this.afterGrowth(true);
   }
 
-  /** Moves an entity on the map (its models follow; the land stays as it is). */
+  /** Moves an entity on the map: its models, its grown land, its hillside letter and its label anchor follow. */
   moveEntity(id: string, lat: number, lon: number) {
     const p = this.placed.get(id);
     if (!p) return;
@@ -1644,6 +1644,7 @@ export class World {
     p.z = z;
     p.e.lat = lat;
     p.e.lon = lon;
+    this.shiftExtras(id, dx, dz, true);
     for (const r of this.riding)
       if (r.owner === id) {
         r.x += dx;
@@ -1664,6 +1665,45 @@ export class World {
     this.buildPins();
     this.updateArcs();
     this.rebuildTrees();
+    if (this.growth.has(id)) this.afterGrowth(true);
+  }
+
+  /**
+   * UI6: what else belongs to an entity's spot: its grown land, the hillside letter, its label anchor.
+   * `keep` also moves the label anchor stored on the entity (a real move, not a drag preview).
+   */
+  private shiftExtras(id: string, dx: number, dz: number, keep: boolean) {
+    const g = this.growth.get(id);
+    if (g) {
+      g.x += dx;
+      g.z += dz;
+      this.syncGrowth();
+    }
+    const d = this.decal;
+    if (d && d.owner === id) {
+      d.x += dx;
+      d.z += dz;
+      this.updateDecal();
+    }
+    const p = this.placed.get(id);
+    if (keep && p?.e.labelAt) {
+      const [lx, lz] = this.toXZ(p.e.labelAt.lat, p.e.labelAt.lon);
+      const ix = this.terrain.index;
+      p.e.labelAt = { lat: ix.origin.lat - (lz + dz) / ix.mPerDegLat, lon: ix.origin.lon + (lx + dx) / ix.mPerDegLon };
+    }
+  }
+
+  /** UI6: an entity and everything in it (an area's districts and places), parents first. */
+  subtreeOf(id: string): string[] {
+    const out = [id];
+    for (let i = 0; i < out.length; i++) for (const q of this.placed.values()) if (q.e.parent === out[i]) out.push(q.e.id);
+    return out;
+  }
+
+  /** Places drag from district zoom in; areas and districts (with their landmarks) at any zoom. */
+  private canDrag(id: string): boolean {
+    const k = this.placed.get(id)?.e.kind;
+    return !!k && (k !== 'place' || this.level !== 'region');
   }
 
   /** Swaps an entity's own model (kit piece, custom glb or placeholder), popping the new one in. */
@@ -1748,18 +1788,17 @@ export class World {
   }
 
   // ---------- ui4: press-and-drag a place to move it ----------
-  private mv: { id: string; pid: number; x0: number; y0: number; live: boolean; from: { x: number; z: number }; at: { x: number; z: number } | null; ok: boolean; touch: boolean; timer: number } | null = null;
+  private mv: { id: string; pid: number; x0: number; y0: number; live: boolean; from: { x: number; z: number }; at: { x: number; z: number } | null; ok: boolean; touch: boolean; timer: number; group: { id: string; x: number; z: number }[]; grab: { x: number; z: number } } | null = null;
 
-  /** The place whose model is under a screen point (district zoom and closer), if any. */
+  /** The place, district or area whose model is under a screen point, if it can be dragged from here. */
   private placeModelAt(cx: number, cy: number): string | null {
-    if (this.level === 'region') return null;
     const r = this.opts.canvas.getBoundingClientRect();
     this.ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.rig.camera);
-    // a place's own model (kit piece, scene, custom, placeholder); seeded area landmarks never drag
+    // a place's own model (kit piece, scene, custom, placeholder), or (UI6) a landmark: it drags its area/district
     const hit = this.ray.intersectObjects(this.pickables, false).find((h) => h.object.visible);
-    const owner = hit && !hit.object.userData.lm ? (hit.object.userData.owner as string | undefined) : undefined;
-    return owner && this.placed.get(owner)?.e.kind === 'place' ? owner : null;
+    const owner = hit ? (hit.object.userData.owner as string | undefined) : undefined;
+    return owner && this.canDrag(owner) ? owner : null;
   }
 
   /** The camera asks before it pans: a press on a place's model drags the place instead (touch: after a long press). */
@@ -1781,7 +1820,11 @@ export class World {
     const p = this.placed.get(id);
     if (!p || this.mv) return;
     const touch = e.pointerType === 'touch';
-    this.mv = { id, pid: e.pointerId, x0: e.clientX, y0: e.clientY, live: false, from: { x: p.x, z: p.z }, at: null, ok: false, touch, timer: touch ? window.setTimeout(() => this.goLive(), 450) : 0 };
+    const group = this.subtreeOf(id).map((g) => ({ id: g, x: this.placed.get(g)!.x, z: this.placed.get(g)!.z }));
+    // UI6: keep the grab offset (a big area pressed by its label or a landmark doesn't jump to the pointer)
+    const g0 = p.e.kind === 'place' ? null : this.groundAt(e.clientX, e.clientY);
+    const grab = g0 && Math.hypot(g0.x - p.x, g0.z - p.z) < 4000 ? { x: p.x - g0.x, z: p.z - g0.z } : { x: 0, z: 0 };
+    this.mv = { id, pid: e.pointerId, x0: e.clientX, y0: e.clientY, live: false, from: { x: p.x, z: p.z }, at: null, ok: false, touch, timer: touch ? window.setTimeout(() => this.goLive(), 450) : 0, group, grab };
     addEventListener('pointermove', this.mvMove, { passive: false });
     addEventListener('pointerup', this.mvUp);
     addEventListener('pointercancel', this.mvCancelEv);
@@ -1826,11 +1869,14 @@ export class World {
       this.goLive();
     }
     e.preventDefault();
-    const g = this.groundAt(e.clientX, e.clientY);
-    if (!g) return;
+    const p0 = this.groundAt(e.clientX, e.clientY);
+    if (!p0) return;
+    const g = { x: p0.x + m.grab.x, z: p0.z + m.grab.z };
     m.at = g;
-    m.ok = this.terrain.relAt(g.x, g.z) > 0.5;
-    this.dragEntityTo(m.id, g.x, g.z);
+    // an area may also go onto real land still under the sea (its land grows there); everything else needs dry land
+    const rel = this.terrain.relAt(g.x, g.z);
+    m.ok = this.placed.get(m.id)?.e.kind === 'area' ? Math.max(rel, this.terrain.land.height(g.x, g.z)) > 0.5 : rel > 0.5;
+    this.dragGroupTo(m, g.x, g.z);
     this.emitDrag('move');
   };
 
@@ -1843,11 +1889,12 @@ export class World {
     addEventListener('click', swallow, { capture: true, once: true });
     setTimeout(() => removeEventListener('click', swallow, true), 0);
     if (m.at && m.ok) {
-      // back to where it was, then a full move (pads, pins, trees) to the drop spot; the UI saves it
-      this.dragEntityTo(m.id, m.from.x, m.from.z);
+      // back to where it was, then a full move (pads, pins, trees, land) to the drop spot; the UI saves it
+      this.dragGroupTo(m, m.from.x, m.from.z);
       const ix = this.terrain.index;
-      this.moveEntity(m.id, ix.origin.lat - m.at.z / ix.mPerDegLat, ix.origin.lon + m.at.x / ix.mPerDegLon);
-    } else this.dragEntityTo(m.id, m.from.x, m.from.z);
+      const dx = m.at.x - m.from.x, dz = m.at.z - m.from.z;
+      for (const g of m.group) this.moveEntity(g.id, ix.origin.lat - (g.z + dz) / ix.mPerDegLat, ix.origin.lon + (g.x + dx) / ix.mPerDegLon);
+    } else this.dragGroupTo(m, m.from.x, m.from.z);
     this.emitDrag('end');
     this.endDrag();
   };
@@ -1877,7 +1924,7 @@ export class World {
     const m = this.mv;
     if (!m) return;
     if (m.live) {
-      this.dragEntityTo(m.id, m.from.x, m.from.z);
+      this.dragGroupTo(m, m.from.x, m.from.z);
       this.emitDrag('cancel');
     }
     this.endDrag();
@@ -1926,14 +1973,30 @@ export class World {
       g.x += dx;
       g.z += dz;
     }
+    this.shiftExtras(id, dx, dz, false);
     this.updateRiding(performance.now(), true);
-    this.labels.moveTo(id, x, z, this.terrain.groundY(x, z));
+    const p2 = this.placed.get(id)!;
+    const [lx, lz] = p2.e.kind !== 'place' && p2.e.labelAt ? this.toXZ(p2.e.labelAt.lat, p2.e.labelAt.lon) : [0, 0];
+    const lab = p2.e.kind !== 'place' && p2.e.labelAt ? { x: lx + x - this.mvOrigin(id).x, z: lz + z - this.mvOrigin(id).z } : { x, z };
+    this.labels.moveTo(id, lab.x, lab.z, this.terrain.groundY(lab.x, lab.z));
+  }
+
+  /** Where an entity was when the drag started (its label anchor is offset from there). */
+  private mvOrigin(id: string): { x: number; z: number } {
+    const g = this.mv?.group.find((q) => q.id === id);
+    return g ?? { x: this.placed.get(id)!.x, z: this.placed.get(id)!.z };
+  }
+
+  /** Live preview of a drag: the pressed entity and everything in it move by the same offset. */
+  private dragGroupTo(m: NonNullable<World['mv']>, x: number, z: number) {
+    const dx = x - m.from.x, dz = z - m.from.z;
+    for (const g of m.group) this.dragEntityTo(g.id, g.x + dx, g.z + dz);
     this.rebuildSoftArcs();
   }
 
   /** A press on a sheet's name drags its place too (the sheet carries the place's name). */
   pressPlaceFromUI(id: string, e: PointerEvent) {
-    if (e.pointerType === 'touch' || e.button !== 0 || this.placed.get(id)?.e.kind !== 'place' || this.level === 'region') return;
+    if (e.pointerType === 'touch' || e.button !== 0 || !this.canDrag(id)) return;
     this.pressPlace(id, e);
   }
 

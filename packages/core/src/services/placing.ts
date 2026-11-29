@@ -145,6 +145,11 @@ function clearOf(s: Spot, r: number, kind: 'area' | 'place', items: PlacedItem[]
  * (areas may also take real land under the sea: they grow it), flat, clear of everything else.
  * Returns null if nothing suitable is near.
  */
+/** True if (x, z) is dry land that has grown (UI6: a district dropped where no full-size spot is free). */
+export function dryLand(t: Terrain, map: MapState, x: number, z: number): boolean {
+  return visibleLand(t, map.growth).height(x, z) >= 3;
+}
+
 export function fitSpot(t: Terrain, map: MapState, kind: 'area' | 'place', want: Spot, radius: number, parentId?: string): Spot | null {
   const vis = visibleLand(t, map.growth);
   const land = kind === 'area' ? t.land : vis;

@@ -22,6 +22,7 @@ export type UndoStep =
   | { t: 'link_state'; row: Json<LinkRow> }
   | { t: 'soft_delete_link'; id: string }
   | { t: 'landmark_owner'; id: string; ownerId: string }
+  | { t: 'landmark_state'; id: string; x: number; z: number; lat: number | null; lon: number | null }
   | { t: 'source_owner'; id: string; nodeId: string };
 
 export interface UndoRecipe {

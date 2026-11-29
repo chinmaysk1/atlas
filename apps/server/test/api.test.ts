@@ -333,3 +333,29 @@ describe('live events (SSE)', () => {
     lost.stop();
   });
 });
+
+describe('UI6: moving a whole landmark', () => {
+  it('an area takes its districts, places and landmarks along; undo puts all of them back', async () => {
+    const c = rig.client;
+    const area = (await c.getNode(spotter)).breadcrumb[0]!.id;
+    const before = await c.world();
+    const at = (w: typeof before, nid: string) => w.places.find((p) => p.id === nid)!;
+    const under = before.places.filter((p) => p.id !== area && (p.parentId === area || before.places.find((q) => q.id === p.parentId)?.parentId === area));
+    expect(under.length).toBeGreaterThan(0);
+    const lms = before.landmarks.filter((l) => l.ownerId === area || under.some((p) => p.id === l.ownerId));
+    expect(lms.length).toBeGreaterThan(0);
+    const a0 = at(before, area);
+
+    const r = await c.moveNode(area, { parentId: null, x: a0.x + 300, z: a0.z - 120 });
+    const after = await c.world();
+    expect(at(after, area)).toMatchObject({ x: a0.x + 300, z: a0.z - 120 });
+    for (const p of under) expect(at(after, p.id)).toMatchObject({ x: p.x + 300, z: p.z - 120, address: p.address });
+    for (const l of lms) expect(after.landmarks.find((x) => x.id === l.id)).toMatchObject({ x: l.x + 300, z: l.z - 120 });
+
+    await c.undo(r.activityId!);
+    const back = await c.world();
+    expect(at(back, area)).toMatchObject({ x: a0.x, z: a0.z });
+    for (const p of under) expect(at(back, p.id)).toMatchObject({ x: p.x, z: p.z });
+    for (const l of lms) expect(back.landmarks.find((x) => x.id === l.id)).toMatchObject({ x: l.x, z: l.z });
+  });
+});
