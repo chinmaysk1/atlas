@@ -43,8 +43,16 @@ async function openMap(browser: Browser, opts: typeof DESKTOP | typeof PHONE, er
 const bar = (p: Page) => p.getByLabel('Search or add a thought');
 const T = { timeout: 30_000 };
 
-/** Waits until the card shows "Saved" (autosave finished). */
-const saved = (p: Page) => expect(p.locator('.pcard .pc-acts .hint[data-saving="0"]')).toHaveText('Saved', T);
+/** Waits until the note sheet shows "Saved" (autosave finished). */
+const saved = (p: Page) => expect(p.locator('.nsheet .ns-hint[data-saving="0"]')).toHaveText('Saved', T);
+/** UI6: the note sheet (the place card is gone) and its title field. */
+const noteTitle = (p: Page) => p.locator('.nsheet .ns-title');
+const sheetRow = (p: Page, text: string) => p.locator('.msheet .sh-row', { hasText: text });
+/** The note sheet's ⋯ menu > an item. */
+async function noteMenu(p: Page, item: string) {
+  await p.locator('.nsheet button[aria-label^="More for"]').click();
+  await p.getByRole('menuitem', { name: item }).click();
+}
 
 test('gate: phone + desktop, add, search, edit live, offline sync, delete, restore, undo', async ({ browser }, info) => {
   test.setTimeout(900_000); // the map renders in software GL here
@@ -67,7 +75,7 @@ test('gate: phone + desktop, add, search, edit live, offline sync, delete, resto
   await expect(dialog.getByText('Best match')).toBeVisible(T);
   await shot(phone, 'add-card');
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(phone.locator('.pcard')).toContainText(title, { timeout: 60_000 }); // the pin drops, its card opens
+  await expect(noteTitle(phone)).toHaveValue(title, { timeout: 60_000 }); // it lands in its place, its note sheet opens
   await shot(phone, 'added');
 
   // ---- 2. find it with search on desktop (it got there through the server, not through this browser)
@@ -77,27 +85,26 @@ test('gate: phone + desktop, add, search, edit live, offline sync, delete, resto
   await shot(desk, 'search');
   await desk.keyboard.press('Enter');
   await bar(desk).blur();
-  await expect(desk.locator('.pcard .pc-t')).toHaveText(title, { timeout: 60_000 });
+  await expect(noteTitle(desk)).toHaveValue(title, { timeout: 60_000 });
 
   // ---- 3. edit on desktop -> live on the phone
-  await desk.locator('.pcard .pc-read').click();
-  await desk.locator('.pcard .pc-edit textarea').fill('Edited on desktop: hello **phone**');
+  await desk.locator('.nsheet .ns-read').click();
+  await desk.locator('.nsheet textarea').fill('Edited on desktop: hello **phone**');
   await saved(desk);
-  await desk.getByRole('button', { name: 'Done' }).click();
-  await expect(phone.locator('.pcard .md')).toContainText('Edited on desktop: hello', T);
+  await desk.locator('.nsheet textarea').press('Escape');
+  await expect(phone.locator('.nsheet .md')).toContainText('Edited on desktop: hello', T);
   await shot(desk, 'edited');
   await shot(phone, 'live');
   // ... and the reverse: edit the title on the phone -> live on desktop
-  await phone.locator('.pcard .pc-t').click();
-  await phone.locator('.pcard .pc-title-in').fill(`${title} (phone)`);
-  await phone.locator('.pcard .pc-title-in').press('Enter');
-  await expect(desk.locator('.pcard .pc-t')).toHaveText(`${title} (phone)`, T);
+  await noteTitle(phone).fill(`${title} (phone)`);
+  await noteTitle(phone).press('Enter');
+  await expect(noteTitle(desk)).toHaveValue(`${title} (phone)`, T);
 
   // history keeps the earlier versions
-  await desk.getByRole('button', { name: 'History' }).click();
-  await expect(desk.locator('.pc-hist .pc-rev')).not.toHaveCount(0, T);
-  await expect(desk.locator('.pc-hist .pc-rev').first()).toContainText('Current');
-  await desk.getByRole('button', { name: 'History' }).click();
+  await desk.locator('.nsheet .ns-btn', { hasText: 'Show' }).click();
+  await expect(desk.locator('.ns-hist .ns-rev')).not.toHaveCount(0, T);
+  await expect(desk.locator('.ns-hist .ns-rev').first()).toContainText('Current');
+  await desk.locator('.nsheet .ns-btn', { hasText: 'Hide' }).click();
 
   // ---- 4. an add made offline syncs after reconnecting
   const offTitle = `Offline${run} thought`;
@@ -125,35 +132,41 @@ test('gate: phone + desktop, add, search, edit live, offline sync, delete, resto
   await shot(desk, 'synced');
   await desk.keyboard.press('Enter');
   await bar(desk).blur();
-  await expect(desk.locator('.pcard .pc-t')).toHaveText(offTitle, { timeout: 60_000 });
+  await expect(noteTitle(desk)).toHaveValue(offTitle, { timeout: 60_000 });
 
   // ---- 5. delete -> restore, and undo
-  await desk.getByRole('button', { name: 'Delete' }).click();
+  await noteMenu(desk, 'Delete');
   await expect(desk.locator('.toast', { hasText: `Deleted “${offTitle}”` })).toBeVisible(T);
-  await expect(desk.locator('.pcard .pc-t')).not.toHaveText(offTitle, T);
+  await expect(desk.locator('.nsheet')).toHaveCount(0, T); // its note sheet closes with it
+  await expect(sheetRow(desk, offTitle)).toHaveCount(0, T);
+  await expect(sheetRow(phone, offTitle)).toHaveCount(0, T); // the phone saw it go
   await desk.locator('.toast').getByRole('button', { name: 'Undo' }).dispatchEvent('click'); // undo right after (no actionability wait: a slow software-GL page can outlast the toast)
-  await expect(desk.locator('.pcard .pc-t')).toHaveText(offTitle, T);
-  await expect(phone.locator('.pcard')).toContainText(offTitle, T); // and the phone saw both changes
-  await desk.getByRole('button', { name: 'Delete' }).click();
-  await expect(desk.locator('.pcard .pc-t')).not.toHaveText(offTitle, T);
+  await expect(sheetRow(desk, offTitle)).toHaveCount(1, T);
+  await expect(sheetRow(phone, offTitle)).toHaveCount(1, T); // and come back
+  await sheetRow(desk, offTitle).click();
+  await expect(noteTitle(desk)).toHaveValue(offTitle, T);
+  await noteMenu(desk, 'Delete');
+  await expect(sheetRow(desk, offTitle)).toHaveCount(0, T);
   await desk.getByRole('button', { name: 'Suggestions and activity' }).click();
   await desk.getByRole('button', { name: 'Activity', exact: true }).click();
   const delRow = desk.locator('.tray .sg', { hasText: new RegExp(`deleted .*“${offTitle}”`) }).first();
   await expect(delRow).toBeVisible(T);
   await shot(desk, 'activity');
   await delRow.getByRole('button', { name: 'Restore' }).click();
-  await expect(desk.locator('.pcard .pc-t')).toHaveText(offTitle, T);
+  await expect(sheetRow(desk, offTitle)).toHaveCount(1, T);
   // undo an add from the Activity list
   const undoTitle = `Undo${run} me`;
-  await desk.getByLabel('Add a note').fill(undoTitle);
-  await desk.keyboard.press('Enter');
-  await expect(desk.locator('.pcard .pc-t')).toHaveText(undoTitle, T);
+  const spotter = desk.locator('.msheet[aria-label="Spotter"]');
+  await spotter.locator('button.sh-add').dispatchEvent('click');
+  await spotter.getByLabel('Add to Spotter').fill(undoTitle);
+  await spotter.getByLabel('Add to Spotter').press('Enter');
+  await expect(sheetRow(desk, undoTitle)).toHaveCount(1, T);
   await expect(desk.getByTestId('sync-status')).toHaveCount(0, T);
   const addRow = desk.locator('.tray .sg', { hasText: `“${undoTitle}”` }).first();
   await expect(addRow.getByRole('button', { name: 'Undo' })).toBeVisible(T);
   await addRow.getByRole('button', { name: 'Undo' }).click();
-  await expect(desk.locator('.pcard .pc-t')).not.toHaveText(undoTitle, T);
-  await expect(phone.locator('.pcard')).not.toContainText(undoTitle, T);
+  await expect(sheetRow(desk, undoTitle)).toHaveCount(0, T);
+  await expect(sheetRow(phone, undoTitle)).toHaveCount(0, T);
 
   // ---- MCP tokens (Settings): create one, see it listed, revoke it
   await desk.getByRole('button', { name: 'Settings', exact: true }).click();

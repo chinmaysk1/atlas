@@ -1,7 +1,7 @@
 // UI round 5 (docs/UI5-BRIEF.md), desktop + firefox, production build behind the real server:
 //   #1 create -> rename -> delete a note, then Ctrl+Z x3 back to nothing and Ctrl+Y x3 forward again;
 //      every step reaches the server (checked through the API) and the end state survives a reload.
-//   #2 the open place card sits above every world label/chip, and labels/chips never wrap.
+//   #2 the open note sheet (UI6: it replaced the place card) sits above every world label/chip, and labels never wrap.
 // Leaves the data as it found it (the probe note ends deleted).
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -141,7 +141,7 @@ test.describe('ui5', () => {
     expect(errors).toEqual([]);
   });
 
-  test('the open card is above every label and chip; nothing in it wraps or spills', async ({ page }) => {
+  test('the open note sheet is above every label and chip; labels stay on one line', async ({ page }) => {
     await openMap(page);
     const api = (method: string, path: string, body?: unknown) =>
       page.evaluate(
@@ -161,12 +161,12 @@ test.describe('ui5', () => {
     const row = page.locator(`.msheet[data-place="${ux}"] .sh-row`, { hasText: LONG });
     await expect(row).toBeVisible(T);
     await row.click();
-    const card = page.locator('.pcard');
+    const card = page.locator('.nsheet[style*="visible"]');
     await expect(card).toBeVisible();
-    await expect(card.locator('.pc-more-h')).toBeVisible();
+    await expect(card.locator('.ns-title')).toHaveValue(LONG);
     await page.waitForTimeout(600);
     const r = await page.evaluate(() => {
-      const card = document.querySelector('.pcard')!;
+      const card = document.querySelector('.nsheet')!;
       const b = card.getBoundingClientRect();
       const covered: string[] = [];
       for (let y = b.top + 4; y < b.bottom - 4; y += 8)
@@ -174,15 +174,12 @@ test.describe('ui5', () => {
           const e = document.elementFromPoint(x, y);
           if (e && !card.contains(e) && !e.closest('.toasts')) covered.push(e.className.toString());
         }
-      const h = card.querySelector<HTMLElement>('.pc-more-h')!;
-      const list = card.querySelector('.pc-more-list')!.getBoundingClientRect();
-      const squeezed = [...card.querySelectorAll('.pc-mini span')].filter((s) => s.clientWidth < Math.min(s.scrollWidth, 40)).length;
-      return { covered: [...new Set(covered)], moreLines: Math.round(h.getBoundingClientRect().height / (parseFloat(getComputedStyle(h).lineHeight) || parseFloat(getComputedStyle(h).fontSize) * 1.3)), listInside: list.left >= b.left - 1 && list.right <= b.right + 1, squeezed };
+      // the open row in its district sheet is the highlighted one
+      const cur = document.querySelectorAll('.msheet .sh-row.cur').length;
+      return { covered: [...new Set(covered)], cur };
     });
     expect(r.covered).toEqual([]);
-    expect(r.moreLines).toBe(1);
-    expect(r.listInside).toBe(true);
-    expect(r.squeezed).toBe(0);
+    expect(r.cur).toBe(1);
     // world labels: one line, long names end inside their max width
     const labels = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>('.lbl:not(.hide)')].filter((l) => l.getBoundingClientRect().height > 40 || l.getBoundingClientRect().width > 310).map((l) => l.textContent),
