@@ -141,6 +141,57 @@ test.describe('ui5', () => {
     expect(errors).toEqual([]);
   });
 
+  test('the open card is above every label and chip; nothing in it wraps or spills', async ({ page }) => {
+    await openMap(page);
+    const api = (method: string, path: string, body?: unknown) =>
+      page.evaluate(
+        async ({ method, path, body }) => {
+          const me = (await (await fetch('/api/me')).json()) as { csrfToken?: string };
+          const r = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-csrf-token': me.csrfToken ?? '' }, body: body ? JSON.stringify(body) : undefined });
+          return (await r.json()) as { node: { id: string } };
+        },
+        { method, path, body },
+      );
+    const ux = (await idOf(page, 'UI/UX course'))!;
+    const LONG = 'A sixty character title that must truncate with an ellipsis';
+    const made: string[] = [];
+    for (const [kind, title] of [['note', LONG], ['task', 'Quiz 4 (Operating Systems)'], ['note', 'Weekly Assignment 7 for CSC 365 submission'], ['note', 'test']])
+      made.push((await api('POST', '/nodes', { kind, title, parentId: ux })).node.id);
+    await fly(page, 'Cal Poly');
+    const row = page.locator(`.msheet[data-place="${ux}"] .sh-row`, { hasText: LONG });
+    await expect(row).toBeVisible(T);
+    await row.click();
+    const card = page.locator('.pcard');
+    await expect(card).toBeVisible();
+    await expect(card.locator('.pc-more-h')).toBeVisible();
+    await page.waitForTimeout(600);
+    const r = await page.evaluate(() => {
+      const card = document.querySelector('.pcard')!;
+      const b = card.getBoundingClientRect();
+      const covered: string[] = [];
+      for (let y = b.top + 4; y < b.bottom - 4; y += 8)
+        for (let x = b.left + 4; x < b.right - 4; x += 8) {
+          const e = document.elementFromPoint(x, y);
+          if (e && !card.contains(e) && !e.closest('.toasts')) covered.push(e.className.toString());
+        }
+      const h = card.querySelector<HTMLElement>('.pc-more-h')!;
+      const list = card.querySelector('.pc-more-list')!.getBoundingClientRect();
+      const squeezed = [...card.querySelectorAll('.pc-mini span')].filter((s) => s.clientWidth < Math.min(s.scrollWidth, 40)).length;
+      return { covered: [...new Set(covered)], moreLines: Math.round(h.getBoundingClientRect().height / (parseFloat(getComputedStyle(h).lineHeight) || parseFloat(getComputedStyle(h).fontSize) * 1.3)), listInside: list.left >= b.left - 1 && list.right <= b.right + 1, squeezed };
+    });
+    expect(r.covered).toEqual([]);
+    expect(r.moreLines).toBe(1);
+    expect(r.listInside).toBe(true);
+    expect(r.squeezed).toBe(0);
+    // world labels: one line, long names end inside their max width
+    const labels = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('.lbl:not(.hide)')].filter((l) => l.getBoundingClientRect().height > 40 || l.getBoundingClientRect().width > 310).map((l) => l.textContent),
+    );
+    expect(labels).toEqual([]);
+    await page.keyboard.press('Escape');
+    for (const id of made) await api('DELETE', `/nodes/${id}`);
+  });
+
   test('Ctrl+Z inside a text field is the browser’s, not the map’s', async ({ page }) => {
     await openMap(page);
     await fly(page, 'Projects');

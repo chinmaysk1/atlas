@@ -29,6 +29,7 @@ import './tokens.css';
 import './p3.css';
 import './ui4-world.css';
 import './ui4-panels.css';
+import './ui5.css';
 
 interface Style {
   palette: PaletteId;

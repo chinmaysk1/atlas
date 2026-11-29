@@ -456,11 +456,11 @@ export function PlaceCard({ target, world, phone, onClose, onFocus, state = 'ope
       <section ref={ref} className={`pcard glass-strong${phone ? ' phone' : ''}`} data-state={state} style={{ visibility: 'hidden' }} aria-label={place.name} onPointerDown={(e) => e.stopPropagation()}>
         <header className="pc-head">
           <div className="pc-titles">
-            <h3>{place.name}</h3>
-            <p>{place.subtitle}</p>
+            <h3 title={place.name}>{place.name}</h3>
+            <p title={place.subtitle || undefined}>{place.subtitle}</p>
           </div>
           <button
-            className="pc-more"
+            className="pc-menu"
             aria-label={`More for ${place.name}`}
             title="Rename, delete"
             onClick={(e) => {
@@ -547,9 +547,9 @@ export function PlaceCard({ target, world, phone, onClose, onFocus, state = 'ope
               <div className="pc-links">
                 {connected.length === 0 && <span className="none">No links yet</span>}
                 {connected.map((c) => (
-                  <span key={c.to} className={`pc-chip${flash === c.to ? ' flash' : ''}`}>
+                  <span key={c.to} className={`pc-chip${flash === c.to ? ' flash' : ''}`} title={c.label}>
                     <i />
-                    {c.label}
+                    <span className="pc-chip-t">{c.label}</span>
                   </span>
                 ))}
               </div>

@@ -473,9 +473,20 @@ export const saving = (s: State, id: string) => s.targets.has(id);
  * the toasts' Undo buttons run them. Each step goes through the same optimistic path + real API as
  * the action itself, so it sticks after a reload and shows on other clients.
  */
+/** Toasts that offer Undo for an entry; they go away once that entry is undone (by key or by button). */
+const entryToasts = new WeakMap<Entry, number>();
+function undoToast(text: string, e: Entry) {
+  entryToasts.set(e, toast(text, { action: { label: 'Undo', run: () => void history.undoEntry(e) } }));
+}
+
 export const history = createHistory({
   limit: 100,
   onDone: (kind, e, err) => {
+    const t = entryToasts.get(e);
+    if (t !== undefined) {
+      dismissToast(t);
+      entryToasts.delete(e);
+    }
     if (err) {
       const msg = err instanceof ApiError && err.message ? `: ${err.message}` : err instanceof Error && err.message ? `: ${err.message}` : '';
       toast(`Couldn’t ${kind} “${e.label}”${msg}`, { tone: 'error' });
@@ -666,7 +677,7 @@ export function removeItem(id: string) {
   if (!cur) return;
   rawDeleteItem(id);
   const e = record({ label: `delete ${q(cur.title)}`, undo: () => rawRestoreItem(id), redo: () => rawDeleteItem(id) });
-  toast(`Deleted ${q(cur.title)}`, { action: { label: 'Undo', run: () => void history.undoEntry(e) } });
+  undoToast(`Deleted ${q(cur.title)}`, e);
 }
 
 export function restoreItem(id: string) {
@@ -943,7 +954,7 @@ export function renameNode(id: string, title: string) {
   if (!t || t === old) return;
   rawRename(id, t);
   const e = record({ label: `rename ${old}`, undo: () => rawRename(id, old), redo: () => rawRename(id, t) });
-  toast(`Renamed to ${q(t)}`, { action: { label: 'Undo', run: () => void history.undoEntry(e) } });
+  undoToast(`Renamed to ${q(t)}`, e);
 }
 
 /**
@@ -962,7 +973,5 @@ export function removeNode(id: string) {
       back = rawDeletePlace(id);
     },
   });
-  toast(`Deleted ${q(p.name)}${extra ? ` and ${extra} ${extra === 1 ? 'place' : 'places'} in it` : ''}`, {
-    action: { label: 'Undo', run: () => void history.undoEntry(e) },
-  });
+  undoToast(`Deleted ${q(p.name)}${extra ? ` and ${extra} ${extra === 1 ? 'place' : 'places'} in it` : ''}`, e);
 }

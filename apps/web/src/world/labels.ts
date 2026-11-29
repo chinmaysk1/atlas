@@ -65,7 +65,12 @@ export class Labels {
         const dot = document.createElement('i');
         el.appendChild(dot);
       }
-      el.appendChild(document.createTextNode(d.text));
+      // UI5: the name sits in its own span so a long one ends in an ellipsis (the full name is the tooltip)
+      const name = document.createElement('span');
+      name.className = 'lt';
+      name.textContent = d.text;
+      el.appendChild(name);
+      if (d.text.length > 24) el.title = d.text;
       if (d.sub) {
         const sub = document.createElement('small');
         sub.textContent = d.sub;

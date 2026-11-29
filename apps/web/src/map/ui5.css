@@ -1,0 +1,78 @@
+/* UI round 5 #2: nothing wraps into a column, long names end in an ellipsis, the open card stays on top. */
+
+/* z-order (checked): labels 10, in-map sheets 12, pin peek 23, the open place card 24; the search,
+   tray, settings, toasts, connect layer and menus stay above the card. Pins and arc chips live in the
+   labels layer. e2e/ui5.spec.ts samples the card and fails if anything shows through it. */
+
+/* card header: the title takes two lines at most, the subtitle one */
+.pc-head h3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.pc-head p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* "N more here" + its chips: one line, the row scrolls sideways inside the card */
+.pcard .pc-more {
+  min-width: 0;
+}
+.pc-more-h {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* (cards.css's `all: unset` on .pc-mini wiped its `flex: none`, so chips shrank to a letter) */
+.map .pcard .pc-more-list > .pc-mini {
+  flex: none;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+/* link chips in the card footer */
+.pc-chip {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.pc-chip i {
+  flex: none;
+}
+.pc-chip-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* world labels: one line, long names cut with an ellipsis (full name in the tooltip) */
+.lbl {
+  max-width: 260px;
+  box-sizing: border-box;
+}
+.lbl.area {
+  max-width: 300px;
+}
+.map.phone .lbl {
+  max-width: 200px;
+}
+.lbl .lt {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.labels .lbl small {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

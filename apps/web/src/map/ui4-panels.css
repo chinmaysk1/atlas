@@ -191,7 +191,7 @@
   height: 8px;
 }
 /* card header: More (rename, delete) */
-.pc-more {
+.pc-menu {
   all: unset;
   flex: none;
   width: 24px;
@@ -202,11 +202,11 @@
   color: var(--mute);
   cursor: pointer;
 }
-.pc-more:hover {
+.pc-menu:hover {
   background: var(--field);
   color: var(--fg);
 }
-.pc-more svg {
+.pc-menu svg {
   width: 14px;
   height: 14px;
 }
