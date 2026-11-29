@@ -1,7 +1,7 @@
 // The map frame: world x/z (meters) <-> the lat/lon the World engine still uses internally.
 // Constants come from the terrain bake (public/world/terrain/index.json: origin, mPerDegLat/Lon).
 import type { WorldData as ApiWorld, WorldPin as ApiPin, WorldPlace as ApiPlace } from '@atlas/core/api';
-import type { WorldData, WorldEntity, WorldPin } from '../world/types';
+import type { WorldData, WorldEntity, WorldLandmark, WorldPin } from '../world/types';
 
 const LAT0 = 21.475;
 const LON0 = -157.965;
@@ -37,18 +37,17 @@ export function engineEntity(p: ApiPlace): WorldEntity {
   return e;
 }
 
+/** One API landmark row as an engine landmark. */
+export function engineLandmark(l: ApiWorld['landmarks'][number]): WorldLandmark {
+  return { id: l.id, asset: l.asset, owner: l.ownerId, ...toLatLon(l.x, l.z), heading: l.heading ?? undefined, scale: l.scale ?? undefined };
+}
+
 /** The API snapshot as the engine wants it (it starts from lat/lon). */
 export function toEngineData(w: Pick<ApiWorld, 'places' | 'landmarks' | 'pins' | 'links' | 'grown'>): WorldData {
   const entities: WorldEntity[] = w.places.map(engineEntity);
   return {
     entities,
-    landmarks: w.landmarks.map((l) => ({
-      asset: l.asset,
-      owner: l.ownerId,
-      ...toLatLon(l.x, l.z),
-      heading: l.heading ?? undefined,
-      scale: l.scale ?? undefined,
-    })),
+    landmarks: w.landmarks.map(engineLandmark),
     geo: [],
     links: w.links.map((l) => ({ from: l.from, to: l.to, count: l.count })),
     pins: w.pins.map(enginePin),

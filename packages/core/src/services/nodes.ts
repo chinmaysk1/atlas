@@ -8,6 +8,7 @@ import { KIT, kitFor } from '../placement';
 import { MAX_LOCATIONS } from '../api/locations';
 import { AREA_GROW_R, autoSpot, dryLand, fitSpot, loadMap, loadTerrain, newPlaceRadius } from './placing';
 import { groupIds, shiftGroup } from './groupMove';
+import { applyKnownLandmarksTx } from './known';
 import {
   createNodeInput,
   locationInput,
@@ -256,6 +257,8 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
         updatedAt: t.now,
       });
     }
+    // APPROVE-SIZE: a known district (Cal Poly) gets its built-in landmark set; its area then needs no AI model
+    if (input.kind === 'district') await applyKnownLandmarksTx(t, id);
   }
 
   if (input.sources?.length) {

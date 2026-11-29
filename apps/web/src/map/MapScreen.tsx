@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SearchResult } from '@atlas/core/api';
 import type { WorldPlace } from '@atlas/core/api';
-import { engineEntity, enginePin, toEngineData, toLatLon } from '../data/frame';
+import { engineEntity, engineLandmark, enginePin, toEngineData, toLatLon } from '../data/frame';
 import type { Accents, PaletteId, TapInfo, ZoomLevel } from '../world/types';
 import { World } from '../world/World';
 import { Icon } from './icons';
@@ -215,6 +215,15 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     for (const id of onMap) if (!st.places[id]) w.removeEntity(id);
     known.current = new Map(Object.values(st.places).map((p) => [p.id, p]));
   }, [st.places, ready]);
+  // APPROVE-SIZE: landmark rows added or removed anywhere (a new Cal Poly district brings its campus)
+  useEffect(() => {
+    const w = worldRef.current;
+    if (!w || !ready) return;
+    const have = new Set(w.landmarkIds);
+    const now = new Set(st.landmarks.map((l) => l.id));
+    for (const l of st.landmarks) if (!have.has(l.id)) void w.addLandmark(engineLandmark(l));
+    for (const id of have) if (!now.has(id)) w.removeLandmark(id);
+  }, [st.landmarks, st.places, ready]);
   // content size: landmarks grow in gentle steps with what their place or district holds
   useEffect(() => {
     if (!ready) return;

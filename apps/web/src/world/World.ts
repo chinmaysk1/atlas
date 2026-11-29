@@ -55,6 +55,8 @@ interface Riding {
   flat?: Flat | null;
   /** A seeded area landmark (campus, stadium, hall): always the area level's size. */
   lm?: boolean;
+  /** The landmark row's id (live removal). */
+  lmId?: string;
 }
 
 /** Models of one owner grow together about the owner's anchor (content size). */
@@ -316,7 +318,7 @@ export class World {
     });
     holder.userData.draped = draped;
     this.scene.add(holder);
-    const ride: Riding = { o: holder, owner: l.owner, area: this.areaOf(l.owner), x, z, pop: -1, flat: null, lm: true };
+    const ride: Riding = { o: holder, owner: l.owner, area: this.areaOf(l.owner), x, z, pop: -1, flat: null, lm: true, lmId: l.id };
     this.riding.push(ride);
     this.groupOf(l.owner, x, z);
     this.lmObjects.push({ owner: l.owner, o });
@@ -334,15 +336,23 @@ export class World {
   private finishRiding(r: Riding) {
     const holder = r.o;
     holder.position.y = holder.userData.draped ? 0 : this.terrain.groundY(r.x, r.z);
+    // APPROVE-SIZE: measure at true scale. A live add can find its holder already shrunk to its pop-in
+    // size (0.001 while its land is still under water: another entity added in the same batch ran
+    // updateRiding first), which used to record a ~0 footprint and a tiny blob/glow until a reload.
+    const scale = holder.scale.x;
+    holder.scale.setScalar(1);
     holder.updateMatrixWorld(true);
-    if (holder.userData.draped || holder.userData.scene) return;
-    const model = holder.children[0]!;
-    this.castShadows(model);
-    const box = new THREE.Box3().setFromObject(model);
-    r.rad = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
-    this.addBlob(holder, box);
-    this.addCatcher(holder, box);
-    this.addGlow(holder, box);
+    if (!holder.userData.draped && !holder.userData.scene) {
+      const model = holder.children[0]!;
+      this.castShadows(model);
+      const box = new THREE.Box3().setFromObject(model);
+      r.rad = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
+      this.addBlob(holder, box);
+      this.addCatcher(holder, box);
+      this.addGlow(holder, box);
+    }
+    holder.scale.setScalar(scale);
+    holder.updateMatrixWorld(true);
   }
 
   /** Soft warm light pool on the ground around a landmark, shown at night so landmarks read from afar. */
@@ -1633,6 +1643,56 @@ export class World {
     this.buildPins();
     this.rebuildSoftArcs();
     if (opts.instant) this.afterGrowth(true);
+  }
+
+  private lmLoading = new Set<string>();
+  /** Ids of the landmark rows on the map. */
+  get landmarkIds(): string[] {
+    return this.riding.flatMap((r) => (r.lmId ? [r.lmId] : []));
+  }
+
+  /**
+   * APPROVE-SIZE: adds a landmark row to the running map (live, e.g. the Cal Poly campus a new district
+   * brings). It sits in its owner's size group like a landmark loaded at start, and pops in once its land is up.
+   */
+  async addLandmark(l: WorldData['landmarks'][number]) {
+    if (!l.id || this.lmLoading.has(l.id) || this.landmarkIds.includes(l.id) || !this.placed.has(l.owner)) return;
+    this.lmLoading.add(l.id);
+    try {
+      await this.loadLandmark(l);
+    } finally {
+      this.lmLoading.delete(l.id);
+    }
+    if (this.disposed) return;
+    for (const r of this.riding) if (r.lmId === l.id) this.finishRiding(r);
+    this.syncFlats();
+    this.drape();
+    this.updateRiding(performance.now());
+    this.updateSizeTargets();
+    this.buildPins();
+  }
+
+  /** Removes a landmark row's model from the map (its owner was deleted, or the row went). */
+  removeLandmark(id: string) {
+    const gone = this.riding.filter((r) => r.lmId === id);
+    if (!gone.length) return;
+    for (const r of gone) {
+      this.scene.remove(r.o);
+      r.o.traverse((m) => {
+        const i = this.pickables.indexOf(m);
+        if (i >= 0) this.pickables.splice(i, 1);
+        const d = this.drapes.indexOf(m as THREE.Mesh);
+        if (d >= 0) this.drapes.splice(d, 1);
+      });
+      if (this.decal?.holder === r.o) {
+        this.decal = null;
+        this.terrain.setDecal(null, 0, 0, 0, 0, 0, 0);
+      }
+    }
+    this.riding = this.riding.filter((r) => !gone.includes(r));
+    this.lmObjects = this.lmObjects.filter((l) => !gone.some((r) => r.o === l.o.parent));
+    this.syncFlats();
+    this.updateSizeTargets();
   }
 
   /** Removes an entity (and its models) from the map. */

@@ -9,7 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { isNull } from 'drizzle-orm';
-import { landmarks, links, nodes, places } from '../db/schema';
+import { assetJobs, landmarks, links, nodes, places } from '../db/schema';
 import {
   gridLand,
   groundUnder,
@@ -24,6 +24,7 @@ import {
   type Spot,
 } from '../placement';
 import type { Exec } from './core';
+import { drawnLandmarks } from './known';
 
 export interface Terrain {
   /** Real ground heights (m; at or below 0 is the real sea). */
@@ -84,6 +85,8 @@ export async function loadMap(x: Exec): Promise<MapState> {
   const live = new Map(rows.map((r) => [r.id, r]));
   const prow = (await x.select().from(places)).filter((p) => live.has(p.nodeId));
   const lms = (await x.select().from(landmarks)).filter((l) => live.has(l.ownerId));
+  // areas waiting for (or showing) an agent-built model stand it on their spot
+  const modelling = new Set((await x.select({ nodeId: assetJobs.nodeId, status: assetJobs.status }).from(assetJobs)).filter((j) => j.nodeId && j.status !== 'done').map((j) => j.nodeId!));
   const linkRows = await x.select({ src: links.src, dst: links.dst, deletedAt: links.deletedAt }).from(links);
   const linksOf = new Map<string, string[]>();
   for (const l of linkRows) {
@@ -106,11 +109,31 @@ export async function loadMap(x: Exec): Promise<MapState> {
     else if (p.scene || p.kit || kind === 'place') radius = levelFootprint(kind);
     else radius = lmByOwnerAt(n.id, p.x, p.z).length ? levelFootprint('area') : 60;
     items.push({ id: n.id, kind, title: n.title, parent: n.parentId ?? undefined, links: linksOf.get(n.id), radius, x: p.x, z: p.z, inside: false });
+    // APPROVE-SIZE: an area's own model (kit, scene, custom or its placeholder) is drawn at the area level's
+    // footprint on the area's spot; the area item itself only spaces areas, so places keep clear of the model here
+    if (kind === 'area' && (p.kit || p.scene || p.assetId || modelling.has(n.id)))
+      items.push({ id: `model:${n.id}`, kind: 'landmark', title: n.title, parent: n.id, radius: p.footprintM ?? levelFootprint('area'), x: p.x, z: p.z });
     if (p.growRadiusM) growth.push({ x: p.x, z: p.z, r: p.growRadiusM, p: 1 });
   }
-  for (const l of lms) {
-    if (items.some((i) => i.id === l.ownerId && Math.hypot(i.x - l.x, i.z - l.z) < 5)) continue; // the owner's own model
-    items.push({ id: `lm:${l.id}`, kind: 'landmark', title: l.asset, parent: l.ownerId, radius: levelFootprint('area'), x: l.x, z: l.z }); // seeded landmarks are area landmarks
+  // a district standing on its area's modelled spot reads as that model: its places start outside it
+  for (const d of items) {
+    if (d.kind !== 'district' || !d.parent) continue;
+    const m = items.find((i) => i.id === `model:${d.parent}`);
+    if (m && Math.hypot(m.x - d.x, m.z - d.z) < 5) d.radius = Math.max(d.radius, m.radius);
+  }
+  // landmarks where the map draws them: an owner's set is drawn scaled about the owner's spot to the area
+  // level's base footprint (APPROVE-SIZE: a wide set like the Cal Poly campus + stadium is drawn tight)
+  const owners = new Map(items.map((i) => [i.id, i]));
+  const byOwner = new Map<string, typeof lms>();
+  for (const l of lms) byOwner.set(l.ownerId, [...(byOwner.get(l.ownerId) ?? []), l]);
+  for (const [ownerId, set] of byOwner) {
+    const o = owners.get(ownerId);
+    const drawn = o ? drawnLandmarks({ x: o.x, z: o.z, kind: o.kind as 'area' | 'district' | 'place' }, set) : set.map((l) => ({ id: l.id, x: l.x, z: l.z, radius: levelFootprint('area') }));
+    for (const l of drawn) {
+      const row = set.find((r) => r.id === l.id)!;
+      if (o && Math.hypot(o.x - row.x, o.z - row.z) < 5) continue; // the owner's own model (its item has the area footprint)
+      items.push({ id: `lm:${l.id}`, kind: 'landmark', title: row.asset, parent: ownerId, radius: l.radius, x: l.x, z: l.z });
+    }
   }
   return { items, growth, byId: new Map(items.map((i) => [i.id, i])) };
 }

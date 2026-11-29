@@ -42,6 +42,8 @@ export interface WorldEntity {
 
 /** A landmark model placed at a geo anchor. Clicking it selects `owner`. */
 export interface WorldLandmark {
+  /** The landmark row's id (live adds and removals). */
+  id?: string;
   asset: string;
   owner: string;
   lat: number;

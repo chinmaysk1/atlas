@@ -645,6 +645,55 @@ describe('home paths: area → district → place (LEVELS)', () => {
   });
 });
 
+describe('known landmarks: Cal Poly (APPROVE-SIZE)', () => {
+  const home = { kind: 'area' as const, title: 'Academics', district: 'Cal Poly', place: 'CSC 4553 Operating Systems' };
+  it('an approval that makes Academics → Cal Poly gives the district the campus set, the area no AI model, and the place a spot off the campus', async () => {
+    h = await fresh({ seed: false });
+    const s = await h.svc.suggestions.propose({ op: { op: 'create_node', node: { kind: 'task', title: 'Quiz 4', home } }, reason: 'Canvas' }, 'runner');
+    await h.svc.suggestions.approve(s.id);
+    const w = await h.svc.world.get();
+    const area = w.places.find((p) => p.name === 'Academics')!;
+    const cp = w.places.find((p) => p.name === 'Cal Poly')!;
+    const csc = w.places.find((p) => p.name === home.place)!;
+    expect(w.landmarks.filter((l) => l.ownerId === cp.id).map((l) => l.asset)).toEqual(['calpoly-campus', 'stadium-bowl', 'p-letter']);
+    const campus = w.landmarks.find((l) => l.asset === 'calpoly-campus')!;
+    expect([campus.x, campus.z]).toEqual([cp.x, cp.z]);
+    const stadium = w.landmarks.find((l) => l.asset === 'stadium-bowl')!;
+    expect([stadium.x - cp.x, stadium.z - cp.z]).toEqual([-568, 320]);
+    // the area shows the campus, not a placeholder: no model job for it (the place still gets one)
+    expect(area.placeholder).toBe(false);
+    expect((await sql`SELECT node_id FROM asset_jobs`).map((r) => r.node_id)).toEqual([csc.id]);
+    // the place keeps clear of the drawn campus footprint (area level: 260 m) about the district's spot
+    expect(Math.hypot(csc.x - cp.x, csc.z - cp.z)).toBeGreaterThanOrEqual(260 + 80);
+    // one campus per island: another Cal Poly district gets none; other districts never do
+    const other = await h.svc.nodes.create({ kind: 'district', title: 'cal  poly', parentId: area.id }, 'you');
+    const plain = await h.svc.nodes.create({ kind: 'district', title: 'Labs', parentId: area.id }, 'you');
+    const lms = (await h.svc.world.get()).landmarks;
+    expect(lms.filter((l) => l.ownerId === other.node.id || l.ownerId === plain.node.id)).toEqual([]);
+    expect(lms).toHaveLength(3);
+  });
+
+  it('a place made by a home path keeps clear of its area’s own (AI placeholder) model', async () => {
+    h = await fresh({ seed: false });
+    const s = await h.svc.suggestions.propose({ op: { op: 'create_node', node: { kind: 'task', title: 'Sand it', home: { kind: 'area', title: 'Hobbies', district: 'Workshop', place: 'Bench' } } }, reason: 'r' }, 'runner');
+    await h.svc.suggestions.approve(s.id);
+    const w = await h.svc.world.get();
+    const area = w.places.find((p) => p.name === 'Hobbies')!;
+    const bench = w.places.find((p) => p.name === 'Bench')!;
+    expect(area.placeholder).toBe(true);
+    expect(Math.hypot(bench.x - area.x, bench.z - area.z)).toBeGreaterThanOrEqual(260 + 80);
+  });
+
+  it('a manually created area keeps its AI model job; a Cal Poly district made in it later drops the unstarted job', async () => {
+    h = await fresh({ seed: false });
+    const area = await h.svc.nodes.create({ kind: 'area', title: 'Academics' }, 'you');
+    expect((await h.svc.world.get()).places.find((p) => p.id === area.node.id)!.placeholder).toBe(true);
+    await h.svc.nodes.create({ kind: 'district', title: 'Cal Poly', parentId: area.node.id }, 'you');
+    expect((await h.svc.world.get()).places.find((p) => p.id === area.node.id)!.placeholder).toBe(false);
+    expect(await count('asset_jobs')).toBe(0);
+  });
+});
+
 describe('sync (offline outbox)', () => {
   const nid = '55555555-5555-4555-8555-555555555555';
   const lid = '66666666-6666-4666-8666-666666666666';

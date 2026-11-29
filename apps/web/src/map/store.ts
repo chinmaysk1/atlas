@@ -42,6 +42,8 @@ interface State {
   status: 'idle' | 'loading' | 'ready' | 'error';
   /** The snapshot the engine was started from (landmarks and growth never change in P2). */
   boot: { landmarks: WorldLandmark[]; grown: string[] } | null;
+  /** APPROVE-SIZE: the landmark rows now (a new known district, e.g. Cal Poly, brings its campus live). */
+  landmarks: WorldLandmark[];
   places: Record<string, WorldPlace>;
   nodes: Record<string, Node>;
   /** Places whose items are fully fetched. */
@@ -70,6 +72,7 @@ interface State {
 const empty: State = {
   status: 'idle',
   boot: null,
+  landmarks: [],
   places: {},
   nodes: {},
   loaded: {},
@@ -218,6 +221,7 @@ function applyWorld(w: WorldData) {
     return {
       ...s,
       boot: s.boot ?? { landmarks: w.landmarks, grown: w.grown },
+      landmarks: w.landmarks,
       places,
       pins: { ...pins, ...keep },
       worldLinks: w.links,

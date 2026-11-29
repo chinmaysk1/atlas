@@ -168,4 +168,55 @@ describe('server cli', () => {
     expect(ex.map((r) => [r.processed_at === null, r.claim_id === null])).toEqual([[true, true], [true, true], [false, false]]);
     expect(await svc.imports.status()).toMatchObject({ pending: 2 });
   });
+
+  it('apply-known-landmarks: dry run by default; --yes gives the live Cal Poly the campus set, drops the area job and moves a place off the campus', async () => {
+    await migrate(sql);
+    await sql`TRUNCATE nodes, links, places, landmarks, suggestions, revisions, activity, sources, sync_ops, assets, asset_jobs RESTART IDENTITY CASCADE`;
+    const svc = createServices(db);
+    // the live state before the rule: an approval-made Academics (AI model queued) → Cal Poly (no landmarks)
+    // → CSC 4553 standing on the district's spot
+    const area = await svc.nodes.create({ kind: 'area', title: 'Academics' }, 'you');
+    const cp = await svc.nodes.create({ kind: 'district', title: 'Cal Poly', parentId: area.node.id }, 'you');
+    await sql`DELETE FROM landmarks`;
+    await sql`INSERT INTO asset_jobs (node_id, spec) VALUES (${area.node.id}, '{}'::jsonb)`;
+    const csc = await svc.nodes.create({ kind: 'place', title: 'CSC 4553', parentId: cp.node.id }, 'you');
+    const at = cp.place!;
+    await sql`UPDATE places SET x = ${at.x + 40}, z = ${at.z + 30} WHERE node_id = ${csc.node.id}`;
+    const state = async () => ({
+      lms: Number((await sql`SELECT count(*)::int AS n FROM landmarks`)[0]!.n),
+      areaJobs: Number((await sql`SELECT count(*)::int AS n FROM asset_jobs WHERE node_id = ${area.node.id}`)[0]!.n),
+      csc: (await sql`SELECT x, z FROM places WHERE node_id = ${csc.node.id}`)[0] as { x: number; z: number },
+    });
+    const before = await state();
+
+    const NL = String.fromCharCode(10);
+    const dry = io();
+    expect(await runCli(['apply-known-landmarks'], url, dry.io)).toBe(0);
+    const text = dry.out.join(NL);
+    expect(text).toMatch(/Dry run/);
+    expect(text).toMatch(/would add 3/);
+    expect(text).toMatch(/would drop 1/);
+    expect(text).toMatch(/place "CSC 4553": \(/);
+    expect(await state()).toEqual(before);
+
+    const go = io();
+    expect(await runCli(['apply-known-landmarks', '--yes'], url, go.io)).toBe(0);
+    expect(go.out.join(NL)).toMatch(/added 3/);
+    const after = await state();
+    expect(after.lms).toBe(3);
+    expect(after.areaJobs).toBe(0);
+    expect(Math.hypot(after.csc.x - at.x, after.csc.z - at.z)).toBeGreaterThanOrEqual(260 + 80 + 10);
+    const w = await svc.world.get();
+    expect(w.places.find((p) => p.id === area.node.id)!.placeholder).toBe(false);
+    expect(w.landmarks.map((l) => [l.asset, l.ownerId])).toEqual([['calpoly-campus', cp.node.id], ['stadium-bowl', cp.node.id], ['p-letter', cp.node.id]]);
+    // the move is a normal map move (undoable activity)
+    expect((await sql`SELECT summary FROM activity WHERE action = 'move'`).map((r) => r.summary)).toEqual(['moved “CSC 4553” on the map']);
+
+    // a second run changes nothing
+    const again = io();
+    expect(await runCli(['apply-known-landmarks', '--yes'], url, again.io)).toBe(0);
+    expect(again.out.join(NL)).toMatch(/already there/);
+    expect(again.out.join(NL)).toMatch(/places: none on the landmarks/);
+    expect(await state()).toEqual(after);
+  });
 });

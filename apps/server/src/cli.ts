@@ -4,8 +4,9 @@
 //   node_modules/.bin/tsx src/cli.ts revoke-token <name|id>
 //   node_modules/.bin/tsx src/cli.ts wipe-world [--yes]   (dry run without --yes)
 //   node_modules/.bin/tsx src/cli.ts requeue-pending [--yes]   (dry run without --yes)
+//   node_modules/.bin/tsx src/cli.ts apply-known-landmarks [--yes]   (dry run without --yes)
 // The secret is printed once on stdout (nothing else goes to stdout, so it can be captured with $(...)).
-import { createServices, migrate, tokenScope } from '@atlas/core';
+import { applyKnownLandmarks, createServices, migrate, tokenScope, type KnownPlan } from '@atlas/core';
 import { createDb } from './db';
 import { planRequeue, requeuePending, type RequeuePlan } from './requeue';
 import { planWipe, wipeWorld, type WipePlan } from './wipe';
@@ -23,7 +24,10 @@ const USAGE = `usage:
                        tokens and settings. Without --yes: a dry run that only prints what would go.
   requeue-pending [--yes]   deletes PENDING import and Canvas suggestions (never approved or dismissed ones),
                        re-queues the chat memories they came from, and prints the removed Canvas refs
-                       (canvas:<type>:<id>) to drop from the runner's canvasSeen. Without --yes: a dry run.`;
+                       (canvas:<type>:<id>) to drop from the runner's canvasSeen. Without --yes: a dry run.
+  apply-known-landmarks [--yes]   gives every "Cal Poly" district the built-in campus, stadium and P (once),
+                       drops its area's unstarted AI-model job, and moves places that stand on those
+                       landmarks to the nearest open spot. Without --yes: a dry run.`;
 
 const mb = (b: number) => `${(b / 1048576).toFixed(1)} MB`;
 
@@ -40,6 +44,19 @@ function printRequeue(io: CliIo, p: RequeuePlan, done: boolean) {
   io.out(`${done ? 'Deleted' : 'Would delete'} ${p.suggestions.length} pending suggestions; ${done ? 're-queued' : 'would re-queue'} ${p.excerpts} chat memories.`);
   io.out(`Canvas refs ${done ? 'removed' : 'that would be removed'} (${p.canvasRefs.length}; drop them from the runner's canvasSeen):`);
   for (const r of p.canvasRefs) io.out(`  ${r}`);
+}
+
+function printKnown(io: CliIo, p: KnownPlan, done: boolean) {
+  const w = (a: string, b: string) => (done ? a : b);
+  if (!p.districts.length) io.out('No known district (e.g. "Cal Poly") on the map.');
+  for (const d of p.districts) {
+    io.out(`${d.title} (${d.districtId}):`);
+    io.out(`  landmarks: ${d.added.length ? `${w('added', 'would add')} ${d.added.length} (calpoly-campus, stadium-bowl, p-letter)` : 'already there (nothing to add)'}`);
+    io.out(`  area model job: ${d.droppedJobs ? `${w('dropped', 'would drop')} ${d.droppedJobs}` : 'none waiting'}${d.areaJobClaimed ? ' (one is being built right now: left alone)' : ''}`);
+    for (const n of d.nudged)
+      io.out(`  place "${n.title}": (${Math.round(n.from.x)}, ${Math.round(n.from.z)}) -> ${n.to ? `(${Math.round(n.to.x)}, ${Math.round(n.to.z)})` : 'no open spot near (stays)'}`);
+    if (!d.nudged.length) io.out('  places: none on the landmarks');
+  }
 }
 
 function flag(args: string[], name: string): string | undefined {
@@ -109,6 +126,13 @@ export async function runCli(args: string[], databaseUrl: string, io: CliIo, opt
       }
       printRequeue(io, await requeuePending(sql), true);
       io.out('The extract job picks the chat memories up on its next run; restart the runner after editing canvasSeen.');
+      return 0;
+    }
+    if (cmd === 'apply-known-landmarks') {
+      const yes = rest.includes('--yes');
+      io.out(yes ? 'Applied the known landmarks:' : 'Dry run (nothing changed). apply-known-landmarks --yes would:');
+      printKnown(io, await applyKnownLandmarks(svc.ctx, { dryRun: !yes }), yes);
+      if (yes) io.out('Open maps pick it up on their next refresh: restart the server (`docker compose restart server`) so every open page resyncs now.');
       return 0;
     }
     io.err(USAGE);

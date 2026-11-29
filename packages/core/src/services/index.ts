@@ -72,3 +72,4 @@ export type { SourceMatch } from './sources';
 export type { BrainContext, ContextItem, TaskQuery, SummaryCandidate } from './context';
 export type { TokenPrincipal } from './tokens';
 export { applyOpTx } from './ops';
+export { applyKnownLandmarks, knownSetFor, KNOWN_DISTRICTS, type KnownPlan } from './known';
