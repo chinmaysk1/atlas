@@ -56,7 +56,9 @@ test('attachments: upload, search by a word on page 2, inline viewers under the 
     .poll(async () => ((await (await request.get(`/api/attachments/${pdf.id}`)).json()) as { textStatus: string }).textStatus, { timeout: 30_000 })
     .toBe('done');
   const hits = (await (await request.get('/api/search?q=zebracrossing')).json()).results as { id: string; hit?: string; attachment?: { id: string; page: number } }[];
-  const hit = hits.find((h) => h.hit === 'attachment')!;
+  // this run's file (an earlier project on the same stack uploaded the same PDF to another note)
+  const hit = hits.find((h) => h.hit === 'attachment' && h.attachment?.id === pdf.id)!;
+  expect(hit, JSON.stringify(hits)).toBeTruthy();
   expect(hit.id).toBe(noteId);
   expect(hit.attachment).toMatchObject({ id: pdf.id, page: 2 });
 

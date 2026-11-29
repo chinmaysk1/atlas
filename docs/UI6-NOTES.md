@@ -98,7 +98,7 @@ The server CSP now also allows `blob:` in `media-src`, `frame-src 'self' blob:` 
 Branch `ui6-web` in `~/atlas-ui6-web` (from `main` at 6a1b71d). Brief: `docs/UI6-BRIEF.md` section A + Rules. This section sits at the END of the file so merges of `ui6-api` (which edits the part above) don't conflict.
 
 ## Resume point
-All of section A built and committed; `ui6-api` merged up to b2d86fc. Next: full suite on the integrated branch (lint, typecheck, unit, GPU e2e desktop + firefox, gate), production-build shots + webm into `docs/private/ui6/`, final notes.
+All of section A built and committed; `ui6-api` merged up to 91fcda6 (merge 9e3c815). Lint, typecheck and unit (core 68, server 74, web 32, runner 50) green on the integrated branch. In progress: GPU e2e desktop + firefox + gate on ports 4196/54396. Then: production-build shots + webm into `docs/private/ui6/`, final notes.
 
 ## How to run
 - Build: `pnpm --filter @atlas/web build`. Stack: `ATLAS_E2E_PORT=4196 ATLAS_E2E_PG_PORT=54396 ATLAS_E2E_DATA=$LOCALAPPDATA/Temp/atlas-ui6w-shots pnpm exec tsx e2e/start-stack.ts`.

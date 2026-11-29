@@ -1037,9 +1037,18 @@ export interface Upload {
   error: string | null;
 }
 
-/** Puts an attachment (new, changed, trashed or back) into the lists and counts. */
-function putAttachment(a: Attachment) {
+/**
+ * Puts an attachment (new, changed, trashed or back) into the lists and counts.
+ * `fromReply`: `a` is an HTTP reply that may be older than what SSE already delivered (a small PDF is
+ * read before the upload reply lands), so a finished text/describe pass is never put back to pending.
+ */
+function putAttachment(a: Attachment, fromReply = false) {
   set((s) => {
+    const cur = fromReply ? (s.attachments[a.nodeId] ?? []).find((x) => x.id === a.id) : undefined;
+    if (cur) {
+      if (a.textStatus === 'pending' && cur.textStatus !== 'pending') a = { ...a, textStatus: cur.textStatus, pageCount: cur.pageCount };
+      if (a.describeStatus === 'pending' && cur.describeStatus !== 'pending') a = { ...a, describeStatus: cur.describeStatus, description: cur.description };
+    }
     const list = (s.attachments[a.nodeId] ?? []).filter((x) => x.id !== a.id);
     const live = !a.deletedAt;
     const next = live ? [a, ...list].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt)) : list;
@@ -1082,7 +1091,7 @@ export async function uploadFiles(nodeId: string, files: File[]) {
       try {
         const r = await atlas.uploadAttachment(nodeId, file, { onProgress: (p) => patchUp({ progress: p }) });
         set((s) => ({ ...s, uploads: s.uploads.filter((u) => u.key !== key) }));
-        putAttachment(r.attachment);
+        putAttachment(r.attachment, true);
         if (!r.created) return void toast(`${up.name} is already attached here.`);
         const id = r.attachment.id;
         record({ label: `attach ${q(up.name)}`, undo: () => rawTrashAttachment(id), redo: () => rawRestoreAttachment(id) });

@@ -166,11 +166,15 @@ if (want('move')) {
   await page.waitForTimeout(2500);
   await settle(page, 800);
   await shot(page, 'move-2-dropped');
-  await page.keyboard.press('Control+z');
+  // the visible Undo / Redo buttons (bottom left), not the shortcut
+  await page.locator('.undo-bar button').first().click();
   await page.waitForTimeout(2500);
   await settle(page, 800);
   await shot(page, 'move-3-undone');
-  // a district from its sheet at district zoom
+  await page.locator('.undo-bar button.redo').click();
+  await page.waitForTimeout(2500);
+  await settle(page, 800);
+  await shot(page, 'move-4-redone');
   await done(ctx, 'move-landmark');
 }
 

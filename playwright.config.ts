@@ -9,6 +9,8 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: `http://localhost:${port}`,
+    // a click on a selector that no longer matches fails in 30 s instead of hanging until the test timeout
+    actionTimeout: 30_000,
     // ATLAS_E2E_GPU=1 uses the machine's GPU (much faster than software GL on a dev box)
     launchOptions: process.env.ATLAS_E2E_GPU ? { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--force_high_performance_gpu'] } : {},
   },

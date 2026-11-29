@@ -86,14 +86,14 @@ test.describe('ui5', () => {
     const id = (await rowA.getAttribute('data-item'))!;
     // 2. rename (inline)
     await rowA.hover();
-    await rowA.locator('.sh-acts button[title="Edit"]').click();
+    await rowA.locator('.sh-acts button[aria-label^="Edit"]').click();
     await page.keyboard.press('Control+A');
     await page.keyboard.type(B);
     await page.keyboard.press('Enter');
     await expect(rowB).toBeVisible();
     // 3. delete
     await rowB.hover();
-    await rowB.locator('.sh-acts button[title="Delete"]').click();
+    await rowB.locator('.sh-acts button[aria-label^="Delete"]').click();
     await expect(rowB).toHaveCount(0);
     expect(await server(page, id)).toEqual({ title: B, deleted: true });
 

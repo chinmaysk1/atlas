@@ -123,7 +123,9 @@ export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, 
           const at = placeWithNote(c, nz, phone, S, rings, cover, sides.current.get(c.id), rects);
           if (at) {
             notePlaced = true;
-            noteSeen.current = nt.itemId;
+            // shown at rest only: during a flight (a search result, a fresh add) the place can cross the
+            // edge of the screen for a frame, and that must not close the note it is flying to
+            if (!world.rig.flying) noteSeen.current = nt.itemId;
             sides.current.set(c.id, at.side);
             rects.push(at.box);
             shown.push(c.id);
@@ -182,7 +184,7 @@ export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, 
       if (ne && !notePlaced) {
         setVis(ne, 'hidden');
         // its place left the screen (or has no room at all): the note closes
-        if (nt && noteSeen.current === nt.itemId) {
+        if (nt && noteSeen.current === nt.itemId && !world.rig.flying) {
           noteSeen.current = null;
           closeRef.current();
         }

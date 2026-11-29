@@ -110,7 +110,7 @@ test.describe('ui4 panels', () => {
     const row = sheet.locator('.sh-row', { hasText: 'Release checklist' });
     // edit a note's title in place
     await row.hover();
-    await row.locator('.sh-acts button[title="Edit"]').click();
+    await row.locator('.sh-acts button[aria-label^="Edit"]').click();
     await page.keyboard.press('Control+A');
     await page.keyboard.type('Release checklist v2');
     await page.keyboard.press('Enter');
@@ -118,13 +118,13 @@ test.describe('ui4 panels', () => {
     // delete it, then Undo
     const row2 = sheet.locator('.sh-row', { hasText: 'Release checklist v2' });
     await row2.hover();
-    await row2.locator('.sh-acts button[title="Delete"]').click();
+    await row2.locator('.sh-acts button[aria-label^="Delete"]').click();
     await expect(sheet.locator('.sh-row', { hasText: 'Release checklist v2' })).toHaveCount(0);
     await undo(page);
     await expect(sheet.locator('.sh-row', { hasText: 'Release checklist v2' })).toBeVisible();
     // and put the title back
     await sheet.locator('.sh-row', { hasText: 'Release checklist v2' }).hover();
-    await sheet.locator('.sh-row', { hasText: 'Release checklist v2' }).locator('.sh-acts button[title="Edit"]').click();
+    await sheet.locator('.sh-row', { hasText: 'Release checklist v2' }).locator('.sh-acts button[aria-label^="Edit"]').click();
     await page.keyboard.press('Control+A');
     await page.keyboard.type('Release checklist');
     await page.keyboard.press('Enter');
