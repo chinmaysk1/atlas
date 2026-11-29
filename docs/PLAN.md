@@ -43,6 +43,14 @@ The world stays interactive, but the main job is tracking notes and tasks, and t
 - Smooth 60 fps in Firefox and Chromium; fluid menus.
 - After this round the world is EMPTIED to a **blank island** (nothing kept), then P6 and P7.
 
+## 1d. UI round 6 + attachments (user, 2026-11-28 ~20:30). OVERRIDES §1c and earlier where they conflict. Details: `docs/UI6-BRIEF.md`.
+- UI round 5 APPROVED (models with a literal signature hero: Looks right).
+- **No place card.** Clicking a note/task in a district sheet opens a **note sheet attached to the side of that sheet**, with the note as its focus (phone: replaces it, back arrow).
+- **Attachments** on notes/tasks: images, PDFs, video, any file; 25 MB per file, 200 MB video, warning past 5 GB total. Inline viewers. Findable by agents: PDF/doc text extracted and searchable by page; images, videos and scanned PDFs get a short Haiku description + visible text. No speech transcription.
+- **Agent context stays small:** project/area summaries, capped MCP responses (~4k tokens) with "more" cursors, `read_attachment` by pages. Search stays keyword + trigram + links; zero-result searches are logged to judge meaning-based search later.
+- **Landmarks (areas/districts) can be moved** like places.
+- **Nothing hidden:** every action has a visible affordance (hover ⋯ next to names, grips, shortcuts listed); nothing right-click-only or shortcut-only.
+
 ## 1. Locked decisions (don't re-litigate)
 
 **World and look**
