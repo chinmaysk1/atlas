@@ -1,0 +1,19 @@
+Call with sk-proj-notarealkey543210 or ghp_notarealkey543210.
+Slack xoxb-not-a-real-key-11111.
+AWS AKIAAAAAAAAAAAAAAAAA
+The JWT is eyJhbGciOiJIUzI1NiJ9.fakepayload.fakesignature
+Authorization: Bearer aBcDuMfI2AA+/==
+-----BEGIN OPENSSH PRIVATE KEY-----
+secretPrivateKeyBody
+-----END OPENSSH PRIVATE KEY-----
+Please use password='secret with spaces', client_secret: "client-secret-sample".
+export MY_CUSTOM_ENV=secretWithoutKnownPrefix
+MY_MULTI_LINE="secretOnFirstLine
+secretOnSecondLine"
+Let test.person+demo@example.test know.
+Host 192.0.2.50 or [2001:db8::1], not localhost.
+Atlas atl_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+<system-reminder>
+PRIVATE HOOK
+</system-reminder>
+Keep this sentence.

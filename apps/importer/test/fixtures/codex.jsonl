@@ -1,0 +1,6 @@
+{"timestamp":"2026-11-28T10:00:00Z","type":"session_meta","payload":{"id":"codex-example","cwd":"C:\\work\\atlas-sample","base_instructions":{"text":"PRIVATE BASE PROMPT"}}}
+{"timestamp":"2026-11-28T10:00:01Z","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"PRIVATE DEVELOPER PROMPT"}]}}
+{"timestamp":"2026-08-01T10:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Too old to backfill"}]}}
+{"timestamp":"2026-11-28T10:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Build the workshop map. Email sample@example.test."},{"type":"input_image","image_url":"data:secret-image"}]}}
+{"timestamp":"2026-11-28T10:00:03Z","type":"response_item","payload":{"type":"function_call_output","output":"PRIVATE TOOL RESULT"}}
+{"timestamp":"2026-11-28T10:00:04Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"I will write the draft. <system-reminder>PRIVATE INSTRUCTIONS</system-reminder>"}]}}

@@ -277,6 +277,8 @@ importers:
         specifier: ^17.2.0-beta.15
         version: 17.2.0-beta.15
 
+  apps/importer: {}
+
   apps/server:
     dependencies:
       '@atlas/core':
