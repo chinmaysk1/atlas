@@ -60,7 +60,7 @@ async function makeRig(): Promise<Rig> {
       await mcp.connect(transport);
       return mcp;
     },
-    post: (path, secret, body) =>
+    post: async (path, secret, body) =>
       app.request(path, { method: 'POST', headers: { ...base, 'content-type': 'application/json', authorization: `Bearer ${secret}` }, body: JSON.stringify(body) }),
   };
 }
