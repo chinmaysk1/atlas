@@ -68,6 +68,21 @@ describe('Atlas importer', () => {
     expect(excerpts.every((s) => Buffer.byteLength(s) <= 2048)).toBe(true);
   });
 
+  it('redacts more key formats, URL credentials and long random strings, but keeps normal text', () => {
+    const nasty = [
+      'google AIzaSyA1234567890abcdefghijklmnopqrstuv',
+      'stripe sk_live_51HabcdefGHIJKLMNOP and whsec_abcdef123456',
+      'hf hf_abcdefghijklmnopqrstuvwxyz12 npm npm_abcdefghijklmnopqrstuvwx12 gl glpat-abcdefghijklmnop1234',
+      'db postgres://atlas:hunter2pass@db.internal:5432/atlas',
+      'cookie a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8',
+    ].join(' . ');
+    const out = cleanText(nasty);
+    for (const leak of ['AIzaSy', 'sk_live_', 'whsec_', 'hf_abc', 'npm_abc', 'glpat-', 'hunter2pass', 'a1b2c3d4e5f6']) expect(out).not.toContain(leak);
+    expect(out).toContain('postgres://[secret]@db.internal');
+    const plain = 'Fix packages/core/src/db/migrations/0004_ui6_attachments.sql and run pnpm test in apps/importer';
+    expect(cleanText(plain)).toBe(plain);
+  });
+
   it('resumes at a byte offset, waiting for a partial line, and restarts a rewritten file', async () => {
     const { path } = await history();
     const source: HistoryFile = { tool: 'codex', path };
