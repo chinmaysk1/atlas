@@ -133,6 +133,7 @@ const EXPECTED_TOOLS = [
   'create_node', 'update_node', 'move_node', 'set_status', 'link', 'unlink', 'merge_nodes', 'delete_node', 'restore_node', 'purge_node',
   'bulk_apply', 'propose', 'resolve_suggestion',
   'list_asset_jobs', 'claim_asset_job', 'submit_asset', 'fail_asset_job', 'release_asset_job', 'find_sources',
+  'read_attachment', 'list_summary_candidates', 'set_summary', 'list_describe_jobs', 'submit_description', 'fail_describe',
 ];
 
 describe('auth', () => {

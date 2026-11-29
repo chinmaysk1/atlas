@@ -3,7 +3,7 @@
 Branch `ui6-api` (from `main`). Brief: `docs/UI6-BRIEF.md` section B. The web side (`ui6-web`) has its own copy of this file.
 
 ## Resume point
-**Step 1 done (contract committed, "UI6 contract").** Next: migration + attachments service, upload/download routes, extraction + chunks, search, MCP, runner `describe`, tests. Nothing is pushed or deployed.
+**Steps 1-3 done:** contract, attachments (storage, routes, extraction, search, miss log), MCP (read_attachment, budgets, summaries, describe tools) committed with tests. Next: runner `describe` job (+ summaries in the nightly links job, ffmpeg/poppler in the runner image, RUNNER_DISABLE default), Caddy upload limits, docs, full suite. Nothing is pushed or deployed.
 
 ## API (the contract web builds against)
 All of it is in `packages/core/src/api/contract.ts` / `client.ts` (import from `@atlas/core/api`). Additive only; if I must change it later it gets its own commit with "contract" in the message and a line under "Contract changes" below.

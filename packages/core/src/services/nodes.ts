@@ -647,6 +647,19 @@ export function nodeService(ctx: Ctx) {
       return r;
     },
     revert: (id: string, revisionId: string, actor = 'you') => transact(ctx, actor, (t) => revertNodeTx(t, id, revisionId)),
+    /**
+     * UI6: the nightly job's short summary of a project/area/district/place. Written directly (not a
+     * suggestion): it is derived text, so it leaves no activity row or revision and keeps `updatedAt`
+     * (so it never counts as "changed since the last run"). The open map still gets a node event.
+     */
+    setSummary: (id: string, summary: string | null, actor = 'runner') =>
+      transact(ctx, actor, async (t) => {
+        const row = await mustLive(t.tx, id);
+        const clean = summary === null ? null : summary.trim().slice(0, 1200) || null;
+        const [after] = await t.tx.update(nodes).set({ summary: clean, summaryAt: clean === null ? null : t.now }).where(eq(nodes.id, row.id)).returning();
+        await emitNode(t, 'updated', after!);
+        return { id: row.id, summary: after!.summary, summaryAt: after!.summaryAt ? after!.summaryAt.toISOString() : null };
+      }),
     get: (id: string, depth = 1) => getNodeDetail(ctx.db, id, depth),
     list: (q: Parameters<typeof listNodes>[1]) => listNodes(ctx.db, q),
     revisions: (id: string) => listRevisions(ctx.db, id),
