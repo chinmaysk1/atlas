@@ -29,8 +29,9 @@ export function brainRoutes(api: Hono<Env>, guards: Guards, svc: Services, dataD
   r('deleteLink', async (_c, { params }) => svc.links.delete(params.id));
 
   r('search', async (_c, { query }) => ({
-    results: await svc.search.search(query.q, { types: query.types, under: query.under, limit: query.limit }),
+    results: await svc.search.search(query.q, { types: query.types, under: query.under, limit: query.limit, attachments: query.attachments !== '0' }),
   }));
+  r('searchMisses', async (_c, { query }) => ({ misses: await svc.search.misses(query.limit) }));
   r('suggestHome', async (_c, { body }) => svc.home.suggest(body));
 
   r('activity', async (_c, { query }) => ({ activity: await svc.activity.list(query) }));

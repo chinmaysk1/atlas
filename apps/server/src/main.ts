@@ -28,6 +28,7 @@ if (seeded.seeded) console.log(`[atlas] seeded the world${seeded.fixtures ? ' wi
 const setupCode = new SetupCode(config.dataDir);
 if ((await db.select({ id: users.id }).from(users).limit(1)).length === 0) await setupCode.ensure();
 
-serve({ fetch: createApp({ db, config, setupCode, services: createServices(db) }).fetch, port: config.port }, (info) =>
-  console.log(`[atlas] listening on :${info.port}`),
-);
+const app = createApp({ db, config, setupCode, services: createServices(db, undefined, { dataDir: config.dataDir }) });
+void app.extractor.kick(); // pick up files whose text was still pending when the server last stopped
+
+serve({ fetch: app.fetch, port: config.port }, (info) => console.log(`[atlas] listening on :${info.port}`));

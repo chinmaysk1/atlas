@@ -23,7 +23,10 @@ export type UndoStep =
   | { t: 'soft_delete_link'; id: string }
   | { t: 'landmark_owner'; id: string; ownerId: string }
   | { t: 'landmark_state'; id: string; x: number; z: number; lat: number | null; lon: number | null }
-  | { t: 'source_owner'; id: string; nodeId: string };
+  | { t: 'source_owner'; id: string; nodeId: string }
+  /** UI6: an attachment's trash state (deleted: true puts it in the trash, false brings it back). */
+  | { t: 'attachment_state'; id: string; deleted: boolean }
+  | { t: 'attachment_owner'; id: string; nodeId: string };
 
 export interface UndoRecipe {
   /** The `updated_at` every row touched by the action got; undo refuses if a row has changed since. */

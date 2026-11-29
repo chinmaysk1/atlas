@@ -12,6 +12,9 @@ import { staticHandler } from './static';
 import { accountRoutes } from './routes/account';
 import { brainRoutes } from './routes/brain';
 import { eventRoutes } from './routes/events';
+import { fileRoutes } from './routes/files';
+import { agentFileRoute } from './routes/agent-files';
+import { createExtractor } from './files/extract';
 import { tokenRoutes } from './routes/tokens';
 import { mcpHandler } from './mcp/http';
 import { errorHandler, type Guards } from './routes/register';
@@ -30,7 +33,9 @@ export interface AppDeps {
 }
 
 export function createApp({ db, config, setupCode, services }: AppDeps) {
-  const svc = services ?? createServices(db);
+  const svc = services ?? createServices(db, undefined, { dataDir: config.dataDir });
+  svc.ctx.dataDir ??= config.dataDir;
+  const extractor = createExtractor(svc, config.dataDir, (msg, err) => console.error(`[atlas] ${msg}`, err ?? ''));
   const app = new Hono<Env>();
   const cookieName = config.cookieSecure ? '__Host-atlas' : 'atlas';
   const limiter = new RateLimiter(config.rateLimitPerMinute);
@@ -68,9 +73,7 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
     setSessionCookie(c, token);
   };
 
-  app.use(
-    '*',
-    secureHeaders({
+  const pageHeaders = secureHeaders({
       contentSecurityPolicy: {
         defaultSrc: ["'self'"],
         // The 3D map needs WebAssembly (Meshopt decoder for the glb models) and blob: URLs (three.js
@@ -78,14 +81,20 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
         scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
         workerSrc: ["'self'", 'blob:'],
         imgSrc: ["'self'", 'data:', 'blob:'],
+        // UI6: attachments show inline: video/audio from our origin, PDFs in a same-origin frame
+        mediaSrc: ["'self'", 'blob:'],
+        frameSrc: ["'self'", 'blob:'],
+        objectSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
         connectSrc: ["'self'", 'blob:', 'data:'],
         frameAncestors: ["'none'"],
       },
       referrerPolicy: 'same-origin',
       xFrameOptions: 'DENY',
-    }),
-  );
+  });
+  // Attachment bytes set their own headers (X-Frame-Options SAMEORIGIN so a PDF can sit in the app's frame).
+  const isFileRoute = (path: string) => /^\/(api\/attachments\/[^/]+\/file|agent-files\/)/.test(path);
+  app.use('*', (c, next) => (isFileRoute(c.req.path) ? next() : pageHeaders(c, next)));
 
   // Load the session (and slide its expiry) for every API request.
   const loadSession: MiddlewareHandler<Env> = async (c, next) => {
@@ -152,14 +161,14 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
   const api = new Hono<Env>();
   api.use('*', async (c, next) => {
     await next();
-    c.header('Cache-Control', 'no-store');
+    if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
   });
   api.use('*', loadSession);
 
   api.get('/health', async (c) => {
     try {
       await db.execute(dsql`select 1`);
-      return c.json({ ok: true });
+      return c.json({ ok: true, storage: await svc.attachments.storage() });
     } catch {
       return c.json({ ok: false }, 503);
     }
@@ -255,6 +264,7 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
     csrfWrite: csrf({ token: true }),
   };
   brainRoutes(api, guards, svc, config.dataDir);
+  fileRoutes(api, guards, svc, config.dataDir, extractor);
   eventRoutes(api, guards, svc.bus);
   accountRoutes(api, guards, db, config, cookieName);
   tokenRoutes(api, guards, svc, config);
@@ -265,9 +275,11 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
 
   // The MCP endpoint: Bearer tokens only (never the session cookie), no CSRF, no CSP needed (not a page).
   app.all('/mcp', mcpHandler({ db, svc, config, clientIp }));
+  // The describe job's file download: Bearer token, the same one it uses for MCP.
+  app.get('/agent-files/:id', agentFileRoute({ db, svc, config, clientIp }));
 
   if (config.webDist) app.get('*', staticHandler(config.webDist));
-  return app;
+  return Object.assign(app, { extractor });
 }
 
 function tooMany(c: Context, seconds: number) {

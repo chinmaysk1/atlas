@@ -3,10 +3,11 @@
 import { inArray, or } from 'drizzle-orm';
 import { assetJobs, links, nodes, revisions, sources } from '../db/schema';
 import { KIND_NOUN, badRequest, conflict, isPlaceKind, notFound, quote, type TxCtx } from './core';
+import { purgeAttachmentsOf } from './attachments';
 import { crumbsFor, loadNodes, subtree, whereText } from './tree';
 import { recordActivity } from './writes';
 
-export async function purgeNodeTx(t: TxCtx, id: string): Promise<{ purged: string[]; activityId: string }> {
+export async function purgeNodeTx(t: TxCtx, id: string): Promise<{ purged: string[]; activityId: string; files: string[] }> {
   const [root] = await loadNodes(t.tx, [id]);
   if (!root) throw notFound();
   if (!root.deletedAt) throw conflict('not_deleted', 'Delete it first; only items in the trash can be purged');
@@ -19,6 +20,7 @@ export async function purgeNodeTx(t: TxCtx, id: string): Promise<{ purged: strin
   await t.tx.delete(sources).where(inArray(sources.nodeId, ids));
   await t.tx.delete(revisions).where(inArray(revisions.nodeId, ids));
   await t.tx.delete(assetJobs).where(inArray(assetJobs.nodeId, ids));
+  const files = await purgeAttachmentsOf(t.tx, ids);
   await t.tx.delete(nodes).where(inArray(nodes.id, ids));
   const act = await recordActivity(t, {
     action: 'purge',
@@ -26,5 +28,5 @@ export async function purgeNodeTx(t: TxCtx, id: string): Promise<{ purged: strin
     where: whereText(crumbs),
     undo: null,
   });
-  return { purged: ids, activityId: act.id };
+  return { purged: ids, activityId: act.id, files };
 }

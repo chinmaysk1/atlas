@@ -1,5 +1,6 @@
 import { activityService } from './activity';
 import { assetService } from './assets';
+import { attachmentService } from './attachments';
 import { contextService } from './context';
 import { opsService } from './ops';
 import { tokenService } from './tokens';
@@ -31,14 +32,15 @@ export interface Services {
   sync: ReturnType<typeof syncService>;
   tokens: ReturnType<typeof tokenService>;
   assets: ReturnType<typeof assetService>;
+  attachments: ReturnType<typeof attachmentService>;
   context: ReturnType<typeof contextService>;
   ops: ReturnType<typeof opsService>;
   sources: ReturnType<typeof sourceService>;
 }
 
 /** All services over one database and one event bus (REST today, MCP in P4). */
-export function createServices(db: Db, bus: EventBus = createEventBus()): Services {
-  const ctx: Ctx = { db, bus };
+export function createServices(db: Db, bus: EventBus = createEventBus(), opts: { dataDir?: string } = {}): Services {
+  const ctx: Ctx = { db, bus, ...(opts.dataDir ? { dataDir: opts.dataDir } : {}) };
   return {
     ctx,
     bus,
@@ -53,6 +55,7 @@ export function createServices(db: Db, bus: EventBus = createEventBus()): Servic
     sync: syncService(ctx),
     tokens: tokenService(ctx),
     assets: assetService(ctx),
+    attachments: attachmentService(ctx),
     context: contextService(ctx),
     ops: opsService(ctx),
     sources: sourceService(ctx),
@@ -60,6 +63,8 @@ export function createServices(db: Db, bus: EventBus = createEventBus()): Servic
 }
 
 export type { AssetJob } from './assets';
+export { kindOf, mimeFor, attachmentOut, DESCRIPTION_MAX_CHARS } from './attachments';
+export { chunkText, chunkPages, type TextChunk } from './chunk';
 export type { SourceMatch } from './sources';
 export type { BrainContext, ContextItem, TaskQuery } from './context';
 export type { TokenPrincipal } from './tokens';
