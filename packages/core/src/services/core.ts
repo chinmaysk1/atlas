@@ -126,6 +126,7 @@ export function nodeOut(r: NodeRow): Node {
     sort: r.sort,
     slot: r.slot,
     summary: r.summary,
+    locations: (r.locations ?? []).map((l) => ({ id: l.id, kind: l.kind, value: l.value, label: l.label ?? null })),
     createdBy: r.createdBy,
     createdAt: isoReq(r.createdAt),
     updatedAt: isoReq(r.updatedAt),

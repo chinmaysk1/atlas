@@ -5,10 +5,13 @@ import { and, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'dr
 import { assetJobs, attachments, landmarks, links, nodes, places, revisions, sources } from '../db/schema';
 import { attachmentCounts, attachmentOut, listAttachments, removeFiles } from './attachments';
 import { KIT, kitFor } from '../placement';
+import { MAX_LOCATIONS } from '../api/locations';
 import { AREA_GROW_R, autoSpot, dryLand, fitSpot, loadMap, loadTerrain, newPlaceRadius } from './placing';
 import { groupIds, shiftGroup } from './groupMove';
 import {
   createNodeInput,
+  locationInput,
+  locationPatch,
   moveNodeInput,
   updateNodeInput,
   mergeNodesInput,
@@ -188,6 +191,7 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
       parentId: parent?.id ?? null,
       sort: input.sort ?? (await nextSort(t.tx, parent?.id ?? null)),
       slot: input.slot ?? null,
+      locations: withLocationIds(input.locations ?? []),
       createdBy: t.actor,
       createdAt: t.now,
       updatedAt: t.now,
@@ -281,6 +285,60 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
   return result(t.tx, node, [id], act.id);
 }
 
+/* ------------------------------------------------------------------ locations */
+
+type LocationRow = NodeRow['locations'][number];
+type NewLocation = { id?: string; kind: LocationRow['kind']; value: string; label: string | null };
+
+/** Gives every location an id (keeping the ids of ones that already exist) and drops exact duplicates. */
+function withLocationIds(list: NewLocation[]): LocationRow[] {
+  const seen = new Set<string>();
+  const out: LocationRow[] = [];
+  for (const l of list) {
+    // paths are case-insensitive on Windows
+    const key = `${l.kind === 'url' ? 'url' : 'path'}|${l.kind === 'url' ? l.value : l.value.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const id = l.id && !out.some((o) => o.id === l.id) ? l.id : randomUUID();
+    out.push({ id, kind: l.kind, value: l.value, label: l.label ?? null });
+  }
+  return out;
+}
+const sameLocations = (a: LocationRow[], b: LocationRow[]) =>
+  a.length === b.length && a.every((l, i) => l.id === b[i]!.id && l.kind === b[i]!.kind && l.value === b[i]!.value && (l.label ?? null) === (b[i]!.label ?? null));
+const LOCATION_NOUN: Record<string, string> = { folder: 'a folder', file: 'a file', url: 'a link' };
+
+/** What a change of the location list did, for the activity line. */
+function locationSummary(before: LocationRow[], after: LocationRow[], title: string): string {
+  const added = after.filter((l) => !before.some((b) => b.id === l.id));
+  const removed = before.filter((l) => !after.some((a) => a.id === l.id));
+  if (added.length === 1 && !removed.length) return `added ${LOCATION_NOUN[added[0]!.kind]} location to ${quote(title)}`;
+  if (removed.length === 1 && !added.length) return `removed ${LOCATION_NOUN[removed[0]!.kind]} location from ${quote(title)}`;
+  return `changed the locations of ${quote(title)}`;
+}
+
+export async function addLocationTx(t: TxCtx, id: string, raw: unknown): Promise<MutationResult> {
+  const loc = parseInput(locationInput, raw);
+  const row = await mustLive(t.tx, id);
+  if (row.locations.length >= MAX_LOCATIONS) throw badRequest('too_many', `At most ${MAX_LOCATIONS} locations per item`);
+  return applyPatch(t, row, { locations: [...row.locations, { ...loc, id: undefined }] }, { action: 'update', reason: 'update' });
+}
+
+export async function updateLocationTx(t: TxCtx, id: string, locId: string, raw: unknown): Promise<MutationResult> {
+  const p = parseInput(locationPatch, raw);
+  const row = await mustLive(t.tx, id);
+  const cur = row.locations.find((l) => l.id === locId);
+  if (!cur) throw notFound('Location not found');
+  const next = parseInput(locationInput, { kind: p.kind ?? cur.kind, value: p.value ?? cur.value, label: p.label === undefined ? cur.label : p.label });
+  return applyPatch(t, row, { locations: row.locations.map((l) => (l.id === locId ? { ...next, id: locId } : l)) }, { action: 'update', reason: 'update', summary: (_b, a) => `edited a location of ${quote(a.title)}` });
+}
+
+export async function removeLocationTx(t: TxCtx, id: string, locId: string): Promise<MutationResult> {
+  const row = await mustLive(t.tx, id);
+  if (!row.locations.some((l) => l.id === locId)) throw notFound('Location not found');
+  return applyPatch(t, row, { locations: row.locations.filter((l) => l.id !== locId) }, { action: 'update', reason: 'update' });
+}
+
 /* ------------------------------------------------------------------ update */
 
 interface Patch {
@@ -293,6 +351,7 @@ interface Patch {
   sort?: number;
   slot?: string | null;
   summary?: string | null;
+  locations?: NewLocation[];
 }
 
 async function applyPatch(
@@ -315,6 +374,11 @@ async function applyPatch(
     set.summary = patch.summary;
     set.summaryAt = patch.summary === null ? null : t.now;
   }
+  if (patch.locations !== undefined) {
+    const next = withLocationIds(patch.locations);
+    if (next.length > MAX_LOCATIONS) throw badRequest('too_many', `At most ${MAX_LOCATIONS} locations per item`);
+    if (!sameLocations(next, row.locations)) set.locations = next;
+  }
   if (!Object.keys(set).length) return result(t.tx, row, [row.id], null); // nothing changed: no write
 
   const [after] = await t.tx
@@ -327,6 +391,7 @@ async function applyPatch(
   const noun = KIND_NOUN[after!.kind] ?? 'item';
   let summary: string;
   if (how.summary) summary = how.summary(row, after!);
+  else if (set.locations !== undefined && Object.keys(set).length === 1) summary = locationSummary(row.locations, after!.locations, after!.title);
   else if (set.status === 'done') summary = `completed ${quote(after!.title)}`;
   else if (set.status === 'open' && row.status === 'done') summary = `reopened ${quote(after!.title)}`;
   else if (set.title !== undefined) summary = `renamed ${noun} ${quote(row.title)} to ${quote(after!.title)}`;
@@ -367,6 +432,8 @@ export async function revertNodeTx(t: TxCtx, id: string, revisionId: string): Pr
       dueAt: snap.dueAt,
       revisitAt: snap.revisitAt,
       slot: snap.slot,
+      // revisions from before LOCATIONS have no list: leave the current one alone
+      ...(snap.locations ? { locations: snap.locations } : {}),
     },
     { action: 'revert', reason: 'revert', summary: (_b, a) => `restored an earlier version of ${quote(a.title)}` },
   );
@@ -717,6 +784,9 @@ export function nodeService(ctx: Ctx) {
       return r;
     },
     revert: (id: string, revisionId: string, actor = 'you') => transact(ctx, actor, (t) => revertNodeTx(t, id, revisionId)),
+    addLocation: (id: string, input: unknown, actor = 'you') => transact(ctx, actor, (t) => addLocationTx(t, id, input)),
+    updateLocation: (id: string, locId: string, patch: unknown, actor = 'you') => transact(ctx, actor, (t) => updateLocationTx(t, id, locId, patch)),
+    removeLocation: (id: string, locId: string, actor = 'you') => transact(ctx, actor, (t) => removeLocationTx(t, id, locId)),
     /**
      * UI6: the nightly job's short summary of a project/area/district/place. Written directly (not a
      * suggestion): it is derived text, so it leaves no activity row or revision and keeps `updatedAt`

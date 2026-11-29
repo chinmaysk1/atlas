@@ -29,6 +29,7 @@ export async function getWorld(x: Exec, seq: number): Promise<WorldData> {
       updatedAt: nodes.updatedAt,
       createdAt: nodes.createdAt,
       sort: nodes.sort,
+      locations: nodes.locations,
     })
     .from(nodes)
     .where(isNull(nodes.deletedAt));
@@ -143,6 +144,7 @@ export async function getWorld(x: Exec, seq: number): Promise<WorldData> {
       recent: recent.get(n.id)!,
       placeholder: !p.assetId && !p.kit && !p.scene && waiting.has(n.id),
       assetUrl: p.assetId ? `/api/assets/${p.assetId}.glb` : null,
+      locations: n.locations ?? [],
     });
   }
   const order = (id: string) => {

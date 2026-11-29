@@ -3,7 +3,7 @@
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { nodes, suggestions } from '../db/schema';
-import { suggestionOp, type Suggestion, type SuggestionList, type SuggestionResult } from '../api/contract';
+import { locationList, suggestionOp, type Suggestion, type SuggestionList, type SuggestionResult } from '../api/contract';
 import { KIND_LABEL, conflict, forbidden, isPlaceKind, notFound, parseInput, quote, transact, type Ctx, type Exec, type TxCtx } from './core';
 import { findLevel, lookupHomePath, resolveHomePathTx, updateNodeTx, type PathLevel } from './nodes';
 import { applyOpTx } from './ops';
@@ -167,10 +167,18 @@ async function finish(t: TxCtx, id: string, r: { activityId: string | null; focu
   return { suggestion: s, activityId: r.activityId, focus: r.focus };
 }
 
-/** The place already exists (an earlier approval made it for an item): keep it, and give it the text if it has none. */
-async function reusePlace(t: TxCtx, placeId: string, bodyMd: string | undefined) {
-  const [row] = await t.tx.select({ bodyMd: nodes.bodyMd }).from(nodes).where(eq(nodes.id, placeId));
-  const activityId = bodyMd?.trim() && !row?.bodyMd.trim() ? (await updateNodeTx(t, placeId, { bodyMd })).activityId : null;
+/**
+ * The place already exists (an earlier approval made it for an item): keep it, give it the text if it has
+ * none, and add the proposal's locations (a project's folder) it does not have yet.
+ */
+async function reusePlace(t: TxCtx, placeId: string, bodyMd: string | undefined, locations: { kind: 'folder' | 'file' | 'url'; value: string; label: string | null }[] = []) {
+  const [row] = await t.tx.select({ bodyMd: nodes.bodyMd, locations: nodes.locations }).from(nodes).where(eq(nodes.id, placeId));
+  const patch: { bodyMd?: string; locations?: typeof locations } = {};
+  if (bodyMd?.trim() && !row?.bodyMd.trim()) patch.bodyMd = bodyMd;
+  const have = row?.locations ?? [];
+  const extra = locations.filter((l) => !have.some((h) => h.kind === l.kind && h.value.toLowerCase() === l.value.toLowerCase()));
+  if (extra.length) patch.locations = [...have, ...extra];
+  const activityId = Object.keys(patch).length ? (await updateNodeTx(t, placeId, patch)).activityId : null;
   return { activityId, focus: { placeId, itemId: null } };
 }
 
@@ -193,7 +201,7 @@ export function suggestionService(ctx: Ctx) {
           // a new place (an imported project) with a home path: reuse area → district, and a place of the same name in it
           const parentId = await resolveHomePathTx(t, { title: home.title, district: home.district });
           const same = await findLevel(t.tx, 'place', parentId, op.node.title);
-          if (same) return finish(t, id, await reusePlace(t, same.id, op.node.bodyMd));
+          if (same) return finish(t, id, await reusePlace(t, same.id, op.node.bodyMd, op.node.locations));
           op = { ...op, node: { ...op.node, home: undefined, parentId } };
         } else if (row.importExcerptId && op.op === 'create_node' && home?.kind === 'area' && !home.district && !home.place) {
           // Several proposals can seed the same area. The first approval creates it and the others reuse it.
@@ -204,6 +212,22 @@ export function suggestionService(ctx: Ctx) {
         // (a home path with a district or place is resolved, with reuse, inside createNodeTx)
         const { activityId, ids } = await applyOpTx(t, op);
         return finish(t, id, { activityId, focus: await focusOf(t, op, ids) });
+      }),
+
+    /** LOCATIONS: the user edits the locations a pending create/update would set (a project's folder) before approving. */
+    setLocations: (id: string, raw: unknown, actor = 'you'): Promise<Suggestion> =>
+      transact(ctx, actor, async (t) => {
+        const row = await pending(t, id);
+        const locations = parseInput(locationList, raw);
+        const op = row.opJson as SuggestionOp;
+        let next: SuggestionOp;
+        if (op.op === 'create_node') next = { ...op, node: { ...op.node, locations } };
+        else if (op.op === 'update_node') next = { ...op, patch: { ...op.patch, locations } };
+        else throw conflict('no_locations', 'Only suggestions that add or edit an item can carry locations');
+        const [u] = await t.tx.update(suggestions).set({ opJson: next }).where(eq(suggestions.id, id)).returning();
+        const s = await out(t.tx, u!);
+        t.events.push({ type: 'suggestion', op: 'updated', suggestion: s });
+        return s;
       }),
 
     /** An agent takes back its own pending suggestion (e.g. the Canvas job repairing a wrong home). Deletes it. */

@@ -10,6 +10,7 @@
 // - Errors are `{ error: <code>, message?: string, fields?: Record<string,string[]> }`.
 // - Every successful node/link write returns `activityId` so the UI can offer "Undo".
 import { z } from 'zod';
+import { LOCATION_KINDS, LOCATION_LABEL_MAX, LOCATION_URL_MAX, MAX_LOCATIONS, checkLocation, guessLocationKind } from './locations';
 
 export const API_VERSION = 1;
 
@@ -58,6 +59,52 @@ export type PaletteId = z.infer<typeof paletteId>;
 export type PlaceView = z.infer<typeof placeView>;
 export type PlaceKind = z.infer<typeof placeKind>;
 
+/* ------------------------------------------------------------------ locations (LOCATIONS) */
+
+export const locationKind = z.enum(LOCATION_KINDS);
+/**
+ * Where something lives: a folder or file on the user's Windows PC (a drive path like
+ * `C:\Users\me\Music\track1`; network paths are refused) or an http(s) link. Agents read these to
+ * know where to start; the web app opens folders/files in File Explorer through the `atlas-open:` handler.
+ */
+export const location = z.object({
+  id: uuid,
+  kind: locationKind,
+  value: z.string(),
+  /** A short name shown instead of the last path segment. */
+  label: z.string().nullable(),
+});
+export type Location = z.infer<typeof location>;
+/** A new or replacement location. `kind` defaults to a guess from the value; the value is checked and normalized. */
+export const locationInput = z
+  .object({
+    /** Keep an existing location's id when replacing the list (update_node). */
+    id: uuid.optional(),
+    kind: locationKind.optional(),
+    value: z.string().max(LOCATION_URL_MAX + 10),
+    label: z.string().trim().max(LOCATION_LABEL_MAX).nullish(),
+  })
+  .transform((v, ctx) => {
+    const kind = v.kind ?? guessLocationKind(v.value);
+    const c = checkLocation(kind, v.value);
+    if (!c.ok) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: c.error, path: ['value'] });
+      return z.NEVER;
+    }
+    return { ...(v.id ? { id: v.id } : {}), kind, value: c.value, label: v.label?.trim() || null };
+  });
+export type LocationInput = z.input<typeof locationInput>;
+export const locationList = z.array(locationInput).max(MAX_LOCATIONS);
+/** Change one location: any of kind, value, label (null clears the label). */
+export const locationPatch = z
+  .object({
+    kind: locationKind.optional(),
+    value: z.string().max(LOCATION_URL_MAX + 10).optional(),
+    label: z.string().trim().max(LOCATION_LABEL_MAX).nullable().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: 'Nothing to change' });
+export type LocationPatch = z.input<typeof locationPatch>;
+
 /* ------------------------------------------------------------------ entities */
 
 export const node = z.object({
@@ -80,6 +127,8 @@ export const node = z.object({
    * fresh by the nightly agent job. Optional so older fixtures still type-check; the server always sends it.
    */
   summary: z.string().nullable().optional(),
+  /** LOCATIONS: folders, files and links where this lives (0..20). Optional so older fixtures type-check; the server always sends it. */
+  locations: z.array(location).optional(),
   createdBy: actor,
   createdAt: isoDate,
   updatedAt: isoDate,
@@ -269,6 +318,20 @@ export const importExcerpt = z.object({
 }).strict();
 export type ImportExcerpt = z.infer<typeof importExcerpt>;
 export const importBatch = z.object({ excerpts: z.array(importExcerpt).min(1).max(IMPORT_BATCH_LIMIT) }).strict();
+/**
+ * LOCATIONS: a chat session's working folder (the main repo folder when the chat ran in a git worktree).
+ * Sent by the importer on every run, separately from excerpts, so already-imported sessions get theirs too.
+ */
+export const importSession = z.object({
+  tool: z.enum(['codex', 'claude']),
+  sessionId: z.string().regex(/^[\w-]{1,128}$/),
+  cwd: importText(400).refine((s) => s.trim().length > 0, 'Give the folder'),
+  project: importText(200).optional(),
+}).strict();
+export type ImportSession = z.infer<typeof importSession>;
+export const IMPORT_SESSION_LIMIT = 200;
+export const importSessionBatch = z.object({ sessions: z.array(importSession).min(1).max(IMPORT_SESSION_LIMIT) }).strict();
+export const importSessionReceipt = z.object({ stored: z.number().int().nonnegative() });
 export const importReceipt = z.object({ accepted: z.number().int().nonnegative(), duplicates: z.number().int().nonnegative() });
 export const importStatus = z.object({
   lastImportedAt: isoDate.nullable(),
@@ -295,6 +358,8 @@ export const importCandidate = z.object({
   title: importText(300).transform((s) => s.trim()).refine(Boolean),
   bodyMd: importText(2000),
   reason: importText(500).transform((s) => s.trim()).refine(Boolean),
+  /** LOCATIONS: a project's folder, copied from its session's `folder` in excerpts.json (only those are accepted). */
+  folder: importText(400).optional(),
 }).strict();
 export type ImportCandidate = z.infer<typeof importCandidate>;
 export const importCandidates = z.array(importCandidate).max(15);
@@ -302,7 +367,10 @@ export const importClaim = z.object({ limit: z.number().int().min(1).max(IMPORT_
 export const importLease = z.object({ claimId: uuid }).strict();
 export const importAck = importLease.extend({ candidates: importCandidates });
 const importTarget = z.object({ id: uuid, kind: z.string(), title: z.string(), parentId: uuid.nullable() });
-export const importClaimResult = z.object({ claimId: uuid.nullable(), excerpts: z.array(importExcerpt), targets: z.array(importTarget) });
+/** LOCATIONS: the claimed sessions' project folders. `folder` is null for the home folder and tool folders (classify those chats by content). */
+export const importSessionFolder = z.object({ tool: z.enum(['codex', 'claude']), sessionId: z.string(), folder: z.string().nullable() });
+export type ImportSessionFolder = z.infer<typeof importSessionFolder>;
+export const importClaimResult = z.object({ claimId: uuid.nullable(), excerpts: z.array(importExcerpt), targets: z.array(importTarget), sessions: z.array(importSessionFolder).optional() });
 export type ImportClaimResult = z.infer<typeof importClaimResult>;
 
 /** A search that found nothing (kept so meaning-based search can be judged from real misses). */
@@ -388,6 +456,8 @@ export const createNodeInput = z.object({
     .optional(),
   /** P5: source refs stored with the new item (agents' Canvas and chat-import proposals). */
   sources: z.array(sourceInput).max(10).optional(),
+  /** LOCATIONS: where it lives (a project's folder, a song's file, a link). */
+  locations: locationList.optional(),
 });
 export type CreateNodeInput = z.input<typeof createNodeInput>;
 
@@ -403,6 +473,8 @@ export const updateNodeInput = z
     slot: z.string().max(64).nullable().optional(),
     /** UI6: a short summary (at most ~1200 characters / 150 words). Null clears it. */
     summary: z.string().max(1200).nullable().optional(),
+    /** LOCATIONS: the whole new list (replaces the old one; [] clears it). Pass an existing entry's id to keep it. */
+    locations: locationList.optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'Nothing to change' });
 export type UpdateNodeInput = z.input<typeof updateNodeInput>;
@@ -533,6 +605,8 @@ export const worldPlace = z.object({
   placeholder: z.boolean().optional(),
   /** P3: the custom model (glb) an agent built, once there is one. */
   assetUrl: z.string().nullable().optional(),
+  /** LOCATIONS: the node's folders/files/links (empty list when none). */
+  locations: z.array(location).optional(),
 });
 export type WorldPlace = z.infer<typeof worldPlace>;
 
@@ -870,7 +944,7 @@ export const sseEvent = z.discriminatedUnion('type', [
   /** A place row changed on its own (moved on the map, restyled). */
   z.object({ ...base, type: z.literal('place'), place, node }),
   z.object({ ...base, type: z.literal('link'), op: z.enum(['created', 'deleted', 'restored']), link }),
-  z.object({ ...base, type: z.literal('suggestion'), op: z.enum(['created', 'approved', 'dismissed']), suggestion }),
+  z.object({ ...base, type: z.literal('suggestion'), op: z.enum(['created', 'approved', 'dismissed', 'updated']), suggestion }),
   z.object({ ...base, type: z.literal('activity'), activity }),
   z.object({ ...base, type: z.literal('settings'), settings }),
   /** UI6: an attachment was added, changed (text extracted, described), deleted, restored or purged (file gone). */
@@ -1000,6 +1074,18 @@ export const routes = {
     res: mutationResult,
   },
   deleteNode: { method: 'DELETE', path: '/nodes/:id', auth: true, csrf: true, params: idParam, res: mutationResult },
+  /* LOCATIONS: one location at a time (a node update underneath: revision, activity, undo, SSE) */
+  addLocation: { method: 'POST', path: '/nodes/:id/locations', auth: true, csrf: true, params: idParam, body: locationInput, res: mutationResult },
+  updateLocation: {
+    method: 'PATCH',
+    path: '/nodes/:id/locations/:loc',
+    auth: true,
+    csrf: true,
+    params: z.object({ id: uuid, loc: uuid }),
+    body: locationPatch,
+    res: mutationResult,
+  },
+  removeLocation: { method: 'DELETE', path: '/nodes/:id/locations/:loc', auth: true, csrf: true, params: z.object({ id: uuid, loc: uuid }), res: mutationResult },
   restoreNode: {
     method: 'POST',
     path: '/nodes/:id/restore',
@@ -1106,6 +1192,16 @@ export const routes = {
     params: idParam,
     res: suggestionResult,
   },
+  /** LOCATIONS: edit the locations a pending create/update suggestion would set (e.g. a project's folder) before approving. */
+  setSuggestionLocations: {
+    method: 'PUT',
+    path: '/suggestions/:id/locations',
+    auth: true,
+    csrf: true,
+    params: idParam,
+    body: z.object({ locations: locationList }),
+    res: suggestion,
+  },
 
   /* settings */
   getSettings: { method: 'GET', path: '/settings', auth: true, csrf: false, res: settings },
@@ -1116,6 +1212,8 @@ export const routes = {
   importClaim: { method: 'POST', path: '/import/claim', auth: false, csrf: false, body: importClaim, res: importClaimResult },
   importAck: { method: 'POST', path: '/import/ack', auth: false, csrf: false, body: importAck, res: z.object({ proposed: z.number().int().nonnegative() }) },
   importRelease: { method: 'POST', path: '/import/release', auth: false, csrf: false, body: importLease, res: z.object({ ok: z.boolean() }) },
+  /** LOCATIONS: the importer's per-session working folders (import scope). */
+  importSessions: { method: 'POST', path: '/import/sessions', auth: false, csrf: false, body: importSessionBatch, res: importSessionReceipt },
 
   /* account */
   changePassword: {

@@ -20,6 +20,8 @@ import {
   type McpSetup,
   type TokenInfo,
   type LinkResult,
+  type LocationInput,
+  type LocationPatch,
   type MergeResult,
   type MoveNodeInput,
   type MutationResult,
@@ -315,6 +317,9 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     mergeNodes: (keep: string, merge: string[]): Promise<MergeResult> => call('mergeNodes', { body: { keep, merge } }),
     listRevisions: async (id: string): Promise<Revision[]> => (await call('listRevisions', { params: { id } })).revisions,
     restoreRevision: (id: string, rev: string): Promise<MutationResult> => call('restoreRevision', { params: { id, rev } }),
+    addLocation: (id: string, body: LocationInput): Promise<MutationResult> => call('addLocation', { params: { id }, body }),
+    updateLocation: (id: string, loc: string, body: LocationPatch): Promise<MutationResult> => call('updateLocation', { params: { id, loc }, body }),
+    removeLocation: (id: string, loc: string): Promise<MutationResult> => call('removeLocation', { params: { id, loc } }),
 
     createLink: (body: CreateLinkInput): Promise<LinkResult> => call('createLink', { body }),
     deleteLink: (id: string) => call('deleteLink', { params: { id } }),
@@ -332,6 +337,7 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     listSuggestions: (state?: 'pending' | 'approved' | 'dismissed'): Promise<SuggestionList> => call('listSuggestions', { query: { state } }),
     approveSuggestion: (id: string) => call('approveSuggestion', { params: { id } }),
     dismissSuggestion: (id: string) => call('dismissSuggestion', { params: { id } }),
+    setSuggestionLocations: (id: string, locations: LocationInput[]): Promise<Suggestion> => call('setSuggestionLocations', { params: { id }, body: { locations } }),
 
     getSettings: (): Promise<Settings> => call('getSettings'),
     putSettings: (body: SettingsPatch): Promise<Settings> => call('putSettings', { body }),

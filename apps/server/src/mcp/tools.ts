@@ -9,7 +9,10 @@ import { z } from 'zod';
 import { BODY_CHARS, MCP_MAX_CHARS, cut, fitBudget } from './budget';
 import {
   AtlasError,
+  MAX_LOCATIONS,
   createLinkInput,
+  locationKind,
+  updateNodeInput,
   createNodeInput,
   moveNodeInput,
   nodeKind,
@@ -17,6 +20,7 @@ import {
   suggestionOp,
   suggestionState,
   type Crumb,
+  type Location,
   type Services,
   type SuggestionOp,
   type TokenPrincipal,
@@ -25,6 +29,16 @@ import {
 const uuid = z.string().uuid();
 const LEAF_KINDS = new Set(['note', 'task', 'decision', 'idea', 'someday']);
 const where = (c: Crumb[]) => (c.length ? c.map((x) => x.title).join(' › ') : null);
+/** A location as agents pass it (checked and normalized by the services). */
+const locationArg = z.object({
+  id: uuid.optional().describe('Keep this existing location (when replacing the list)'),
+  kind: locationKind.optional().describe('folder | file | url (guessed from the value when left out)'),
+  value: z.string().max(2010).describe('A drive path like C:\Users\me\Music\track1 (no network paths), or an https:// link'),
+  label: z.string().max(120).nullish().describe('Short name shown instead of the last path segment'),
+});
+const locationView = (l: Location) => ({ id: l.id, kind: l.kind, value: l.value, ...(l.label ? { label: l.label } : {}) });
+const inheritedView = (i: { from: { id: string; title: string; kind: string }; locations: Location[] } | null) =>
+  i ? { from: i.from, locations: i.locations.map(locationView) } : undefined;
 
 const GUIDE = `Atlas is the user's private second brain: an island map whose places hold notes, tasks and decisions.
 Rules for agents:
@@ -33,6 +47,7 @@ Rules for agents:
 - Search or get_context before you write, cite node ids when you answer, and prefer update_node over creating duplicates.
 - Levels: areas hold districts (categories), districts hold places (the most specific category: a class, a project). A note, task or idea always goes in a PLACE, never loose in an area or district. Do not propose decisions or implementation notes (those live in the codebase's own docs); propose only big things: projects (a place, body = short status + next step), the user's own to-dos, someday ideas. If the right place (or district/area) does not exist yet, give create_node/propose a home path instead of parentId: home: {kind:"area", title:"Academics", district:"Cal Poly", place:"CSC 4553 Operating Systems"}. Approving creates only the missing levels, once, and reuses existing ones by name.
 - Deletes are soft (restore_node undoes them). purge_node is permanent and needs the user's explicit say-so.
+- Locations: any item can carry folders/files on the user's Windows PC (C:\...) or links (https). get_node and get_context return them (and the nearest parent’s when the item has none): that is where to start working (open that folder/repo, read its docs). Set them with update_node (addLocations, or locations = the full list) when the user asks; when you found a folder on your own, propose it (propose with an update_node op). Decisions and design notes stay in the project's own docs, not on the map.
 Keep your context small:
 - search first, then read summaries (get_context starts with the node's summary), then read only what you need. Every reply is capped at about 4k tokens.
 - Long note bodies come back cut (about 2k characters) with truncated: true and a "more" offset: call get_node again with offset only if you really need the rest.
@@ -181,7 +196,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
 
   def(
     'get_node',
-    'One item: breadcrumb, summary, the start of its text (bodyMd is cut at about 2k characters: when truncated is true, pass offset=more to read on), children (titles only), links, sources and its attachments (listed, not opened: use read_attachment). depth 0..3 controls how many levels of children.',
+    'One item: breadcrumb, summary, locations (folders/files on the user’s PC and links: where to start; inheritedLocations = the nearest parent’s when it has none), the start of its text (bodyMd is cut at about 2k characters: when truncated is true, pass offset=more to read on), children (titles only), links, sources and its attachments (listed, not opened: use read_attachment). depth 0..3 controls how many levels of children.',
     { id: uuid, depth: z.number().int().min(0).max(3).default(1), offset: z.number().int().min(0).default(0).describe('Where in bodyMd to start (use the previous reply\'s "more")') },
     async (a) => {
       const d = await svc.nodes.get(a.id, a.depth);
@@ -205,6 +220,8 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
         },
         where: where(d.breadcrumb),
         address: d.place?.address ?? undefined,
+        locations: d.node.locations?.length ? d.node.locations.map(locationView) : undefined,
+        inheritedLocations: d.node.locations?.length ? undefined : inheritedView(await svc.context.nearestLocations(d.breadcrumb)),
         children: d.children.slice(0, 40).map((c) => ({ ...slimNode(c), ...(c.summary ? { summary: cut(c.summary, 160) } : {}), updatedAt: c.updatedAt })),
         childrenOmitted: d.children.length > 40 ? d.children.length - 40 : undefined,
         links: d.links.slice(0, 30).map((l) => linkView(l, a.id, d.refs)),
@@ -224,7 +241,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
 
   def(
     'get_context',
-    'Everything needed to pick a project/place up: goal, open tasks, recent notes and decisions, links, sources. Marks what is current vs historical. Pass an id or a project name.',
+    'Everything needed to pick a project/place up: where it lives (locations: its folder/repo on the user’s PC, files, links; or the nearest parent’s), goal, open tasks, recent notes and decisions, links, sources. Marks what is current vs historical. Pass an id or a project name.',
     { id: uuid.optional(), project: z.string().max(200).optional() },
     async (a) => {
       const c = await svc.context.get(a);
@@ -240,6 +257,8 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
           goal: c.node.summary ? undefined : cut(c.node.goal, 300),
           status: c.node.status,
           updatedAt: c.node.updatedAt,
+          locations: c.node.locations.length ? c.node.locations.map(locationView) : undefined,
+          inheritedLocations: inheritedView(c.node.inheritedLocations),
           attachments: c.node.attachments.slice(0, 20).map(attachmentView),
         },
         current: {
@@ -454,7 +473,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
 
   def(
     'create_node',
-    'Create a note, task, project, idea, decision or someday item (kind) under a parent (parentId; required except for areas). Notes, tasks and ideas go in a PLACE (the most specific category: a class, a project), never directly in an area or district. When the place does not exist yet, pass home instead of parentId: {kind:"area", title:"<area>", district:"<district>", place:"<place>"}; missing levels are made (once, reusing existing ones by name). Use this for what the user asked you to add; propose anything you found on your own.',
+    'Create a note, task, project, idea, decision or someday item (kind) under a parent (parentId; required except for areas). Notes, tasks and ideas go in a PLACE (the most specific category: a class, a project), never directly in an area or district. When the place does not exist yet, pass home instead of parentId: {kind:"area", title:"<area>", district:"<district>", place:"<place>"}; missing levels are made (once, reusing existing ones by name). locations: where it lives ([{kind: folder|file|url, value, label?}], e.g. a project’s repo folder). Use this for what the user asked you to add; propose anything you found on your own.',
     { ...createNodeInput.shape, ...reasonArgs },
     async ({ reason, source, ...node }) =>
       write({ op: 'create_node', node }, { reason, source }, async () => mutation(await svc.nodes.create(node, actor))),
@@ -462,7 +481,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
 
   def(
     'update_node',
-    'Edit an item: title, bodyMd (full replacement text), status, priority 0-3, dueAt, revisitAt. Only the fields you pass change; the old text is kept as a revision.',
+    'Edit an item: title, bodyMd (full replacement text), status, priority 0-3, dueAt, revisitAt, locations. Only the fields you pass change; the old text is kept as a revision. Locations (where it lives: kind folder|file on the user’s Windows PC as a drive path like C:\Users\me\Music\track1, or url https://...; optional short label): addLocations appends (duplicates skipped); locations replaces the whole list (keep an entry by passing its id; [] clears). Set them when the user asks; propose them when you found the folder yourself.',
     {
       id: uuid,
       title: z.string().trim().min(1).max(300).optional(),
@@ -472,12 +491,22 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
       dueAt: z.string().datetime({ offset: true }).nullable().optional(),
       revisitAt: z.string().datetime({ offset: true }).nullable().optional(),
       slot: z.string().max(64).nullable().optional(),
+      locations: z.array(locationArg).max(MAX_LOCATIONS).optional().describe('The whole new list of locations (replaces the old one)'),
+      addLocations: z.array(locationArg).max(MAX_LOCATIONS).optional().describe('Locations to add to the current list'),
       ...reasonArgs,
     },
-    async ({ id, reason, source, ...patch }) =>
-      write({ op: 'update_node', id, patch }, { reason, source }, async () =>
+    async ({ id, reason, source, addLocations, ...patch }) => {
+      if (addLocations?.length) {
+        const cur = (await svc.nodes.get(id, 0)).node.locations ?? [];
+        patch.locations = [...(patch.locations ?? cur), ...addLocations];
+      }
+      // checked here so a bad path fails the call (and never sits in the review queue)
+      const parsed = updateNodeInput.safeParse(patch);
+      if (!parsed.success) return fail(`invalid: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
+      return write({ op: 'update_node', id, patch }, { reason, source }, async () =>
         mutation(await svc.nodes.update(id, patch, actor)),
-      ),
+      );
+    },
   );
 
   def(

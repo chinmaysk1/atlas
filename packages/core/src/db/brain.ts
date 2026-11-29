@@ -19,6 +19,8 @@ export const nodes = pgTable('nodes', {
   // UI6 (migration 0004): agent-written summary of what a project/area/district/place holds
   summary: text('summary'),
   summaryAt: ts('summary_at'),
+  // LOCATIONS (migration 0007): [{id, kind, value, label}]
+  locations: jsonb('locations').$type<{ id: string; kind: 'folder' | 'file' | 'url'; value: string; label: string | null }[]>().notNull().default([]),
   createdBy: text('created_by').notNull().default('you'),
   createdAt: ts('created_at').notNull().defaultNow(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
@@ -183,6 +185,19 @@ export const importExcerpts = pgTable('import_excerpts', {
   claimUntil: ts('claim_until'),
   processedAt: ts('processed_at'),
 });
+
+// LOCATIONS (migration 0007): each chat session's working folder, from the importer
+export const importSessions = pgTable(
+  'import_sessions',
+  {
+    tool: text('tool').notNull(),
+    sessionId: text('session_id').notNull(),
+    cwd: text('cwd').notNull(),
+    project: text('project').notNull().default(''),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tool, t.sessionId] })],
+);
 
 export const syncOps = pgTable('sync_ops', {
   opId: text('op_id').primaryKey(),

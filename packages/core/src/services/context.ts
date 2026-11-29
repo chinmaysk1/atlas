@@ -3,12 +3,12 @@
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { nodes } from '../db/schema';
 import type { Crumb, NodeKind, NodeRef, Source } from '../api/contract';
-import { AtlasError, notFound, snippetOf, type Ctx, type Exec, type NodeRow } from './core';
+import { AtlasError, nodeOut, notFound, snippetOf, type Ctx, type Exec, type NodeRow } from './core';
 import { searchNodes } from './search';
 import { crumbsFor, loadNodes, subtree, whereText } from './tree';
 import { getNodeDetail } from './nodes';
 import { listAttachments } from './attachments';
-import type { Attachment } from '../api/contract';
+import type { Attachment, Location } from '../api/contract';
 
 /** Anything not touched for this long counts as historical. */
 export const CURRENT_DAYS = 90;
@@ -27,8 +27,34 @@ export interface ContextItem {
   where: string | null;
 }
 
+/** LOCATIONS: the nearest ancestor's locations (a note inside a project gets the project's folder). */
+export interface InheritedLocations {
+  from: { id: string; title: string; kind: NodeKind };
+  locations: Location[];
+}
+
+/** Walks up the breadcrumb (nearest first) to the first node that has locations. */
+export async function nearestLocations(x: Exec, crumbs: Crumb[]): Promise<InheritedLocations | null> {
+  if (!crumbs.length) return null;
+  const rows = new Map((await loadNodes(x, crumbs.map((c) => c.id))).map((r) => [r.id, r]));
+  for (let i = crumbs.length - 1; i >= 0; i--) {
+    const r = rows.get(crumbs[i]!.id);
+    if (r && r.locations?.length) return { from: { id: r.id, title: r.title, kind: r.kind as NodeKind }, locations: nodeOut(r).locations ?? [] };
+  }
+  return null;
+}
+
 export interface BrainContext {
-  node: ContextItem & { summary: string | null; goal: string; breadcrumb: Crumb[]; attachments: Attachment[] };
+  node: ContextItem & {
+    summary: string | null;
+    goal: string;
+    breadcrumb: Crumb[];
+    attachments: Attachment[];
+    /** LOCATIONS: where it lives (folders/files on the user's PC, links): where an agent starts. */
+    locations: Location[];
+    /** When it has none: the nearest ancestor's. */
+    inheritedLocations: InheritedLocations | null;
+  };
   current: { openTasks: ContextItem[]; recentNotes: ContextItem[]; decisions: ContextItem[]; ideas: ContextItem[] };
   /** Done or archived work, and anything not touched for 90 days. Treat as background, not as the plan. */
   historical: { doneTasks: ContextItem[]; olderNotes: ContextItem[]; olderDecisions: ContextItem[] };
@@ -106,6 +132,8 @@ export async function getContext(x: Exec, q: { id?: string; project?: string }):
       goal: snippetOf(root.bodyMd, 600),
       breadcrumb: detail.breadcrumb,
       attachments: await listAttachments(x, root.id),
+      locations: detail.node.locations ?? [],
+      inheritedLocations: detail.node.locations?.length ? null : await nearestLocations(x, detail.breadcrumb),
     },
     current: {
       openTasks: take(openTasks, 15),
@@ -209,5 +237,6 @@ export function contextService(ctx: Ctx) {
     get: (q: { id?: string; project?: string }) => getContext(ctx.db, q),
     tasks: (q: TaskQuery = {}) => listTasks(ctx.db, q),
     summaryCandidates: (limit = 20) => summaryCandidates(ctx.db, limit),
+    nearestLocations: (crumbs: Crumb[]) => nearestLocations(ctx.db, crumbs),
   };
 }

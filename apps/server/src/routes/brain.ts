@@ -18,6 +18,9 @@ export function brainRoutes(api: Hono<Env>, guards: Guards, svc: Services, dataD
   r('patchNode', async (_c, { params, body }) => svc.nodes.update(params.id, body));
   r('moveNode', async (_c, { params, body }) => svc.nodes.move(params.id, body));
   r('deleteNode', async (_c, { params }) => svc.nodes.delete(params.id));
+  r('addLocation', async (_c, { params, body }) => svc.nodes.addLocation(params.id, body));
+  r('updateLocation', async (_c, { params, body }) => svc.nodes.updateLocation(params.id, params.loc, body));
+  r('removeLocation', async (_c, { params }) => svc.nodes.removeLocation(params.id, params.loc));
   r('restoreNode', async (_c, { params }) => svc.nodes.restore(params.id));
   r('listRevisions', async (_c, { params }) => ({ revisions: await svc.nodes.revisions(params.id) }));
   r('restoreRevision', async (_c, { params }) => svc.nodes.revert(params.id, params.rev));
@@ -40,6 +43,7 @@ export function brainRoutes(api: Hono<Env>, guards: Guards, svc: Services, dataD
   r('listSuggestions', async (_c, { query }) => svc.suggestions.list(query.state));
   r('approveSuggestion', async (_c, { params }) => svc.suggestions.approve(params.id));
   r('dismissSuggestion', async (_c, { params }) => svc.suggestions.dismiss(params.id));
+  r('setSuggestionLocations', async (_c, { params, body }) => svc.suggestions.setLocations(params.id, body.locations));
 
   r('getSettings', async () => svc.settings.get());
   r('putSettings', async (_c, { body }) => svc.settings.put(body));
