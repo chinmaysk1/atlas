@@ -2,6 +2,8 @@
 //   pnpm --filter @atlas/web build && pnpm exec tsx e2e/start-stack.ts   (fresh stack: fixtures seeded)
 //   node apps/web/scripts/ui6-shots.mjs [--only note,phone,attach,move,menus] [--browser firefox] [--video]
 // Writes docs/private/ui6/ (gitignored). Drives the engine through ?atlasdebug (window.__atlas).
+// Headless Chromium has no PDF viewer (the PDF frame shows blank): the PDF shots that count are the
+// --browser firefox ones (pdf.js).
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -181,7 +183,8 @@ if (want('move')) {
 // ---------- attachments: image + PDF inline, search a word on page 2, remove + undo ----------
 async function attachFlow(page, phone) {
   const spot = await focus(page, 'Spotter');
-  const row = page.locator(`.msheet[data-place="${spot}"] .sh-row`, { hasText: 'Release checklist' });
+  // phone uses another note, so its run after the desktop one shows a real upload (not "already attached")
+  const row = page.locator(`.msheet[data-place="${spot}"] .sh-row`, { hasText: phone ? 'Voice callout test' : 'Release checklist' });
   if (phone) await row.tap();
   else await row.click();
   await page.waitForSelector('.nsheet[style*="visible"] .ns-atts', { timeout: 15000 }).catch(async (e) => {

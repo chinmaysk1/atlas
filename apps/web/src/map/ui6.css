@@ -61,8 +61,8 @@
 }
 .nsheet.phone {
   width: min(366px, calc(100vw - 24px));
-  /* clear of the search row on top and the settings / undo / zoom buttons below */
-  max-height: calc(100dvh - 200px);
+  /* fits between the search row (116px) and the compass / zoom column (about 200px with its margin) */
+  max-height: calc(100dvh - 330px);
   animation: ns-in-phone 0.24s cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 @keyframes ns-in-phone {

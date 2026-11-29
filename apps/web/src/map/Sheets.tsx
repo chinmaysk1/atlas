@@ -504,7 +504,7 @@ function hudRects(phone: boolean): Rect[] {
   if (hudCache?.key === key) return hudCache.rects;
   const rects: Rect[] = [];
   if (phone) {
-    for (const sel of ['.settings > .sq', '.zoom', '.undo-bar']) {
+    for (const sel of ['.settings > .sq', '.zoom', '.compass', '.undo-bar']) {
       const r = document.querySelector(sel)?.getBoundingClientRect();
       if (r && r.width) rects.push([r.left - 8, r.top - 8, r.right + 8, r.bottom + 8]);
     }

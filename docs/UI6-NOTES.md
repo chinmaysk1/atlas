@@ -98,7 +98,7 @@ The server CSP now also allows `blob:` in `media-src`, `frame-src 'self' blob:` 
 Branch `ui6-web` in `~/atlas-ui6-web` (from `main` at 6a1b71d). Brief: `docs/UI6-BRIEF.md` section A + Rules. This section sits at the END of the file so merges of `ui6-api` (which edits the part above) don't conflict.
 
 ## Resume point
-All of section A built and committed; `ui6-api` merged up to 91fcda6 (merge 9e3c815). Lint, typecheck and unit (core 68, server 74, web 32, runner 50) green on the integrated branch. In progress: GPU e2e desktop + firefox + gate on ports 4196/54396. Then: production-build shots + webm into `docs/private/ui6/`, final notes.
+**Section A is done and the integrated branch (`ui6-api` merged up to 91fcda6) is green**: lint, typecheck, unit, GPU e2e desktop + firefox + gate + phone (see Tests). Production-build shots + webm are in `docs/private/ui6/` (see Shots). Nothing is left for UI6-web except fixes the overseer asks for. Not pushed, not merged to main, not deployed.
 
 ## How to run
 - Build: `pnpm --filter @atlas/web build`. Stack: `ATLAS_E2E_PORT=4196 ATLAS_E2E_PG_PORT=54396 ATLAS_E2E_DATA=$LOCALAPPDATA/Temp/atlas-ui6w-shots pnpm exec tsx e2e/start-stack.ts`.
@@ -127,6 +127,14 @@ All of section A built and committed; `ui6-api` merged up to 91fcda6 (merge 9e3c
 - **2b. Attachments** (`map/ui6/Attachments.tsx`, store block "UI6-web: attachments"): list in the note sheet with inline viewers (image open by default; PDF in the browser's viewer via an iframe at `#page=N`; `<video>`/`<audio>` with controls; other files download), "+ Attach" (hidden `<input type=file multiple>`: phones offer camera/photos/files there), drop files anywhere on the note sheet ("Drop to attach" overlay), upload progress bars (XHR progress from the client), limits checked before sending (25 MB, video 200 MB) with a plain error row, duplicates ("already attached here") as a toast, remove with an Undo toast (+ Ctrl+Z; attach is undoable too), "Reading…" while the server extracts text, "Description on the next agent run" while a describe job waits, the description under the file once there. Rows in the district sheet show a paperclip with the count (`attachCounts` from `GET /nodes/:id`). Live: SSE `attachment` events update lists and counts.
   - Search: attachment hits show the file name, "page N", the matching text and "In “note” · breadcrumb"; picking one flies to the place and opens the note sheet scrolled to that file, the PDF at that page.
 - **4. Discoverability**: label ⋯ button (hover; phone: after the first tap on a label), one place menu for ⋯ and right-click, visible Undo/Redo buttons (bottom left, labels say what they undo), Settings > Shortcuts, shortcut hints in tooltips (rows: "Click to open · drag to link · F2 rename · Del delete"; labels: "Click to go there · drag to move · ⋯ for options"; Undo/Redo; ✕ "(Esc)"), Move in the ⋯ menus on phone too (move mode works with taps).
+
+- **6. Integration fixes (after the merge, from the full suite and the shots)**:
+  - The note sheet closed itself when a fresh add (or a search result) flew to it: during the flight the place could leave the screen for a frame after the note had been placed once. It now counts as "seen" only when the camera is at rest (`Sheets.tsx`). Found by the gate spec after the full suite.
+  - An upload reply could land after the SSE `updated` event of the (fast) text pass and put the file back to "Reading…" for good (seen in Firefox). `putAttachment(a, fromReply)` never puts a finished text/describe pass back to pending (`store.ts`).
+  - Phone: the note sheet sat under the compass and zoom buttons (the compass was not in `hudRects`, and a note that fit nowhere clear of the HUD took the "anywhere" pass). The compass is an obstacle now, the phone never uses the "anywhere" pass (it falls back to clamped above the buttons), and the phone note sheet's max height is `100dvh - 330px` so it fits between the search row and the buttons. Unit test tightened (`place.test.ts`).
+  - Phone: tapping a label's ⋯ left its snippet card open under the menu; the menu now replaces the card.
+  - e2e: `ui6.spec` "move a whole landmark" now asks the engine for a drop spot on land (the island differs per run, so a fixed screen offset sometimes hit the sea: 'Not here: drop it on land'); failures keep a screenshot (`screenshot: 'only-on-failure'`).
+  - e2e: the UI4/UI5 specs clicked row icons by their old `title` ("Edit"/"Delete"; now "Rename (F2)"/"Delete (Del)") and hung for 10 minutes each; they use the `aria-label` now, and `playwright.config.ts` has a 30 s `actionTimeout` so a stale selector fails fast. `ui6-api.spec` picks its own attachment hit (desktop and firefox upload the same PDF to the same stack).
 
 ## Discoverability: every action -> what reveals it
 Nothing below is right-click-only or shortcut-only (e2e `ui6.spec.ts` "every ⋯ menu..." checks the menus and that right-click menus hold nothing extra).
@@ -158,3 +166,22 @@ Nothing below is right-click-only or shortcut-only (e2e `ui6.spec.ts` "every ⋯
 | Cancel a drag / move / menu | ✕ in the hint or menu | Esc, right-click |
 | See all shortcuts | Settings > Shortcuts | |
 
+## Tests (integrated branch, after the fixes above)
+- Lint clean; typecheck clean (5 packages); unit: core 68, server 74, web 32, agent-runner 50 (all pass).
+- GPU e2e on the production build behind the real server (`ATLAS_E2E_PORT=4196 ATLAS_E2E_PG_PORT=54396 ATLAS_E2E_DATA=$LOCALAPPDATA/Temp/atlas-ui6w-e2e ATLAS_E2E_GPU=1 npx playwright test --project desktop --project firefox --project gate`): **40/40 pass** (desktop 21, firefox 18, gate 1); phone project 2 pass / 19 skipped by design (desktop-only flows; phone layout is in the shots). Includes the brief's new e2e (`ui6.spec.ts`: note sheet from a district sheet, image + PDF inline, PDF found by a word on page 2, remove + undo, move a landmark + undo, every ⋯ menu without right-click) and `ui6-api.spec.ts`.
+- Flake seen once: firefox `ui4-world` "drag a row onto an off-screen place through its edge chip" failed in one full run (chip not shown) and passed in the next two full runs and alone; not reproduced.
+
+## Shots (`docs/private/ui6/`, gitignored)
+Production build behind the real server, desktop 1440x900 and phone 390x844 (`apps/web/scripts/ui6-shots.mjs`, fresh stack per browser). Chromium: every shot + webm (`note-sheet`, `phone-note`, `move-landmark`, `attachments`, `phone-attachments`, `menus`, `phone-menus`). Firefox (`*-firefox.png`): note, phone, attach, phone-attach, menus.
+- Note sheet beside the district sheet: `note-1-open`, `note-2-swapped`, `note-3-editing`, `note-4-menu`, `note-5-connect`, `note-6-followed`, `note-7-closed`; phone: `phone-note-0-district`, `phone-note-1-open`, `phone-note-2-back`.
+- Attachments: `attach-1-list` (image inline), `attach-2-pdf-firefox` (PDF viewer), `attach-3-search` (hit "page 2"), `attach-4-hit-opened-firefox` (opens at page 2), `attach-5-removed`, `attach-6-undone`; phone: `phone-attach-1-list`, `phone-attach-2-pdf-firefox`. Headless Chromium has no PDF viewer, so its PDF frames are blank; use the Firefox ones.
+- Move a whole landmark: `move-0-before`, `move-1-dragging` (hint "Drop to move Projects with everything in it"), `move-2-dropped` (toast with Undo), `move-3-undone` and `move-4-redone` (by the visible Undo/Redo buttons).
+- Discoverability: `menus-1-label-hover`, `menus-2-label-menu`, `menus-3-row-hover`, `menus-4-sheet-menu`, `menus-5-shortcuts` (Settings > Shortcuts), `phone-menus-1-label-tapped`, `phone-menus-2-label-menu`. No page errors in any run (`errors*.json`).
+
+## Known gaps
+- PDF inline viewing uses the browser's own viewer in an iframe. Desktop Chrome/Edge/Firefox and iOS Safari show it; **Android Chrome does not render PDFs in iframes** (blank frame; the download arrow still works). Not tested on a real phone. A pdf.js viewer would fix it (adds ~1 MB).
+- Shortcut hints are native `title` tooltips, so they never show in screenshots (Settings > Shortcuts is the visible list).
+- When a note is open, other district sheets that would overlap the pair hide (their labels show instead), e.g. Atlas in `note-6-followed`. By design (UI4 rule: sheets never overlap), but it means fewer sheets on screen while a note is open.
+- Phone note sheet max height is `100dvh - 330px` (514 px on a 390x844 screen, ~337 px on a 667 px tall phone); long notes scroll inside it.
+- Right after a landmark drop the pointer still hovers the dropped label, so the district label and its snippet card show instead of the area name (`move-2-dropped`); cosmetic, it clears when the pointer moves.
+- Video/audio viewers are covered by the API e2e (`<video>` under the real CSP, Range 206) but there is no video in the UI shots.

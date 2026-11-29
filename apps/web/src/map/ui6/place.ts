@@ -41,7 +41,8 @@ export function placeWithNote(
 ): { side: Side; box: Rect; sheet: { x: number; y: number }; note: { x: number; y: number }; join: 'r' | 'l' } {
   const W = phone ? nz.w : c.w + nz.w, H = phone ? nz.h : Math.max(c.h, nz.h);
   const order = prev ? [prev, ...SIDES.filter((x) => x !== prev)] : SIDES;
-  for (const pass of [0, 1, 2, 3]) {
+  // phone: never under the HUD buttons (pass 3); a note that fits nowhere else is clamped above them below
+  for (const pass of phone ? [0, 1, 2] : [0, 1, 2, 3]) {
     const off = pass === 0 ? c.r * 0.85 + 14 : 14;
     for (const side of order) {
       let x = side === 'right' ? c.ax + off : side === 'left' ? c.ax - off - W : c.ax - (phone ? W / 2 : c.w / 2);
@@ -50,7 +51,7 @@ export function placeWithNote(
       else x = Math.min(Math.max(x, S.l), S.r - W);
       if (x < S.l || x + W > S.r || y < S.t || y + H > S.b) continue;
       const box: Rect = [x - 6, y - 6, x + W + 6, y + H + 6];
-      // pass 0: clear of every model; pass 1: clear of the dots; pass 2: anywhere clear of the HUD; pass 3: anywhere
+      // pass 0: clear of every model; pass 1: clear of the dots; pass 2: anywhere clear of the HUD; pass 3 (desktop): anywhere
       if (pass < 3 && hud.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) continue;
       if (pass < 2 && rings.some((q) => (pass === 0 ? cover(box, q) : cover(box, { ...q, r: 6 })))) continue;
       if (phone) return { side, box, sheet: { x, y }, note: { x, y }, join: 'r' };

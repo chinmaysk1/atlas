@@ -156,9 +156,28 @@ test.describe('ui6', () => {
     await expect(label).toBeVisible(T);
     const b = (await label.boundingBox())!;
     const x = b.x + b.width / 3, y = b.y + b.height / 2;
+    // a drop spot the engine accepts and far enough away: the island's shape differs from run to run
+    // (earlier specs grow land at random ids), so a fixed screen offset can land in the sea
+    const [dx, dy] = await page.evaluate(
+      ({ x, y, ax, az }) => {
+        type T = { relAt(x: number, z: number): number; land: { height(x: number, z: number): number } };
+        const w = (window as unknown as { __atlas: { groundAt(x: number, y: number): { x: number; z: number } | null; terrain: T } }).__atlas;
+        const g0 = w.groundAt(x, y)!;
+        const grab = { x: ax - g0.x, z: az - g0.z };
+        for (const [ox, oy] of [[-260, 140], [-320, 60], [-200, 200], [-380, 160], [260, 140], [320, 60], [200, 200], [-260, -60], [260, -60], [0, 220], [-420, 0], [420, 0]]) {
+          const p = w.groundAt(x + ox!, y + oy!);
+          if (!p) continue;
+          const d = { x: p.x + grab.x, z: p.z + grab.z };
+          const land = Math.max(w.terrain.relAt(d.x, d.z), w.terrain.land.height(d.x, d.z));
+          if (land > 0.7 && Math.hypot(d.x - ax, d.z - az) > 650) return [ox!, oy!];
+        }
+        return [-260, 140];
+      },
+      { x, y, ax: a0.x, az: a0.z },
+    );
     await page.mouse.move(x, y);
     await page.mouse.down();
-    for (let i = 1; i <= 16; i++) await page.mouse.move(x - (260 * i) / 16, y + (140 * i) / 16);
+    for (let i = 1; i <= 16; i++) await page.mouse.move(x + (dx * i) / 16, y + (dy * i) / 16);
     await expect(page.locator('.drag-hint')).toContainText('with everything in it');
     await page.mouse.up();
     await expect(page.locator('.toast', { hasText: 'Moved “Projects” with everything in it' })).toBeVisible(T);

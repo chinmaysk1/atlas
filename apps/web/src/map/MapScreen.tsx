@@ -84,6 +84,9 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   const [note, setNote] = useState<{ placeId: string; itemId: string; att?: { id: string; page: number | null } | null } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [peek, setPeek] = useState<string | null>(null);
+  // the label's ⋯ menu replaces its snippet card (on phone both came from the same tap and overlapped)
+  const [peekMenu, setPeekMenu] = useState(false);
+  useEffect(() => setPeekMenu(false), [peek]);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const [quick, setQuick] = useState<Quick | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
@@ -312,6 +315,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       e.stopPropagation();
       e.preventDefault();
       const r = btn.getBoundingClientRect();
+      setPeekMenu(true);
       openMenu(r.left, r.bottom + 4, placeMenuAt(id, r.left, r.bottom, btn), getState().places[id]!.name);
     };
     ov.addEventListener('click', f, true);
@@ -497,7 +501,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
           <CloseX label="Cancel move" onClick={() => setMoving(null)} />
         </div>
       )}
-      {peek && <AreaPeek id={peek} phone={phone} pointer={pointer} onGo={() => (setPeek(null), go(peek))} />}
+      {peek && !peekMenu && <AreaPeek id={peek} phone={phone} pointer={pointer} onGo={() => (setPeek(null), go(peek))} />}
       <TrayButton onHighlight={highlight} onFocus={(f) => focusItem(worldRef.current, f.placeId, f.itemId)} />
       <Toasts />
       <Ui4Overlays />

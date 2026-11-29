@@ -35,15 +35,22 @@ describe('placeWithNote', () => {
 
   it('phone: the note takes the sheet’s spot, clear of the HUD buttons, and never leaves the screen', () => {
     const P = { l: 12, t: 116, r: 378, b: 832 };
-    const hud: Rect[] = [[8, 770, 160, 836], [338, 680, 386, 836]];
+    // settings + undo bottom left, compass + zoom bottom right (390x844)
+    const hud: Rect[] = [[8, 770, 160, 836], [338, 640, 386, 836]];
+    const clear = (b: Rect) => !hud.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
     const c = { ax: 195, ay: 420, w: 236, h: 240, r: 40 };
     const at = placeWithNote(c, { w: 366, h: 300 }, true, P, [], cover, undefined, hud);
     expect(at.note).toEqual(at.sheet);
-    expect(at.box[3]).toBeLessThanOrEqual(770);
+    expect(at.note.y + 300).toBeLessThanOrEqual(640);
+    // fits neither below (the compass) nor above (the search row): still not under any button (the UI6 shot bug)
+    const mid = placeWithNote({ ...c, ay: 419 }, { w: 366, h: 320 }, true, P, [], cover, undefined, hud);
+    expect(mid.note.y + 320).toBeLessThanOrEqual(640);
+    expect(clear([mid.note.x, mid.note.y, mid.note.x + 366, mid.note.y + 320])).toBe(true);
     // too tall for any side: clamped on screen, above the buttons
-    const tall = placeWithNote(c, { w: 366, h: 540 }, true, P, [], cover, undefined, hud);
+    // (the phone note sheet's CSS max height, 100dvh - 330px = 514px here, keeps it inside that gap)
+    const tall = placeWithNote(c, { w: 366, h: 514 }, true, P, [], cover, undefined, hud);
     expect(tall.note.y).toBeGreaterThanOrEqual(P.t);
-    expect(tall.note.y + 540).toBeLessThanOrEqual(680);
+    expect(tall.note.y + 514).toBeLessThanOrEqual(640);
   });
 });
 
