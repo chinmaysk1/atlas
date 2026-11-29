@@ -6,4 +6,4 @@ export { MeshBuilder, T, TR, countTris, makeMaterial, type AoMode, type AddOpts 
 export * from './lib/geom';
 export * from './lib/buildings';
 export * from './lib/props';
-export { MAT_NAMES, DAY, type MatName } from './lib/materials';
+export { MAT_NAMES, SIGNATURE_NAMES, DAY, type MatName } from './lib/materials';

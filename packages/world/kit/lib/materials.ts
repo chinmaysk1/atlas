@@ -1,5 +1,18 @@
 import materials from '../../materials.json';
 
+/** Signature materials (CONTRACT.md): bold real colors for the ONE hero element of a model. */
+export const SIGNATURE_NAMES = [
+  'sig-red',
+  'sig-black',
+  'sig-green',
+  'sig-gold',
+  'sig-blue',
+  'sig-orange',
+  'sig-pink',
+  'sig-purple',
+  'neon',
+] as const;
+
 export const MAT_NAMES = [
   'white',
   'offwhite',
@@ -23,6 +36,7 @@ export const MAT_NAMES = [
   'secondary',
   'screen',
   'window-lit',
+  ...SIGNATURE_NAMES,
 ] as const;
 export type MatName = (typeof MAT_NAMES)[number];
 

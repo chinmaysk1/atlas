@@ -71,7 +71,7 @@ function trisOf(meshes: MeshData[]): Tri[] {
   const out: Tri[] = [];
   for (const m of meshes) {
     const P = m.positions, N = m.normals;
-    const emissive = m.material === 'window-lit' ? 0.12 : m.material === 'screen' ? 0.05 : 0;
+    const emissive = m.material === 'window-lit' ? 0.12 : m.material === 'screen' ? 0.05 : m.material === 'neon' ? 0.18 : 0;
     for (let i = 0; i < m.indices.length; i += 3) {
       const ids = [m.indices[i]!, m.indices[i + 1]!, m.indices[i + 2]!];
       out.push({

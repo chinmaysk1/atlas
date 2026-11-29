@@ -3,11 +3,11 @@
   "base": {
     "white": {
       "roughness": 0.78,
-      "metalness": 0.0
+      "metalness": 0
     },
     "offwhite": {
       "roughness": 0.85,
-      "metalness": 0.0
+      "metalness": 0
     },
     "glass": {
       "roughness": 0.12,
@@ -19,35 +19,35 @@
     },
     "concrete": {
       "roughness": 0.92,
-      "metalness": 0.0
+      "metalness": 0
     },
     "asphalt": {
       "roughness": 0.95,
-      "metalness": 0.0
+      "metalness": 0
     },
     "paint-white": {
       "roughness": 0.8,
-      "metalness": 0.0
+      "metalness": 0
     },
     "curb-red": {
       "roughness": 0.75,
-      "metalness": 0.0
+      "metalness": 0
     },
     "grass": {
-      "roughness": 1.0,
-      "metalness": 0.0
+      "roughness": 1,
+      "metalness": 0
     },
     "turf": {
       "roughness": 0.95,
-      "metalness": 0.0
+      "metalness": 0
     },
     "tree-leaf": {
       "roughness": 0.9,
-      "metalness": 0.0
+      "metalness": 0
     },
     "tree-trunk": {
       "roughness": 0.95,
-      "metalness": 0.0
+      "metalness": 0
     },
     "metal": {
       "roughness": 0.4,
@@ -55,15 +55,15 @@
     },
     "rubber": {
       "roughness": 0.9,
-      "metalness": 0.0
+      "metalness": 0
     },
     "wood": {
       "roughness": 0.85,
-      "metalness": 0.0
+      "metalness": 0
     },
     "sand": {
-      "roughness": 1.0,
-      "metalness": 0.0
+      "roughness": 1,
+      "metalness": 0
     },
     "accent": {
       "roughness": 0.45,
@@ -83,11 +83,47 @@
     },
     "tile": {
       "roughness": 0.85,
-      "metalness": 0.0
+      "metalness": 0
     },
     "water": {
       "roughness": 0.15,
       "metalness": 0.1
+    },
+    "sig-red": {
+      "roughness": 0.5,
+      "metalness": 0.05
+    },
+    "sig-black": {
+      "roughness": 0.42,
+      "metalness": 0.1
+    },
+    "sig-green": {
+      "roughness": 0.5,
+      "metalness": 0.05
+    },
+    "sig-gold": {
+      "roughness": 0.35,
+      "metalness": 0.3
+    },
+    "sig-blue": {
+      "roughness": 0.45,
+      "metalness": 0.05
+    },
+    "sig-orange": {
+      "roughness": 0.5,
+      "metalness": 0.05
+    },
+    "sig-pink": {
+      "roughness": 0.5,
+      "metalness": 0.05
+    },
+    "sig-purple": {
+      "roughness": 0.5,
+      "metalness": 0.05
+    },
+    "neon": {
+      "roughness": 0.3,
+      "metalness": 0
     }
   },
   "palettes": {
@@ -114,7 +150,16 @@
       "window-lit": "#cfe3f1",
       "emissive": {},
       "tile": "#d8bdae",
-      "water": "#8fcbe8"
+      "water": "#8fcbe8",
+      "sig-red": "#d92d2a",
+      "sig-black": "#1f2227",
+      "sig-green": "#1f9d55",
+      "sig-gold": "#f0b429",
+      "sig-blue": "#1f6fe0",
+      "sig-orange": "#f57c1f",
+      "sig-pink": "#f06aa8",
+      "sig-purple": "#7a4fd6",
+      "neon": "#ff2e93"
     },
     "golden": {
       "white": "#fbefe2",
@@ -137,9 +182,23 @@
       "secondary": "#34c759",
       "screen": "#2c3442",
       "window-lit": "#f3dcc0",
-      "emissive": {},
+      "emissive": {
+        "neon": [
+          "#ff4fa8",
+          0.25
+        ]
+      },
       "tile": "#e2bba3",
-      "water": "#a9c7d6"
+      "water": "#a9c7d6",
+      "sig-red": "#df3a2a",
+      "sig-black": "#272326",
+      "sig-green": "#2a9d4f",
+      "sig-gold": "#f5b52a",
+      "sig-blue": "#2a6fd6",
+      "sig-orange": "#f8801a",
+      "sig-pink": "#f2709f",
+      "sig-purple": "#8450cc",
+      "neon": "#ff3590"
     },
     "dusk": {
       "white": "#d9d6e6",
@@ -170,10 +229,23 @@
         "window-lit": [
           "#ffcf8f",
           0.5
+        ],
+        "neon": [
+          "#ff4fa8",
+          0.9
         ]
       },
       "tile": "#b08a8f",
-      "water": "#6f86b5"
+      "water": "#6f86b5",
+      "sig-red": "#c42a30",
+      "sig-black": "#1c1e29",
+      "sig-green": "#1d8a54",
+      "sig-gold": "#dba52e",
+      "sig-blue": "#2863cc",
+      "sig-orange": "#e0701f",
+      "sig-pink": "#da619c",
+      "sig-purple": "#7048c4",
+      "neon": "#ff2f95"
     },
     "night": {
       "white": "#4a5160",
@@ -208,10 +280,23 @@
         "accent": [
           "#0a84ff",
           0.25
+        ],
+        "neon": [
+          "#ff2e93",
+          2.4
         ]
       },
       "tile": "#5a4448",
-      "water": "#1f3550"
+      "water": "#1f3550",
+      "sig-red": "#a8201f",
+      "sig-black": "#14161a",
+      "sig-green": "#157a40",
+      "sig-gold": "#c8921f",
+      "sig-blue": "#1553b3",
+      "sig-orange": "#c8600f",
+      "sig-pink": "#c24a82",
+      "sig-purple": "#5c38b0",
+      "neon": "#ff2e93"
     }
   }
 }
