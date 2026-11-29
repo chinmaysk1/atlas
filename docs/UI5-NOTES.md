@@ -3,7 +3,7 @@
 Branch `ui5-fixes` (from `main` at 9823526). Brief: `docs/UI5-BRIEF.md`.
 
 ## Resume point
-Items 1 and 2 done and committed; shots + recordings in `docs/private/ui5/`. Next: full suite (lint, typecheck, unit, GPU e2e desktop + firefox) and the report.
+DONE. Items 1 and 2 committed; shots + recordings in `docs/private/ui5/`. Full suite green on the production build behind the real server: lint clean, typecheck (5 packages), unit core 65 / web 27 / server 47 / runner 40, GPU e2e desktop + firefox 31 passed. Not pushed, not deployed. Next (overseer): review, merge, deploy.
 
 ## How to run
 - Build: `pnpm --filter @atlas/web build`.
@@ -31,6 +31,6 @@ Items 1 and 2 done and committed; shots + recordings in `docs/private/ui5/`. Nex
 - `docs/private/ui5/undo-redo-flow.webm` (+ `-firefox`), stills `undo-flow-undo-1..3.png`, `undo-flow-redo-1..3.png`.
 
 ## Known gaps
-- Approve: undo only (no redo); bound by the server's 20-action undo window.
+- Approve: undo only (no redo); bound by the server's 20-action undo window. Undoing an approve is not covered by an e2e test (only by code; the approve e2e still passes).
 - History is per tab/session; a reload empties it (as specified).
 - Phone: an in-map sheet near the bottom can sit under the settings button (chrome above sheets by design; panning moves it). Sheet header captions on phone may take 2 lines (not a label/chip).
