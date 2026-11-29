@@ -27,6 +27,7 @@ import { cacheGet, cacheSet } from '../data/cache';
 import { opId, uuid } from '../data/ids';
 import { createOutbox, type Outbox } from '../data/outbox';
 import { ago, due } from '../data/time';
+import { createHistory, type Entry } from './history';
 
 export interface Toast {
   id: number;
@@ -465,7 +466,146 @@ export function pinLinks(s: State): { id: string; a: string; b: string }[] {
 
 export const saving = (s: State, id: string) => s.targets.has(id);
 
-/* ------------------------------------------------------------------ writing (optimistic) */
+/* ------------------------------------------------------------------ undo / redo (UI5 #1) */
+
+/**
+ * The session's undo stack. Every user edit below records one entry; Ctrl+Z / Ctrl+Y (MapScreen) and
+ * the toasts' Undo buttons run them. Each step goes through the same optimistic path + real API as
+ * the action itself, so it sticks after a reload and shows on other clients.
+ */
+export const history = createHistory({
+  limit: 100,
+  onDone: (kind, e, err) => {
+    if (err) {
+      const msg = err instanceof ApiError && err.message ? `: ${err.message}` : err instanceof Error && err.message ? `: ${err.message}` : '';
+      toast(`Couldn’t ${kind} “${e.label}”${msg}`, { tone: 'error' });
+    } else toast(`${kind === 'undo' ? 'Undid' : 'Redid'}: ${e.label}`, { ms: 3500 });
+  },
+});
+export const undo = () => history.undo();
+export const redo = () => history.redo();
+const record = (e: Entry) => history.push(e);
+const q = (s: string) => `“${s}”`;
+const kindWord = (k: NodeKind) => (k === 'task' ? 'task' : k === 'place' ? 'place' : k === 'area' ? 'area' : k === 'district' ? 'district' : 'note');
+
+/* ------------------------------------------------------------------ raw writes (optimistic, not recorded) */
+
+function rawPatch(id: string, patch: { title?: string; bodyMd?: string; status?: 'open' | 'done' | 'archived' | null }) {
+  const cur = state.nodes[id];
+  if (!cur) {
+    send({ opId: opId(), op: 'update_node', id, patch });
+    return;
+  }
+  const n: Node = { ...cur, ...patch, updatedAt: now() };
+  set((s) => putNode(s, n));
+  if (patch.title !== undefined && state.places[id]) set((s) => ({ ...s, places: { ...s.places, [id]: { ...s.places[id]!, name: patch.title! } } }));
+  send({ opId: opId(), op: 'update_node', id, patch });
+}
+
+function rawRename(id: string, title: string) {
+  if (!state.places[id]) return rawPatch(id, { title });
+  set((s) => {
+    const n = s.nodes[id];
+    return { ...s, places: { ...s.places, [id]: { ...s.places[id]!, name: title } }, nodes: n ? { ...s.nodes, [id]: { ...n, title, updatedAt: now() } } : s.nodes };
+  });
+  send({ opId: opId(), op: 'update_node', id, patch: { title } });
+  scheduleRefresh(500);
+}
+
+function rawDeleteItem(id: string) {
+  const cur = state.nodes[id];
+  if (cur) set((s) => putNode(s, { ...cur, deletedAt: now() }));
+  send({ opId: opId(), op: 'delete_node', id });
+}
+
+function rawRestoreItem(id: string) {
+  const cur = state.nodes[id];
+  if (cur) set((s) => putNode(s, { ...cur, deletedAt: null, updatedAt: now() }, true));
+  send({ opId: opId(), op: 'restore_node', id });
+  if (!cur) scheduleRefresh(300);
+}
+
+/**
+ * Deletes a place, district or area with everything under it (the server cascades); the map drops
+ * them at once. Returns the step that brings back exactly that batch.
+ */
+function rawDeletePlace(id: string): () => void {
+  const ids = new Set(placesUnder(id));
+  const gone = [...ids].map((x) => state.places[x]!).filter(Boolean);
+  const links = state.worldLinks.filter((l) => ids.has(l.from) || ids.has(l.to));
+  set((s) => {
+    const places = { ...s.places };
+    for (const x of ids) delete places[x];
+    const nodes = s.nodes[id] ? { ...s.nodes, [id]: { ...s.nodes[id]!, deletedAt: now() } } : s.nodes;
+    return { ...s, places, nodes, worldLinks: s.worldLinks.filter((l) => !ids.has(l.from) && !ids.has(l.to)) };
+  });
+  send({ opId: opId(), op: 'delete_node', id });
+  return () => {
+    set((s) => {
+      const places = { ...s.places };
+      for (const g of gone) places[g.id] = g;
+      const nodes = s.nodes[id] ? { ...s.nodes, [id]: { ...s.nodes[id]!, deletedAt: null } } : s.nodes;
+      const have = new Set(s.worldLinks.map((l) => l.linkId));
+      return { ...s, places, nodes, worldLinks: [...s.worldLinks, ...links.filter((l) => !have.has(l.linkId))] };
+    });
+    send({ opId: opId(), op: 'restore_node', id });
+    scheduleRefresh(400);
+  };
+}
+
+interface LinkSpec {
+  src: string;
+  dst: string;
+  kind: Link['kind'];
+  reason: string | null;
+}
+
+/** Makes a link (a place pair also shows as a map arc at once). Returns its id. */
+function rawLink(l: LinkSpec): string {
+  const id = uuid();
+  const t = now();
+  const link: Link = { id, src: l.src, dst: l.dst, kind: l.kind, reason: l.reason, state: 'approved', createdBy: 'you', createdAt: t, updatedAt: t, deletedAt: null };
+  const places = !!state.places[l.src] && !!state.places[l.dst];
+  set((s) => ({ ...s, links: { ...s.links, [id]: link }, worldLinks: places ? [...s.worldLinks, { from: l.src, to: l.dst, count: 1, linkId: id }] : s.worldLinks }));
+  send({ opId: opId(), op: 'create_link', link: { id, src: l.src, dst: l.dst, kind: l.kind, reason: l.reason } });
+  if (places) scheduleRefresh(500);
+  return id;
+}
+
+function rawUnlink(id: string) {
+  set((s) => {
+    const links = { ...s.links };
+    delete links[id];
+    return { ...s, links, worldLinks: s.worldLinks.filter((w) => w.linkId !== id) };
+  });
+  send({ opId: opId(), op: 'delete_link', id });
+}
+
+/** Records a new link: undo removes it, redo makes it again (a new id; the old one stays deleted). */
+function recordLink(id: string, l: LinkSpec) {
+  const ref = { id };
+  record({
+    label: `link ${q(nodeTitle(l.src))} and ${q(nodeTitle(l.dst))}`,
+    undo: () => rawUnlink(ref.id),
+    redo: () => {
+      ref.id = rawLink(l);
+    },
+  });
+}
+
+const nodeTitle = (id: string) => state.places[id]?.name ?? state.nodes[id]?.title ?? state.refs[id]?.title ?? 'an item';
+
+async function rawMove(id: string, x: number, z: number): Promise<{ x: number; z: number } | null> {
+  const p = state.places[id];
+  if (!p) throw new Error('it is gone');
+  const r = await atlas.moveNode(id, { parentId: p.parentId, x, z, fit: true });
+  const at = r.place;
+  if (at) set((s) => (s.places[id] ? { ...s, places: { ...s.places, [id]: { ...s.places[id]!, x: at.x, z: at.z } } } : s));
+  scheduleRefresh(400);
+  return at ? { x: at.x, z: at.z } : null;
+}
+
+/* ------------------------------------------------------------------ writing (optimistic, recorded for undo) */
 
 export function createItem(input: { placeId: string; kind: NodeKind; title: string; bodyMd?: string; id?: string }): string {
   const id = input.id ?? uuid();
@@ -489,40 +629,57 @@ export function createItem(input: { placeId: string; kind: NodeKind; title: stri
   };
   set((s) => putNode({ ...s, nodes: { ...s.nodes, [id]: node } }, node, true));
   send({ opId: opId(), op: 'create_node', node: { id, kind: input.kind, title: input.title, bodyMd: input.bodyMd, parentId: input.placeId, status: node.status } });
+  record({ label: `add ${kindWord(input.kind)} ${q(input.title)}`, undo: () => rawDeleteItem(id), redo: () => rawRestoreItem(id) });
   return id;
+}
+
+/** Adds an item and links it to others, as one undo step. */
+export function createItemWithLinks(input: { placeId: string; kind: NodeKind; title: string }, linkTo: string[]): string {
+  return history.group(`add ${kindWord(input.kind)} ${q(input.title)}`, () => {
+    const id = createItem(input);
+    for (const o of linkTo) connectItems(id, o);
+    return id;
+  });
 }
 
 export function patchItem(id: string, patch: { title?: string; bodyMd?: string; status?: 'open' | 'done' | 'archived' | null }) {
   const cur = state.nodes[id];
   if (!cur) return;
-  const n: Node = { ...cur, ...patch, updatedAt: now() };
-  set((s) => putNode(s, n));
-  send({ opId: opId(), op: 'update_node', id, patch });
+  const before: typeof patch = {};
+  if (patch.title !== undefined) before.title = cur.title;
+  if (patch.bodyMd !== undefined) before.bodyMd = cur.bodyMd;
+  if (patch.status !== undefined) before.status = cur.status as typeof patch.status;
+  rawPatch(id, patch);
+  const label =
+    patch.status !== undefined && patch.title === undefined && patch.bodyMd === undefined
+      ? `mark ${q(cur.title)} ${patch.status === 'done' ? 'done' : 'open'}`
+      : patch.bodyMd === undefined
+        ? `rename ${cur.title}`
+        : `edit ${q(patch.title ?? cur.title)}`;
+  // typing in a note autosaves every pause; a run of those is one "edit"
+  const key = patch.status === undefined ? `edit:${id}` : undefined;
+  record({ label, key, undo: () => rawPatch(id, before), redo: () => rawPatch(id, patch) });
 }
 
 export function removeItem(id: string) {
   const cur = state.nodes[id];
   if (!cur) return;
-  set((s) => putNode(s, { ...cur, deletedAt: now() }));
-  send({ opId: opId(), op: 'delete_node', id });
-  toast(`Deleted “${cur.title}”`, { action: { label: 'Undo', run: () => restoreItem(id) } });
+  rawDeleteItem(id);
+  const e = record({ label: `delete ${q(cur.title)}`, undo: () => rawRestoreItem(id), redo: () => rawDeleteItem(id) });
+  toast(`Deleted ${q(cur.title)}`, { action: { label: 'Undo', run: () => void history.undoEntry(e) } });
 }
 
 export function restoreItem(id: string) {
-  const cur = state.nodes[id];
-  if (cur) set((s) => putNode(s, { ...cur, deletedAt: null, updatedAt: now() }, true));
-  send({ opId: opId(), op: 'restore_node', id });
-  if (!cur) scheduleRefresh(300);
+  const title = state.nodes[id]?.title ?? state.refs[id]?.title ?? 'item';
+  rawRestoreItem(id);
+  record({ label: `restore ${q(title)}`, undo: () => rawDeleteItem(id), redo: () => rawRestoreItem(id) });
 }
 
 /** Links two places (both ways in the map). Returns false if they were already linked. */
 export function connectPlaces(a: string, b: string): boolean {
   if (a === b || state.worldLinks.some((l) => (l.from === a && l.to === b) || (l.from === b && l.to === a))) return false;
-  const id = uuid();
-  const t = now();
-  const link: Link = { id, src: a, dst: b, kind: 'related', reason: null, state: 'approved', createdBy: 'you', createdAt: t, updatedAt: t, deletedAt: null };
-  set((s) => ({ ...s, links: { ...s.links, [id]: link }, worldLinks: [...s.worldLinks, { from: a, to: b, count: 1, linkId: id }] }));
-  send({ opId: opId(), op: 'create_link', link: { id, src: a, dst: b, kind: 'related' } });
+  const spec: LinkSpec = { src: a, dst: b, kind: 'related', reason: null };
+  recordLink(rawLink(spec), spec);
   return true;
 }
 
@@ -531,11 +688,8 @@ export function connectNodes(a: string, b: string): boolean {
   if (a === b) return false;
   if (state.places[a] && state.places[b]) return connectPlaces(a, b);
   if (Object.values(state.links).some((l) => !l.deletedAt && ((l.src === a && l.dst === b) || (l.src === b && l.dst === a)))) return false;
-  const id = uuid();
-  const t = now();
-  const link: Link = { id, src: a, dst: b, kind: 'related', reason: null, state: 'approved', createdBy: 'you', createdAt: t, updatedAt: t, deletedAt: null };
-  set((s) => ({ ...s, links: { ...s.links, [id]: link } }));
-  send({ opId: opId(), op: 'create_link', link: { id, src: a, dst: b, kind: 'related' } });
+  const spec: LinkSpec = { src: a, dst: b, kind: 'related', reason: null };
+  recordLink(rawLink(spec), spec);
   return true;
 }
 
@@ -574,6 +728,14 @@ export async function createPlace(input: { kind: 'area' | 'place'; title: string
     };
     set((s) => ({ ...s, places: { ...s.places, [wp.id]: wp }, nodes: { ...s.nodes, [wp.id]: r.node }, loaded: { ...s.loaded, [wp.id]: true } }));
     scheduleRefresh(400);
+    let back: (() => void) | null = null;
+    record({
+      label: `add ${input.kind} ${q(wp.name)}`,
+      undo: () => {
+        back = rawDeletePlace(wp.id);
+      },
+      redo: () => back?.(),
+    });
     return wp;
   } catch (err) {
     if (err instanceof ApiError && err.isNetwork) return 'You’re offline. New places need a connection.';
@@ -582,10 +744,14 @@ export async function createPlace(input: { kind: 'area' | 'place'; title: string
 }
 
 /**
- * Adds a thought together with a new home for it (suggest-home's `create`), in one server transaction.
- * Online only. Resolves once the new place is in the map data, so the map can show it rising.
+ * Adds a thought together with a new home for it (suggest-home's `create`), in one server transaction,
+ * then links it to `linkTo`; all of it is one undo step. Online only. Resolves once the new place is
+ * in the map data, so the map can show it rising.
  */
-export async function addWithHome(input: { kind: NodeKind; title: string; home: { kind: 'place' | 'area'; title: string; parentId: string | null; kit: string | null; high: boolean } }): Promise<{ nodeId: string; placeId: string } | string> {
+export async function addWithHome(
+  input: { kind: NodeKind; title: string; home: { kind: 'place' | 'area'; title: string; parentId: string | null; kit: string | null; high: boolean } },
+  linkTo: string[] = [],
+): Promise<{ nodeId: string; placeId: string } | string> {
   try {
     const r = await atlas.createNode({ kind: input.kind, title: input.title, home: input.home });
     const placeId = r.node.parentId!;
@@ -594,6 +760,17 @@ export async function addWithHome(input: { kind: NodeKind; title: string; home: 
     const w = await atlas.world();
     applyWorld(w);
     void cacheSet('world', w);
+    history.group(`add ${kindWord(input.kind)} ${q(input.title)} in ${input.home.title}`, () => {
+      let back: (() => void) | null = null;
+      record({
+        label: '',
+        undo: () => {
+          back = rawDeletePlace(placeId);
+        },
+        redo: () => back?.(),
+      });
+      for (const o of linkTo) connectItems(r.node.id, o);
+    });
     return { nodeId: r.node.id, placeId };
   } catch (err) {
     if (err instanceof ApiError && err.isNetwork) return 'You’re offline. Pick an existing home.';
@@ -605,11 +782,14 @@ export async function addWithHome(input: { kind: NodeKind; title: string; home: 
 export async function movePlace(id: string, x: number, z: number): Promise<string | null> {
   const p = state.places[id];
   if (!p) return 'Not found';
+  const from = { x: p.x, z: p.z };
   try {
-    const r = await atlas.moveNode(id, { parentId: p.parentId, x, z, fit: true });
-    const q = r.place;
-    if (q) set((s) => ({ ...s, places: { ...s.places, [id]: { ...s.places[id]!, x: q.x, z: q.z } } }));
-    scheduleRefresh(400);
+    const to = (await rawMove(id, x, z)) ?? { x, z };
+    record({
+      label: `move ${p.name}`,
+      undo: async () => void (await rawMove(id, from.x, from.z)),
+      redo: async () => void (await rawMove(id, to.x, to.z)),
+    });
     return null;
   } catch (err) {
     if (err instanceof ApiError && err.isNetwork) return 'You’re offline. Moving needs a connection.';
@@ -620,21 +800,25 @@ export async function movePlace(id: string, x: number, z: number): Promise<strin
 /** Links two items (note <-> task). Returns false if they were already linked. */
 export function connectItems(a: string, b: string): boolean {
   if (a === b || itemLinks(state, a).some((l) => l.other === b)) return false;
-  const id = uuid();
-  const t = now();
-  const link: Link = { id, src: a, dst: b, kind: 'related', reason: null, state: 'approved', createdBy: 'you', createdAt: t, updatedAt: t, deletedAt: null };
-  set((s) => ({ ...s, links: { ...s.links, [id]: link } }));
-  send({ opId: opId(), op: 'create_link', link: { id, src: a, dst: b, kind: 'related' } });
+  const spec: LinkSpec = { src: a, dst: b, kind: 'related', reason: null };
+  recordLink(rawLink(spec), spec);
   return true;
 }
 
 export function removeLink(id: string) {
-  set((s) => {
-    const links = { ...s.links };
-    delete links[id];
-    return { ...s, links, worldLinks: s.worldLinks.filter((w) => w.linkId !== id) };
+  const l = state.links[id];
+  const w = state.worldLinks.find((x) => x.linkId === id);
+  const spec: LinkSpec | null = l ? { src: l.src, dst: l.dst, kind: l.kind, reason: l.reason } : w ? { src: w.from, dst: w.to, kind: 'related', reason: null } : null;
+  rawUnlink(id);
+  if (!spec) return;
+  const ref = { id };
+  record({
+    label: `unlink ${q(nodeTitle(spec.src))} and ${q(nodeTitle(spec.dst))}`,
+    undo: () => {
+      ref.id = rawLink(spec);
+    },
+    redo: () => rawUnlink(ref.id),
   });
-  send({ opId: opId(), op: 'delete_link', id });
 }
 
 /* ------------------------------------------------------------------ online-only actions */
@@ -665,8 +849,15 @@ export async function restoreFromActivity(a: Activity) {
 }
 
 export async function restoreRevision(id: string, rev: string) {
+  const cur = state.nodes[id];
   const r = await guarded('Restore', () => atlas.restoreRevision(id, rev));
-  if (r) set((s) => putNode(s, r.node));
+  if (!r) return r;
+  set((s) => putNode(s, r.node));
+  if (cur) {
+    const before = { title: cur.title, bodyMd: cur.bodyMd };
+    const after = { title: r.node.title, bodyMd: r.node.bodyMd };
+    record({ label: `restore an older ${q(after.title)}`, undo: () => rawPatch(id, before), redo: () => rawPatch(id, after) });
+  }
   return r;
 }
 
@@ -679,6 +870,18 @@ export async function approveSuggestion(id: string) {
   });
   scheduleRefresh(200);
   for (const p of Object.keys(state.loaded)) void ensureLoaded(p, true);
+  // UI5: undo = the server's own undo of that approve (reverts what it created/changed); it can't be redone
+  const title = r.suggestion.title;
+  const act = r.activityId;
+  if (act)
+    record({
+      label: `approve ${q(title)}`,
+      undo: async () => {
+        await atlas.undo(act);
+        await Promise.all([refreshWorld(), ...Object.keys(state.loaded).map((p) => ensureLoaded(p, true))]);
+      },
+      redo: null,
+    });
   return r.focus ?? null; // UI4 #11: where to fly
 }
 
@@ -734,22 +937,13 @@ export function underOf(id: string): { places: number; items: number } {
 }
 
 /** Renames a place, district, area or item (optimistic, through the outbox). Undo puts the old name back. */
-export function renameNode(id: string, title: string, opts: { undo?: boolean } = {}) {
+export function renameNode(id: string, title: string) {
   const t = title.trim();
-  const p = state.places[id];
-  const old = p?.name ?? state.nodes[id]?.title ?? '';
+  const old = state.places[id]?.name ?? state.nodes[id]?.title ?? '';
   if (!t || t === old) return;
-  if (!p) {
-    patchItem(id, { title: t });
-  } else {
-    set((s) => {
-      const n = s.nodes[id];
-      return { ...s, places: { ...s.places, [id]: { ...s.places[id]!, name: t } }, nodes: n ? { ...s.nodes, [id]: { ...n, title: t, updatedAt: now() } } : s.nodes };
-    });
-    send({ opId: opId(), op: 'update_node', id, patch: { title: t } });
-    scheduleRefresh(500);
-  }
-  if (opts.undo !== false) toast(`Renamed to “${t}”`, { action: { label: 'Undo', run: () => renameNode(id, old, { undo: false }) } });
+  rawRename(id, t);
+  const e = record({ label: `rename ${old}`, undo: () => rawRename(id, old), redo: () => rawRename(id, t) });
+  toast(`Renamed to ${q(t)}`, { action: { label: 'Undo', run: () => void history.undoEntry(e) } });
 }
 
 /**
@@ -759,31 +953,16 @@ export function renameNode(id: string, title: string, opts: { undo?: boolean } =
 export function removeNode(id: string) {
   const p = state.places[id];
   if (!p) return removeItem(id);
-  const ids = new Set(placesUnder(id));
-  const gone = [...ids].map((x) => state.places[x]!).filter(Boolean);
-  const links = state.worldLinks.filter((l) => ids.has(l.from) || ids.has(l.to));
-  set((s) => {
-    const places = { ...s.places };
-    for (const x of ids) delete places[x];
-    const nodes = s.nodes[id] ? { ...s.nodes, [id]: { ...s.nodes[id]!, deletedAt: now() } } : s.nodes;
-    return { ...s, places, nodes, worldLinks: s.worldLinks.filter((l) => !ids.has(l.from) && !ids.has(l.to)) };
-  });
-  send({ opId: opId(), op: 'delete_node', id });
-  const extra = gone.length - 1;
-  toast(`Deleted “${p.name}”${extra ? ` and ${extra} ${extra === 1 ? 'place' : 'places'} in it` : ''}`, {
-    action: {
-      label: 'Undo',
-      run: () => {
-        set((s) => {
-          const places = { ...s.places };
-          for (const g of gone) places[g.id] = g;
-          const nodes = s.nodes[id] ? { ...s.nodes, [id]: { ...s.nodes[id]!, deletedAt: null } } : s.nodes;
-          const have = new Set(s.worldLinks.map((l) => l.linkId));
-          return { ...s, places, nodes, worldLinks: [...s.worldLinks, ...links.filter((l) => !have.has(l.linkId))] };
-        });
-        send({ opId: opId(), op: 'restore_node', id });
-        scheduleRefresh(400);
-      },
+  const extra = placesUnder(id).length - 1;
+  let back = rawDeletePlace(id);
+  const e = record({
+    label: `delete ${p.name}`,
+    undo: () => back(),
+    redo: () => {
+      back = rawDeletePlace(id);
     },
+  });
+  toast(`Deleted ${q(p.name)}${extra ? ` and ${extra} ${extra === 1 ? 'place' : 'places'} in it` : ''}`, {
+    action: { label: 'Undo', run: () => void history.undoEntry(e) },
   });
 }

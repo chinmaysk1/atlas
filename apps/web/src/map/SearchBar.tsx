@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { HomeSuggestion, LinkSuggestion, NodeKind, SearchResult, SuggestHomeResult } from '@atlas/core/api';
 import { atlas } from '../data/api';
 import { Icon } from './icons';
-import { addWithHome, breadcrumb, connectItems, createItem, getState, isPlaceKind, useStore } from './store';
+import { addWithHome, breadcrumb, createItemWithLinks, getState, isPlaceKind, useStore } from './store';
 import { CloseX } from './ui4/CloseX';
 import { useLast, usePresence } from './ui4/presence';
 
@@ -329,17 +329,16 @@ function AddCard({ text, onCancel, onAdded, state = 'open' }: { text: string; on
   const add = async () => {
     const t = title.trim();
     if (!t || !home) return;
+    const linkIds = (sug?.links ?? []).filter((l) => picked[l.nodeId]).map((l) => l.nodeId);
     if (home === NEW && create) {
       // a new place (or area) and the thought in it, in one go (online: the server finds the spot)
       setBusy('Making room…');
-      const r = await addWithHome({ kind, title: t, home: { kind: create.kind, title: create.title, parentId: create.parentId, kit: create.kit, high: create.high } });
+      const r = await addWithHome({ kind, title: t, home: { kind: create.kind, title: create.title, parentId: create.parentId, kit: create.kit, high: create.high } }, linkIds);
       if (typeof r === 'string') return setBusy(r);
-      for (const l of sug?.links ?? []) if (picked[l.nodeId]) connectItems(r.nodeId, l.nodeId);
       onAdded({ ...r, grew: true });
       return;
     }
-    const id = createItem({ placeId: home, kind, title: t });
-    for (const l of sug?.links ?? []) if (picked[l.nodeId]) connectItems(id, l.nodeId);
+    const id = createItemWithLinks({ placeId: home, kind, title: t }, linkIds);
     onAdded({ nodeId: id, placeId: home });
   };
 

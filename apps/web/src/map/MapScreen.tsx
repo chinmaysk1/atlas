@@ -9,7 +9,8 @@ import { SearchBar, type Added } from './SearchBar';
 import { AreaPeek } from './AreaPeek';
 import { PinLinks, PinPreview, PlaceCard, type CardTarget } from './PlaceCard';
 import { SettingsButton, type PlaceView } from './Settings';
-import { ensureLoaded, getState, isPlaceKind, movePlace, placeInfo, placeName, toast, updateSettings, useStore } from './store';
+import { ensureLoaded, getState, isPlaceKind, movePlace, placeInfo, placeName, redo, toast, undo, updateSettings, useStore } from './store';
+import { historyKey, isTyping } from './history';
 import { Sheets } from './Sheets';
 import { QuickAdd, type Quick } from './QuickAdd';
 import { Sheet, type Detent, type Tab } from './Sheet';
@@ -382,6 +383,18 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     }
     return { text: 'All areas', act: () => worldRef.current?.flyTo('region') };
   }, [level, selected, select, st.places]);
+
+  // UI5 #1: Ctrl/Cmd+Z undo, Ctrl+Y / Ctrl/Cmd+Shift+Z redo (text fields keep the browser's own undo)
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      const k = historyKey(e);
+      if (!k || isTyping(e.target)) return;
+      e.preventDefault();
+      void (k === 'undo' ? undo() : redo());
+    };
+    addEventListener('keydown', f);
+    return () => removeEventListener('keydown', f);
+  }, []);
 
   // Escape: quick box / move -> card -> note -> list -> close sheet -> up a level
   useEffect(() => {
