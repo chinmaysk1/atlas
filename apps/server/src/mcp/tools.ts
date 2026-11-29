@@ -180,7 +180,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
         },
         where: where(d.breadcrumb),
         address: d.place?.address ?? undefined,
-        children: d.children.slice(0, 40).map((c) => ({ ...slimNode(c), updatedAt: c.updatedAt })),
+        children: d.children.slice(0, 40).map((c) => ({ ...slimNode(c), ...(c.summary ? { summary: cut(c.summary, 160) } : {}), updatedAt: c.updatedAt })),
         childrenOmitted: d.children.length > 40 ? d.children.length - 40 : undefined,
         links: d.links.slice(0, 30).map((l) => linkView(l, a.id, d.refs)),
         linksOmitted: d.links.length > 30 ? d.links.length - 30 : undefined,

@@ -1,4 +1,5 @@
-# The agent runner: Node 22 + Claude Code CLI + Codex CLI (both have linux-arm64 builds) + the runner,
+# The agent runner: Node 22 + Claude Code CLI + Codex CLI (both have linux-arm64 builds) + ffmpeg and
+# poppler-utils (pdftoppm), which the `describe` job uses for video frames and scanned PDFs (arm64 builds in Debian) + the runner,
 # which reuses packages/world's kit to build custom models. No ports. State lives in two volumes:
 # /state (status file, lock, imports inbox) and /home/node (CLI state: Codex's auth.json in ~/.codex).
 FROM node:22-slim
@@ -6,7 +7,7 @@ ARG CLAUDE_CODE_VERSION=2.1.332
 ARG CODEX_VERSION=0.172.0
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git tzdata \
+  && apt-get install -y --no-install-recommends ca-certificates git tzdata ffmpeg poppler-utils \
   && rm -rf /var/lib/apt/lists/* \
   && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
   && npm cache clean --force \

@@ -31,4 +31,6 @@ if ((await db.select({ id: users.id }).from(users).limit(1)).length === 0) await
 const app = createApp({ db, config, setupCode, services: createServices(db, undefined, { dataDir: config.dataDir }) });
 void app.extractor.kick(); // pick up files whose text was still pending when the server last stopped
 
-serve({ fetch: app.fetch, port: config.port }, (info) => console.log(`[atlas] listening on :${info.port}`));
+const server = serve({ fetch: app.fetch, port: config.port }, (info) => console.log(`[atlas] listening on :${info.port}`));
+// Node ends a request that takes longer than 5 minutes to arrive; a 200 MB video from a phone can. Allow 30.
+if ('requestTimeout' in server) server.requestTimeout = 30 * 60_000;
