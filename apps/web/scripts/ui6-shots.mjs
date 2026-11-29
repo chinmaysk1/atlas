@@ -226,6 +226,46 @@ if (want('phone-attach')) {
   await done(ctx, 'phone-attachments');
 }
 
+// ---------- discoverability: label ⋯, sheet ⋯, Undo/Redo, Settings > Shortcuts ----------
+if (want('menus')) {
+  const { ctx, page } = await open(DESKTOP, true);
+  const spot = await focus(page, 'Spotter');
+  const lbl = page.locator('.lbl.district:not(.hide)').first();
+  await lbl.hover();
+  await page.waitForTimeout(300);
+  await shot(page, 'menus-1-label-hover');
+  await lbl.locator('.lbl-more').click();
+  await page.waitForTimeout(300);
+  await shot(page, 'menus-2-label-menu');
+  await page.keyboard.press('Escape');
+  const sheet = page.locator(`.msheet[data-place="${spot}"]`);
+  await sheet.locator('.sh-row').first().hover();
+  await page.waitForTimeout(300);
+  await shot(page, 'menus-3-row-hover');
+  await sheet.getByRole('button', { name: 'More for Spotter' }).click();
+  await page.waitForTimeout(300);
+  await shot(page, 'menus-4-sheet-menu');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.waitForTimeout(500);
+  await page.getByLabel('Keyboard shortcuts').scrollIntoViewIfNeeded();
+  await shot(page, 'menus-5-shortcuts');
+  await done(ctx, 'menus');
+}
+if (want('phone-menus')) {
+  const { ctx, page } = await open(PHONE, true);
+  await page.evaluate(() => window.__atlas.flyTo('region', 500));
+  await settle(page);
+  const lbl = page.locator('.lbl.area:not(.hide)').first();
+  await lbl.tap();
+  await page.waitForTimeout(500);
+  await shot(page, 'phone-menus-1-label-tapped');
+  await lbl.locator('.lbl-more').tap();
+  await page.waitForTimeout(400);
+  await shot(page, 'phone-menus-2-label-menu');
+  await done(ctx, 'phone-menus');
+}
+
 writeFileSync(join(OUT, `errors${ff}.json`), JSON.stringify(errors, null, 2));
 console.log(errors.length ? `${errors.length} page errors` : 'no page errors');
 await browser.close();

@@ -12,6 +12,7 @@ import { Icon } from './icons';
 import { safeRect } from './scene';
 import { NoteSheet } from './NoteSheet';
 import type { AttachFocus } from './ui6/Attachments';
+import { placeWithNote, type Rect } from './ui6/place';
 import { connectNodes, createItem, ensureLoaded, getState, itemsOf, patchItem, placeName, removeItem, snippet, toast, useStore } from './store';
 import { Icon4 } from './ui4/icons';
 import { openMenu, renameAtSheet } from './ui4/overlay';
@@ -22,8 +23,7 @@ import { usePulse } from './ui4/focus';
 // ---- ui4-world: drag-to-link (edge chips, Esc cancels) lives in map/drag/linkDrag.tsx
 import { dropTarget, LinkDragLayer, useDragCancel, type LinkDrag as Drag } from './drag/linkDrag';
 
-type Side = 'right' | 'left' | 'below' | 'above';
-const SIDES: Side[] = ['right', 'left', 'below', 'above'];
+import { SIDES, type Side } from './ui6/place';
 
 interface SheetsProps {
   world: World | null;
@@ -494,7 +494,6 @@ function setVis(el: HTMLElement, v: 'hidden' | 'visible') {
 }
 
 // ---------- UI6: placement helpers ----------
-type Rect = [number, number, number, number];
 
 /** HUD buttons in-map sheets keep clear of (phone: settings bottom-left, zoom bottom-right). Read once per resize. */
 let hudCache: { key: string; rects: Rect[] } | null = null;
@@ -511,57 +510,6 @@ function hudRects(phone: boolean): Rect[] {
   // only cache once the HUD is laid out
   if (!phone || rects.length) hudCache = { key, rects };
   return rects;
-}
-
-interface Cand {
-  ax: number;
-  ay: number;
-  r: number;
-  w: number;
-  h: number;
-}
-/**
- * Where a place's sheet and its open note sheet go together: the pair as one box, the note on the
- * sheet's free side (right preferred, left if no room). Phone: the note takes the sheet's spot.
- */
-function placeWithNote(
-  c: Cand,
-  nz: { w: number; h: number },
-  phone: boolean,
-  S: { l: number; t: number; r: number; b: number },
-  rings: { x: number; y: number; r: number }[],
-  cover: (r: number[], q: { x: number; y: number; r: number }) => boolean,
-  prev: Side | undefined,
-  hud: Rect[],
-): { side: Side; box: Rect; sheet: { x: number; y: number }; note: { x: number; y: number }; join: 'r' | 'l' } {
-  const W = phone ? nz.w : c.w + nz.w, H = phone ? nz.h : Math.max(c.h, nz.h);
-  const order = prev ? [prev, ...SIDES.filter((x) => x !== prev)] : SIDES;
-  for (const pass of [0, 1, 2, 3]) {
-    const off = pass === 0 ? c.r * 0.85 + 14 : 14;
-    for (const side of order) {
-      let x = side === 'right' ? c.ax + off : side === 'left' ? c.ax - off - W : c.ax - (phone ? W / 2 : c.w / 2);
-      let y = side === 'below' ? c.ay + off : side === 'above' ? c.ay - off - H : c.ay - 18;
-      if (side === 'right' || side === 'left') y = Math.min(Math.max(y, S.t), S.b - H);
-      else x = Math.min(Math.max(x, S.l), S.r - W);
-      if (x < S.l || x + W > S.r || y < S.t || y + H > S.b) continue;
-      const box: Rect = [x - 6, y - 6, x + W + 6, y + H + 6];
-      // pass 0: clear of every model; pass 1: clear of the dots; pass 2: anywhere clear of the HUD; pass 3: anywhere
-      if (pass < 3 && hud.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) continue;
-      if (pass < 2 && rings.some((q) => (pass === 0 ? cover(box, q) : cover(box, { ...q, r: 6 })))) continue;
-      if (phone) return { side, box, sheet: { x, y }, note: { x, y }, join: 'r' };
-      // the note on the side away from the place: left of the pair when the pair is left of it
-      return side === 'left'
-        ? { side, box, sheet: { x: x + nz.w, y }, note: { x, y }, join: 'l' }
-        : { side, box, sheet: { x, y }, note: { x: x + c.w, y }, join: 'r' };
-    }
-  }
-  // no side has room (a tall note on a phone): keep it on screen anyway, clamped into the safe box and above the HUD buttons
-  const bottom = Math.min(S.b, ...hud.filter((q) => q[2] > S.l && q[0] < S.r).map((q) => q[1]));
-  const x = Math.min(Math.max(c.ax - (phone ? W / 2 : c.w / 2), S.l), Math.max(S.l, S.r - W));
-  const y = Math.min(Math.max(c.ay + 14, S.t), Math.max(S.t, bottom - H));
-  const box: Rect = [x - 6, y - 6, x + W + 6, y + H + 6];
-  if (phone) return { side: 'below', box, sheet: { x, y }, note: { x, y }, join: 'r' };
-  return { side: 'below', box, sheet: { x, y }, note: { x: x + c.w, y }, join: 'r' };
 }
 
 function writeTf(el: HTMLElement, x: number, y: number) {

@@ -14,22 +14,9 @@ import { Icon4 } from './ui4/icons';
 import { openMenu, type MenuItem } from './ui4/overlay';
 import { pickerAt } from './ui6/Picker';
 import { Attachments, useFileDrop, type AttachFocus } from './ui6/Attachments';
+import { dateToIso, dateValue } from './ui6/place';
 
 const SAVE_MS = 700;
-
-/** "2026-11-28" (local) for a date input, from an ISO time. */
-export function dateValue(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-/** A date input's value -> ISO at local noon (so the day never shifts across time zones). */
-export function dateToIso(v: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
-  return new Date(`${v}T12:00:00`).toISOString();
-}
 
 export interface NoteSheetProps {
   placeId: string;
