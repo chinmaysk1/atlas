@@ -81,7 +81,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   const viewRef = useRef(view);
   viewRef.current = view;
   // UI6: the note open in the note sheet (beside its place's in-map sheet); the place card is gone
-  const [note, setNote] = useState<{ placeId: string; itemId: string } | null>(null);
+  const [note, setNote] = useState<{ placeId: string; itemId: string; att?: { id: string; page: number | null } | null } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [peek, setPeek] = useState<string | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
@@ -383,13 +383,14 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   const highlight = useCallback((id: string | null) => worldRef.current?.highlight(id), []);
   /** Opens a search result or a freshly added thought: fly to its place (district view), then open its note sheet. */
   const openResult = useCallback(
-    (r: Pick<SearchResult, 'id' | 'kind' | 'placeId'>) => {
+    (r: Pick<SearchResult, 'id' | 'kind' | 'placeId' | 'attachment'>) => {
       if (isPlaceKind(r.kind)) return go(r.id);
       if (!r.placeId) return;
       void ensureLoaded(r.placeId);
       if (viewRef.current === 'cards') {
         setQuick(null);
-        setNote({ placeId: r.placeId, itemId: r.id });
+        // an attachment hit opens its note's sheet at that file (and page)
+        setNote({ placeId: r.placeId, itemId: r.id, att: r.attachment ? { id: r.attachment.id, page: r.attachment.page ?? null } : null });
         focusItem(worldRef.current, r.placeId, r.id);
         return;
       }

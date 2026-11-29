@@ -2,7 +2,7 @@
 // against that sheet's free side (Sheets.tsx places both every frame). The note is the focus: title,
 // type + status (checkbox, due date), the whole body (markdown, autosave, history), links (Connect…),
 // attachments, and a ⋯ menu (rename, move, connect, delete). Phone: it takes the district sheet's spot.
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as RKE, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as RKE } from 'react';
 import type { Node, Revision } from '@atlas/core/api';
 import { atlas } from '../data/api';
 import { ago } from '../data/time';
@@ -13,6 +13,7 @@ import { CloseX } from './ui4/CloseX';
 import { Icon4 } from './ui4/icons';
 import { openMenu, type MenuItem } from './ui4/overlay';
 import { pickerAt } from './ui6/Picker';
+import { Attachments, useFileDrop, type AttachFocus } from './ui6/Attachments';
 
 const SAVE_MS = 700;
 
@@ -36,26 +37,32 @@ export interface NoteSheetProps {
   phone: boolean;
   onClose: () => void;
   bind: (el: HTMLElement | null) => void;
-  /** Extra sections (attachments) rendered under the links. */
-  extra?: (node: Node) => ReactNode;
+  /** A search hit inside one of its files: open that file (at its page). */
+  focus?: AttachFocus | null;
 }
 
-export function NoteSheet({ placeId, itemId, phone, onClose, bind, extra }: NoteSheetProps) {
+export function NoteSheet({ placeId, itemId, phone, onClose, bind, focus }: NoteSheetProps) {
   const s = useStore();
   const node = s.nodes[itemId];
+  const drop = useFileDrop(node && !node.deletedAt ? itemId : null);
   // the item went away (deleted here or elsewhere, or moved to another place): close
   const gone = !node || !!node.deletedAt || node.parentId !== placeId;
   useEffect(() => {
     if (gone && s.loaded[placeId]) onClose();
   }, [gone, s.loaded, placeId, onClose]);
   return (
-    <section ref={bind} className={`nsheet${phone ? ' phone' : ''}`} data-item={itemId} data-place={placeId} aria-label={node ? `${kindLabel(node)}: ${node.title}` : 'Note'} style={{ visibility: 'hidden' }} onPointerDown={(e) => e.stopPropagation()}>
-      {node && !gone ? <NoteBody key={node.id} node={node} phone={phone} onClose={onClose} extra={extra} /> : <p className="ns-empty">Loading…</p>}
+    <section ref={bind} className={`nsheet${phone ? ' phone' : ''}${drop.over ? ' drop' : ''}`} data-item={itemId} data-place={placeId} aria-label={node ? `${kindLabel(node)}: ${node.title}` : 'Note'} style={{ visibility: 'hidden' }} onPointerDown={(e) => e.stopPropagation()} {...drop.handlers}>
+      {node && !gone ? <NoteBody key={node.id} node={node} phone={phone} onClose={onClose} focus={focus} /> : <p className="ns-empty">Loading…</p>}
+      {drop.over && (
+        <div className="ns-drop" aria-hidden="true">
+          Drop to attach
+        </div>
+      )}
     </section>
   );
 }
 
-function NoteBody({ node, phone, onClose, extra }: { node: Node; phone: boolean; onClose: () => void; extra?: (node: Node) => ReactNode }) {
+function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean; onClose: () => void; focus?: AttachFocus | null }) {
   const s = useStore();
   const isTask = node.kind === 'task';
   const done = node.status === 'done';
@@ -281,7 +288,7 @@ function NoteBody({ node, phone, onClose, extra }: { node: Node; phone: boolean;
             </div>
           )}
         </div>
-        {extra?.(node)}
+        <Attachments nodeId={node.id} focus={focus} />
         <div className="ns-sec">
           <div className="ns-sec-h">
             <span>History</span>

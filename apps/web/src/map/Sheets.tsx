@@ -11,11 +11,13 @@ import type { ZoomLevel } from '../world/types';
 import { Icon } from './icons';
 import { safeRect } from './scene';
 import { NoteSheet } from './NoteSheet';
+import type { AttachFocus } from './ui6/Attachments';
 import { connectNodes, createItem, ensureLoaded, getState, itemsOf, patchItem, placeName, removeItem, snippet, toast, useStore } from './store';
 import { Icon4 } from './ui4/icons';
 import { openMenu, renameAtSheet } from './ui4/overlay';
 import { placeMenuItems } from './ui6/actions';
 import { pickerAt } from './ui6/Picker';
+import { Icon6 } from './ui6/icons';
 import { usePulse } from './ui4/focus';
 // ---- ui4-world: drag-to-link (edge chips, Esc cancels) lives in map/drag/linkDrag.tsx
 import { dropTarget, LinkDragLayer, useDragCancel, type LinkDrag as Drag } from './drag/linkDrag';
@@ -29,13 +31,11 @@ interface SheetsProps {
   phone: boolean;
   ready: boolean;
   /** UI6: the note open in the note sheet, if any. */
-  note: { placeId: string; itemId: string } | null;
+  note: { placeId: string; itemId: string; att?: AttachFocus | null } | null;
   onOpen: (placeId: string, itemId: string) => void;
   onCloseNote: () => void;
   onMove: (placeId: string) => void;
   onAdd?: (placeId: string) => void;
-  /** Attachments (UI6) inside the note sheet. */
-  noteExtra?: Parameters<typeof NoteSheet>[0]['extra'];
 }
 
 
@@ -46,7 +46,7 @@ function sheetIds(places: ReturnType<typeof getState>['places']): string[] {
     .map((p) => p.id);
 }
 
-export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, onMove, onAdd, noteExtra }: SheetsProps) {
+export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, onMove, onAdd }: SheetsProps) {
   const s = useStore();
   const on = ready && level !== 'region';
   // UI4 #7: the sheet of the place whose card is open stays mounted (hidden), so closing the card doesn't rebuild it
@@ -243,7 +243,7 @@ export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, 
           setDrag={setDrag}
         />
       ))}
-      {note && ids.includes(note.placeId) && <NoteSheet key={note.placeId} placeId={note.placeId} itemId={note.itemId} phone={phone} onClose={onCloseNote} bind={bindNote} extra={noteExtra} />}
+      {note && ids.includes(note.placeId) && <NoteSheet key={note.placeId} placeId={note.placeId} itemId={note.itemId} phone={phone} onClose={onCloseNote} bind={bindNote} focus={note.att ?? null} />}
       {drag?.live && <LinkDragLayer drag={drag} world={world} phone={phone} />}
     </div>
   );
@@ -397,6 +397,12 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
                   </button>
                 </span>
               )}
+              {(s.attachCounts[n.id] ?? 0) > 0 && (
+                <span className="sh-clip" title={`${s.attachCounts[n.id]} ${s.attachCounts[n.id] === 1 ? 'file' : 'files'} attached`}>
+                  <Icon6.clip />
+                  {s.attachCounts[n.id]! > 1 ? s.attachCounts[n.id] : ''}
+                </span>
+              )}
               {lc > 0 && (
                 <span className="sh-lk" title={`${lc} ${lc === 1 ? 'link' : 'links'}`}>
                   <Icon.link />
@@ -527,10 +533,10 @@ function placeWithNote(
   cover: (r: number[], q: { x: number; y: number; r: number }) => boolean,
   prev: Side | undefined,
   hud: Rect[],
-): { side: Side; box: Rect; sheet: { x: number; y: number }; note: { x: number; y: number }; join: 'r' | 'l' } | null {
+): { side: Side; box: Rect; sheet: { x: number; y: number }; note: { x: number; y: number }; join: 'r' | 'l' } {
   const W = phone ? nz.w : c.w + nz.w, H = phone ? nz.h : Math.max(c.h, nz.h);
   const order = prev ? [prev, ...SIDES.filter((x) => x !== prev)] : SIDES;
-  for (const pass of [0, 1, 2]) {
+  for (const pass of [0, 1, 2, 3]) {
     const off = pass === 0 ? c.r * 0.85 + 14 : 14;
     for (const side of order) {
       let x = side === 'right' ? c.ax + off : side === 'left' ? c.ax - off - W : c.ax - (phone ? W / 2 : c.w / 2);
@@ -539,8 +545,8 @@ function placeWithNote(
       else x = Math.min(Math.max(x, S.l), S.r - W);
       if (x < S.l || x + W > S.r || y < S.t || y + H > S.b) continue;
       const box: Rect = [x - 6, y - 6, x + W + 6, y + H + 6];
-      if (hud.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) continue;
-      // pass 0: clear of every model; pass 1: clear of the dots; pass 2: anywhere on screen
+      // pass 0: clear of every model; pass 1: clear of the dots; pass 2: anywhere clear of the HUD; pass 3: anywhere
+      if (pass < 3 && hud.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) continue;
       if (pass < 2 && rings.some((q) => (pass === 0 ? cover(box, q) : cover(box, { ...q, r: 6 })))) continue;
       if (phone) return { side, box, sheet: { x, y }, note: { x, y }, join: 'r' };
       // the note on the side away from the place: left of the pair when the pair is left of it
@@ -549,7 +555,13 @@ function placeWithNote(
         : { side, box, sheet: { x, y }, note: { x: x + c.w, y }, join: 'r' };
     }
   }
-  return null;
+  // no side has room (a tall note on a phone): keep it on screen anyway, clamped into the safe box and above the HUD buttons
+  const bottom = Math.min(S.b, ...hud.filter((q) => q[2] > S.l && q[0] < S.r).map((q) => q[1]));
+  const x = Math.min(Math.max(c.ax - (phone ? W / 2 : c.w / 2), S.l), Math.max(S.l, S.r - W));
+  const y = Math.min(Math.max(c.ay + 14, S.t), Math.max(S.t, bottom - H));
+  const box: Rect = [x - 6, y - 6, x + W + 6, y + H + 6];
+  if (phone) return { side: 'below', box, sheet: { x, y }, note: { x, y }, join: 'r' };
+  return { side: 'below', box, sheet: { x, y }, note: { x: x + c.w, y }, join: 'r' };
 }
 
 function writeTf(el: HTMLElement, x: number, y: number) {

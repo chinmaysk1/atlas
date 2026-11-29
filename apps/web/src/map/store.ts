@@ -5,7 +5,9 @@ import { useSyncExternalStore } from 'react';
 import {
   ApiError,
   PLACE_KINDS,
+  attachmentLimitFor,
   type Activity,
+  type Attachment,
   type Link,
   type Node,
   type NodeKind,
@@ -57,6 +59,12 @@ interface State {
   targets: ReadonlySet<string>;
   toasts: Toast[];
   signedOut: boolean;
+  /** UI6: live attachments per node (fetched when a note sheet opens), newest first. */
+  attachments: Record<string, Attachment[]>;
+  /** UI6: how many attachments each item has (a paperclip on sheet rows). */
+  attachCounts: Record<string, number>;
+  /** UI6: uploads in flight (and failed ones until dismissed). */
+  uploads: Upload[];
 }
 
 const empty: State = {
@@ -78,6 +86,9 @@ const empty: State = {
   targets: new Set(),
   toasts: [],
   signedOut: false,
+  attachments: {},
+  attachCounts: {},
+  uploads: [],
 };
 
 let state: State = empty;
@@ -244,7 +255,10 @@ export async function ensureLoaded(placeId: string, force = false) {
       for (const c of d.children) if (!s.targets.has(c.id)) next = putNode(next, c);
       const links = { ...next.links };
       for (const l of d.links) links[l.id] = l;
-      return { ...next, links, refs: { ...next.refs, ...d.refs } };
+      const attachCounts = { ...next.attachCounts };
+      for (const c of d.children) delete attachCounts[c.id];
+      Object.assign(attachCounts, d.attachmentCounts ?? {});
+      return { ...next, links, refs: { ...next.refs, ...d.refs }, attachCounts };
     });
   } catch {
     /* offline: the card shows what the pins know */
@@ -289,6 +303,8 @@ function onEvent(e: SseEvent) {
     set((s) => ({ ...s, activity: [e.activity, ...s.activity.filter((a) => a.id !== e.activity.id)].slice(0, 60) }));
   } else if (e.type === 'settings') {
     set((s) => ({ ...s, settings: e.settings }));
+  } else if (e.type === 'attachment') {
+    putAttachment(e.attachment);
   }
 }
 
@@ -1008,3 +1024,114 @@ export function moveItem(id: string, parentId: string) {
 
 /** "Note", "Task", "Decision"... for a kind. */
 export const kindLabel = (n: Pick<Node, 'kind'>) => n.kind.charAt(0).toUpperCase() + n.kind.slice(1);
+
+/* ------------------------------------------------------------------ UI6-web: attachments */
+
+export interface Upload {
+  key: string;
+  nodeId: string;
+  name: string;
+  size: number;
+  /** 0..1 */
+  progress: number;
+  error: string | null;
+}
+
+/** Puts an attachment (new, changed, trashed or back) into the lists and counts. */
+function putAttachment(a: Attachment) {
+  set((s) => {
+    const list = (s.attachments[a.nodeId] ?? []).filter((x) => x.id !== a.id);
+    const live = !a.deletedAt;
+    const next = live ? [a, ...list].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt)) : list;
+    const had = (s.attachments[a.nodeId] ?? []).some((x) => x.id === a.id && !x.deletedAt);
+    const known = s.attachments[a.nodeId] !== undefined;
+    const count = known ? next.length : Math.max(0, (s.attachCounts[a.nodeId] ?? 0) + (live && !had ? 1 : !live && had ? -1 : 0));
+    return { ...s, attachments: known || live ? { ...s.attachments, [a.nodeId]: next } : s.attachments, attachCounts: { ...s.attachCounts, [a.nodeId]: count } };
+  });
+}
+
+/** Fetches a node's attachments (the note sheet calls it when it opens). */
+export async function loadAttachments(nodeId: string) {
+  try {
+    const list = await atlas.listAttachments(nodeId);
+    set((s) => ({ ...s, attachments: { ...s.attachments, [nodeId]: list }, attachCounts: { ...s.attachCounts, [nodeId]: list.length } }));
+  } catch {
+    /* offline: the sheet says so */
+  }
+}
+
+const sizeText = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(b >= 10485760 ? 0 : 1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+export const fileSize = sizeText;
+
+let upSeq = 0;
+/** Uploads files to a node (one request each, with progress). Each new file is one undo step (undo = trash it). */
+export async function uploadFiles(nodeId: string, files: File[]) {
+  await Promise.all(
+    files.map(async (file) => {
+      const key = `u${++upSeq}`;
+      const up: Upload = { key, nodeId, name: file.name || 'file', size: file.size, progress: 0, error: null };
+      const patchUp = (p: Partial<Upload>) => set((s) => ({ ...s, uploads: s.uploads.map((u) => (u.key === key ? { ...u, ...p } : u)) }));
+      // the limit, checked before anything is sent (the server checks again)
+      const limit = attachmentLimitFor(file.type || 'application/octet-stream');
+      if (file.size > limit) {
+        const mb = Math.round(limit / 1048576);
+        set((s) => ({ ...s, uploads: [...s.uploads, { ...up, error: `${up.name} is ${sizeText(file.size)}. Files can be up to ${mb} MB${mb === 25 ? ' (videos up to 200 MB)' : ''}.` }] }));
+        return;
+      }
+      set((s) => ({ ...s, uploads: [...s.uploads, up] }));
+      try {
+        const r = await atlas.uploadAttachment(nodeId, file, { onProgress: (p) => patchUp({ progress: p }) });
+        set((s) => ({ ...s, uploads: s.uploads.filter((u) => u.key !== key) }));
+        putAttachment(r.attachment);
+        if (!r.created) return void toast(`${up.name} is already attached here.`);
+        const id = r.attachment.id;
+        record({ label: `attach ${q(up.name)}`, undo: () => rawTrashAttachment(id), redo: () => rawRestoreAttachment(id) });
+      } catch (err) {
+        const msg =
+          err instanceof ApiError && err.code === 'too_large'
+            ? err.message || `${up.name} is too big. Files can be up to 25 MB (videos up to 200 MB).`
+            : err instanceof ApiError && err.isNetwork
+              ? `You’re offline. ${up.name} wasn’t attached.`
+              : err instanceof ApiError && err.status === 404
+                ? 'That note is gone.'
+                : `Couldn’t attach ${up.name}${err instanceof Error && err.message ? `: ${err.message}` : ''}.`;
+        patchUp({ error: msg, progress: 0 });
+      }
+    }),
+  );
+}
+export const dismissUpload = (key: string) => set((s) => ({ ...s, uploads: s.uploads.filter((u) => u.key !== key) }));
+
+function findAttachment(id: string): Attachment | undefined {
+  for (const list of Object.values(state.attachments)) {
+    const a = list.find((x) => x.id === id);
+    if (a) return a;
+  }
+  return undefined;
+}
+
+async function rawTrashAttachment(id: string) {
+  const a = findAttachment(id);
+  if (a) putAttachment({ ...a, deletedAt: now() });
+  const r = await atlas.deleteAttachment(id);
+  putAttachment(r.attachment);
+}
+async function rawRestoreAttachment(id: string) {
+  const r = await atlas.restoreAttachment(id);
+  putAttachment(r.attachment);
+}
+
+/** Moves an attachment to the trash (Undo brings it back). */
+export async function removeAttachment(id: string) {
+  const a = findAttachment(id);
+  const name = a?.filename ?? 'file';
+  try {
+    await rawTrashAttachment(id);
+  } catch (err) {
+    if (a) putAttachment(a);
+    toast(err instanceof ApiError && err.isNetwork ? 'You’re offline. Removing files needs a connection.' : `Couldn’t remove ${name}.`, { tone: 'error' });
+    return;
+  }
+  const e = record({ label: `remove ${q(name)}`, undo: () => rawRestoreAttachment(id), redo: () => rawTrashAttachment(id) });
+  undoToast(`Removed ${q(name)}`, e);
+}

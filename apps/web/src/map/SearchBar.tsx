@@ -8,6 +8,7 @@ import { Icon } from './icons';
 import { addWithHome, breadcrumb, createItemWithLinks, getState, isPlaceKind, useStore } from './store';
 import { CloseX } from './ui4/CloseX';
 import { useLast, usePresence } from './ui4/presence';
+import { Icon6 } from './ui6/icons';
 
 const RECENT_KEY = 'atlas.recent.v1';
 type Recent = Pick<SearchResult, 'id' | 'kind' | 'title' | 'placeId' | 'breadcrumb'>;
@@ -76,7 +77,7 @@ export function SearchBar({
   onAdded,
   onHighlight,
 }: {
-  onPick: (r: Pick<SearchResult, 'id' | 'kind' | 'placeId'>) => void;
+  onPick: (r: Pick<SearchResult, 'id' | 'kind' | 'placeId' | 'attachment'>) => void;
   onAdded: (a: Added) => void;
   onHighlight: (placeId: string | null) => void;
 }) {
@@ -145,7 +146,7 @@ export function SearchBar({
         const rec: Recent = { id: r.id, kind: r.kind, title: r.title, placeId: r.placeId, breadcrumb: r.breadcrumb };
         pushRecent(rec);
         setRecent(loadRecent());
-        onPick({ id: r.id, kind: r.kind, placeId: r.placeId });
+        onPick({ id: r.id, kind: r.kind, placeId: r.placeId, attachment: 'attachment' in r ? r.attachment : undefined });
       }
       return close();
     }
@@ -201,17 +202,27 @@ export function SearchBar({
           {!qq && rows.length > 0 && <div className="sd-h">Recent</div>}
           {!qq && rows.length === 0 && <div className="sd-h">Type to search, or add a thought</div>}
           {qq && busy && rows.length === 0 && <div className="sd-h">Searching…</div>}
-          {rows.map((r, i) => (
-            <div key={r.id} className={`sr${i === act ? ' act' : ''}`} role="option" aria-selected={i === act} onMouseEnter={() => setAct(i)} onClick={() => choose(i)}>
-              <span className={`ti k-${isPlaceKind(r.kind) ? 'place' : r.kind === 'task' ? 'task' : 'note'}`}>{isPlaceKind(r.kind) ? <Icon.pin /> : r.kind === 'task' ? <Icon.task /> : <Icon.note />}</span>
-              <span className="tx">
-                <span className="tt">
-                  <Mark text={r.title} q={qq} />
+          {rows.map((r, i) => {
+            // UI6: a hit inside a file shows the file, its page and the matching text
+            const att = 'attachment' in r ? r.attachment : null;
+            return (
+              <div key={att ? `${r.id}:${att.id}` : r.id} className={`sr${i === act ? ' act' : ''}${att ? ' att' : ''}`} role="option" aria-selected={i === act} onMouseEnter={() => setAct(i)} onClick={() => choose(i)}>
+                <span className={`ti k-${att ? 'file' : isPlaceKind(r.kind) ? 'place' : r.kind === 'task' ? 'task' : 'note'}`}>{att ? <Icon6.clip /> : isPlaceKind(r.kind) ? <Icon.pin /> : r.kind === 'task' ? <Icon.task /> : <Icon.note />}</span>
+                <span className="tx">
+                  <span className="tt">
+                    <Mark text={att ? att.filename : r.title} q={qq} />
+                    {att?.page ? <span className="pg"> · page {att.page}</span> : null}
+                  </span>
+                  {att && 'snippet' in r && r.snippet && (
+                    <span className="sn">
+                      <Mark text={r.snippet} q={qq} />
+                    </span>
+                  )}
+                  <span className="tc">{att ? `In “${r.title}” · ${crumbText(r.breadcrumb)}` : crumbText(r.breadcrumb) || 'Area'}</span>
                 </span>
-                <span className="tc">{crumbText(r.breadcrumb) || 'Area'}</span>
-              </span>
-            </div>
-          ))}
+              </div>
+            );
+          })}
           {qq && (
             <>
               {rows.length > 0 && <div className="sdiv" />}

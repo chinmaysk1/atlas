@@ -21,12 +21,12 @@ const USER = 'tester', PASS = 'a long test password';
 mkdirSync(OUT, { recursive: true });
 const want = (k) => !ONLY?.length || ONLY.includes(k);
 const ff = FF ? '-firefox' : '';
-const FIX = join(import.meta.dirname, 'ui6-fixtures');
+const FIX = join(import.meta.dirname, '../../../e2e/fixtures');
 
 const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, ...(FF ? {} : { isMobile: true }) };
 const browser = FF
-  ? await firefox.launch({ headless: !process.argv.includes('--headed'), firefoxUserPrefs: { 'webgl.force-enabled': true, 'gfx.webrender.all': true, 'widget.windows.window_occlusion_tracking.enabled': false } })
+  ? await firefox.launch({ headless: !process.argv.includes('--headed'), firefoxUserPrefs: { 'webgl.force-enabled': true, 'gfx.webrender.all': true, 'widget.windows.window_occlusion_tracking.enabled': false, 'pdfjs.disabled': false } })
   : await chromium.launch({ headless: !process.argv.includes('--headed'), args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--force_high_performance_gpu'] });
 const errors = [];
 let storage = null;
@@ -83,12 +83,6 @@ const settle = async (page, ms = 1800) => {
 };
 const shot = (page, name) => page.screenshot({ path: join(OUT, `${name}${ff}.png`) });
 const idOf = (page, name) => page.evaluate((n) => [...window.__atlas.placed.values()].find((p) => p.e.name === n)?.e.id ?? null, name);
-async function fly(page, name, ms = 700) {
-  const id = await idOf(page, name);
-  await page.evaluate(({ i, ms }) => window.__atlas.flyTo(i, ms), { i: id, ms });
-  await settle(page);
-  return id;
-}
 async function focus(page, name) {
   const id = await idOf(page, name);
   await page.evaluate((i) => window.__atlas.focusItem(i, null, 700), id);
@@ -178,6 +172,58 @@ if (want('move')) {
   await shot(page, 'move-3-undone');
   // a district from its sheet at district zoom
   await done(ctx, 'move-landmark');
+}
+
+// ---------- attachments: image + PDF inline, search a word on page 2, remove + undo ----------
+async function attachFlow(page, phone) {
+  const spot = await focus(page, 'Spotter');
+  const row = page.locator(`.msheet[data-place="${spot}"] .sh-row`, { hasText: 'Release checklist' });
+  if (phone) await row.tap();
+  else await row.click();
+  await page.waitForSelector('.nsheet[style*="visible"] .ns-atts', { timeout: 15000 }).catch(async (e) => {
+    await shot(page, 'debug-attach');
+    throw e;
+  });
+  await page.locator('.nsheet input[type=file]').setInputFiles([join(FIX, 'ui6-photo.png'), join(FIX, 'ui6-two-pages.pdf')]);
+  await page.waitForSelector('.nsheet .ns-att[data-kind="pdf"]', { timeout: 30000 });
+  await page.waitForSelector('.nsheet .ns-att[data-kind="image"] img');
+  await page.waitForTimeout(800);
+  await page.locator('.nsheet .ns-atts').scrollIntoViewIfNeeded();
+  await shot(page, `${phone ? 'phone-' : ''}attach-1-list`);
+  await page.locator('.nsheet .ns-att[data-kind="pdf"] .tt').click();
+  await page.waitForTimeout(1500);
+  await page.locator('.nsheet .ns-att[data-kind="pdf"]').scrollIntoViewIfNeeded();
+  await shot(page, `${phone ? 'phone-' : ''}attach-2-pdf`);
+}
+if (want('attach')) {
+  const { ctx, page } = await open(DESKTOP, true);
+  await attachFlow(page, false);
+  // close, then find the PDF by a word on its page 2
+  await page.keyboard.press('Escape');
+  await page.locator('.search input').fill('zeppelin');
+  await page.waitForSelector('.sdrop .sr.att', { timeout: 30000 });
+  await page.waitForTimeout(400);
+  await shot(page, 'attach-3-search');
+  await page.locator('.sdrop .sr.att').first().click();
+  await settle(page, 1500);
+  await shot(page, 'attach-4-hit-opened');
+  // remove + undo
+  await page.locator('.nsheet .ns-att[data-kind="pdf"] button[aria-label^="Remove"]').click();
+  await page.waitForTimeout(800);
+  await shot(page, 'attach-5-removed');
+  await page.locator('.toast button', { hasText: 'Undo' }).last().click();
+  await page.waitForSelector('.nsheet .ns-att[data-kind="pdf"]');
+  await page.waitForTimeout(600);
+  await shot(page, 'attach-6-undone');
+  await done(ctx, 'attachments');
+}
+if (want('phone-attach')) {
+  const { ctx, page } = await open(PHONE, true);
+  await attachFlow(page, true).catch(async (e) => {
+    await shot(page, 'debug-phone-attach');
+    throw e;
+  });
+  await done(ctx, 'phone-attachments');
 }
 
 writeFileSync(join(OUT, `errors${ff}.json`), JSON.stringify(errors, null, 2));
