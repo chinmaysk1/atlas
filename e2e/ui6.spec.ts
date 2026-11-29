@@ -221,7 +221,7 @@ test.describe('ui6', () => {
       await expect(menu).toHaveCount(0);
       return names;
     };
-    const PLACE = ['Add note or task', 'Rename', 'Move', 'Connect to…', 'Delete'];
+    const PLACE = ['Add note or task', 'Add location', 'Rename', 'Move', 'Connect to…', 'Delete'];
 
     // a label's ⋯ (shown on hover)
     const lbl = page.locator('.lbl.district:not(.hide)').first();
@@ -252,7 +252,7 @@ test.describe('ui6', () => {
     // the note sheet's ⋯
     await row.click();
     await page.locator('.nsheet button[aria-label^="More for"]').click();
-    expect(await items()).toEqual(['Rename', 'Move to…', 'Connect to…', 'History', 'Delete']);
+    expect(await items()).toEqual(['Rename', 'Move to…', 'Connect to…', 'Add location', 'History', 'Delete']);
     await page.keyboard.press('Escape');
 
     // Undo/Redo are buttons; Settings lists the shortcuts
