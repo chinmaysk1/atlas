@@ -32,6 +32,11 @@ describe('server cli', () => {
     const bad = io();
     expect(await runCli(['create-token', '--name', 'x', '--scope', 'admin'], url, bad.io)).toBe(2);
 
+    const importer = io();
+    expect(await runCli(['create-token', '--name', 'pc', '--scope', 'import'], url, importer.io)).toBe(0);
+    expect(importer.out).toHaveLength(1);
+    expect(await createServices(db).tokens.authenticate(importer.out[0]!)).toMatchObject({ name: 'pc', scope: 'import' });
+
     const l = io();
     expect(await runCli(['list-tokens'], url, l.io)).toBe(0);
     expect(l.out.join('\n')).toMatch(/runner\s+propose\s+live/);

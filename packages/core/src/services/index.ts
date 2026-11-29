@@ -6,6 +6,7 @@ import { opsService } from './ops';
 import { tokenService } from './tokens';
 import { createEventBus, type Ctx, type Db, type EventBus } from './core';
 import { homeService } from './home';
+import { importService } from './imports';
 import { linkService } from './links';
 import { nodeService } from './nodes';
 import { searchService } from './search';
@@ -36,6 +37,7 @@ export interface Services {
   context: ReturnType<typeof contextService>;
   ops: ReturnType<typeof opsService>;
   sources: ReturnType<typeof sourceService>;
+  imports: ReturnType<typeof importService>;
 }
 
 /** All services over one database and one event bus (REST today, MCP in P4). */
@@ -59,6 +61,7 @@ export function createServices(db: Db, bus: EventBus = createEventBus(), opts: {
     context: contextService(ctx),
     ops: opsService(ctx),
     sources: sourceService(ctx),
+    imports: importService(ctx),
   };
 }
 

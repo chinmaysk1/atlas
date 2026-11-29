@@ -103,6 +103,7 @@ export const suggestions = pgTable('suggestions', {
   title: text('title').notNull(),
   reason: text('reason').notNull().default(''),
   sourceRef: text('source_ref'),
+  importExcerptId: text('import_excerpt_id'),
   createdBy: text('created_by').notNull(),
   state: text('state').notNull().default('pending'),
   createdAt: ts('created_at').notNull().defaultNow(),
@@ -165,6 +166,22 @@ export const tokens = pgTable('tokens', {
   lastUsedAt: ts('last_used_at'),
   revokedAt: ts('revoked_at'),
   createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+export const importExcerpts = pgTable('import_excerpts', {
+  id: text('id').primaryKey(),
+  tool: text('tool').notNull(),
+  sessionId: text('session_id').notNull(),
+  at: ts('at').notNull(),
+  project: text('project').notNull(),
+  role: text('role').notNull(),
+  text: text('text').notNull(),
+  textHash: text('text_hash').notNull().unique(),
+  receivedAt: ts('received_at').notNull().defaultNow(),
+  claimId: uuid('claim_id'),
+  claimedBy: uuid('claimed_by'),
+  claimUntil: ts('claim_until'),
+  processedAt: ts('processed_at'),
 });
 
 export const syncOps = pgTable('sync_ops', {

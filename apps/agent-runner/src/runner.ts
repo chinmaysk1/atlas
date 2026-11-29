@@ -18,6 +18,8 @@ export interface InvokeOptions {
   cwd: string;
   allowedTools: string[];
   codexSandbox?: string;
+  /** The child gets no Atlas credentials or MCP endpoint, and its output is kept out of the log. */
+  isolated?: boolean;
   addDirs?: string[];
   /** Model tier for this run (default: medium). */
   tier?: Tier;
@@ -148,7 +150,9 @@ export async function runJob(name: JobName, deps: RunnerDeps): Promise<{ result:
           const model = cli === 'claude' ? (config.models.claude ?? config.tierModels[tier]) : undefined;
           if (model) status.update((st) => void (status.job(st, name).model = `${tier}:${model}`));
           log(`starting ${cli}`, { cwd: opts.cwd, tier, ...(model ? { model } : {}) });
-          const r = await runCli(config, { cli, ...opts, ...(model ? { model } : {}) }, (line) => log(`${cli}> ${line}`));
+          const r = await runCli(config, { cli, ...opts, ...(model ? { model } : {}) }, (line) => {
+            if (!opts.isolated) log(`${cli}> ${line}`);
+          });
           const hit = detectLimit(r.output, r.code, now());
           if (hit) {
             let until = '';
@@ -157,7 +161,7 @@ export async function runJob(name: JobName, deps: RunnerDeps): Promise<{ result:
               // a CLI that is not logged in spent no quota: give the cap run back
               if (hit.kind === 'auth') st.cap.used = Math.max(0, st.cap.used - 1);
             });
-            log(`${cli} hit a ${hit.kind === 'auth' ? 'login problem' : 'usage limit'}; backing off until ${until}`, { line: hit.line });
+            log(`${cli} hit a ${hit.kind === 'auth' ? 'login problem' : 'usage limit'}; backing off until ${until}`, opts.isolated ? {} : { line: hit.line });
             continue; // the next allowed CLI, if any
           }
           if (r.code === 0) status.update((st) => clearBackoff(st, cli));

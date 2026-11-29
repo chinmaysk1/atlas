@@ -1,9 +1,10 @@
 // Every job end to end against the in-process Atlas server, with the fake CLI standing in for Claude Code
 // and Codex (it replays canned MCP tool calls through the same config the real CLIs get).
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { seedId } from '@atlas/core';
+import { seedId, type ImportCandidate, type ImportExcerpt } from '@atlas/core';
 import { PKG_DIR } from '../src/config';
 import type { CanvasItem } from '../src/canvas';
 import { JOBS } from '../src/jobs';
@@ -213,45 +214,90 @@ describe('canvas', () => {
 });
 
 describe('extract', () => {
-  it('turns imported excerpts into proposals with source refs; files move to done/; re-runs are idle', async () => {
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  const candidate = (excerptId: string, kind: ImportCandidate['kind'], title: string): ImportCandidate => ({
+    excerptId, kind, title, parentId: id('spotter'), bodyMd: 'Agreed in the chat.', reason: 'Next step from the session',
+  });
+  const proposals = [
+    candidate(hash('019a-spotter-voice#12'), 'decision', 'Use pre-recorded Spotter clips'),
+    candidate(hash('5c1e-callouts#4'), 'task', 'Record the left/right callouts'),
+  ];
+  const script = (candidates: ImportCandidate[]) => rig.script({
+    steps: [{ isolated: true }, { write: 'proposals.json', json: candidates }],
+  });
+
+  it('keeps the fixture inbox working and skips its proposals on re-import', async () => {
     expect((await run('extract')).message).toBe('no imports waiting');
     mkdirSync(rig.cfg.importsDir, { recursive: true });
     copyFileSync(join(PKG_DIR, 'fixtures/imports/excerpts.json'), join(rig.cfg.importsDir, '2026-11-28T09-00.json'));
-    rig.script({
-      steps: [
-        {
-          tool: 'create_node',
-          file: 'excerpts.json:',
-          args: {
-            kind: 'decision',
-            title: 'Spotter uses pre-recorded clips, not live TTS',
-            bodyMd: 'Latency mid-corner was too high with live TTS.',
-            parentId: id('spotter'),
-            sources: [{ tool: '${file.excerpts.0.tool}', sessionId: '${file.excerpts.0.sessionId}', excerpt: 'pre-recorded clips' }],
-            source: '${file.excerpts.0.tool}:${file.excerpts.0.sessionId}',
-            reason: 'Decided in a Codex session',
-          },
-        },
-        {
-          tool: 'create_node',
-          file: 'excerpts.json:',
-          args: { kind: 'task', title: 'Record the left/right callouts', parentId: id('spotter'), sources: [{ tool: '${file.excerpts.2.tool}', sessionId: '${file.excerpts.2.sessionId}' }], source: '${file.excerpts.2.tool}:${file.excerpts.2.sessionId}', reason: 'Next step from a Claude Code session' },
-        },
-      ],
-    });
+    script(proposals);
     const r = await run('extract');
     expect(r).toEqual({ result: 'ok', message: '4 excerpts from 2 sessions → 2 proposals' });
     expect(readdirSync(join(rig.cfg.importsDir, 'done'))).toEqual(['2026-11-28T09-00.json']);
-    expect(rig.invocations()[0]!.prompt).toMatch(/codex:019a-spotter-voice/);
+    expect(rig.invocations()[0]!.prompt).toMatch(/4 excerpts from 2 sessions/);
     const m = await rig.svc.sources.find(['codex:019a-spotter-voice', 'claude:5c1e-callouts']);
     expect(m.map((x) => x.suggestions.length)).toEqual([1, 1]);
     expect((await run('extract')).result).toBe('idle');
 
-    // the same session imported again: the agent is told what it already produced
     copyFileSync(join(PKG_DIR, 'fixtures/imports/excerpts.json'), join(rig.cfg.importsDir, '2026-11-28T10-00.json'));
-    rig.script({ steps: [{ print: 'Nothing new.' }] });
+    script(proposals);
     expect((await run('extract')).message).toMatch(/→ 0 proposals/);
-    expect(rig.invocations()[1]!.prompt).toMatch(/Already in Atlas from these sessions\n- codex:019a-spotter-voice: Add a decision/);
+  }, 120_000);
+
+  it('claims server excerpts and proposes sourced projects, tasks and decisions once across reviews and retries', async () => {
+    const importer = await rig.svc.tokens.create({ name: 'test importer', scope: 'import' });
+    const upload = async (excerpts: ImportExcerpt[]) => {
+      const response = await fetch(new URL('/api/import', rig.cfg.mcpUrl), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${importer.secret}` },
+        body: JSON.stringify({ excerpts }),
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const excerpt: ImportExcerpt = {
+      id: hash('server-excerpt-1'), tool: 'codex', sessionId: 'workshop-session', project: 'spotter', role: 'user',
+      at: '2026-11-20T21:14:00.000Z', text: 'Make a workshop map, use a printed legend, and sketch the entry.',
+    };
+    await rig.svc.nodes.create({ kind: 'task', parentId: id('spotter'), title: 'Existing workshop task' }, 'you');
+    expect(await upload([excerpt])).toEqual({ accepted: 1, duplicates: 0 });
+    rig.script({ steps: [{ isolated: true }, { exit: 1 }] });
+    expect((await run('extract')).result).toBe('error');
+    expect(await rig.svc.imports.status()).toMatchObject({ pending: 1, proposed: 0 });
+
+    const suggest = (excerptId: string) => [
+      candidate(excerptId, 'project', 'Make a workshop map'),
+      candidate(excerptId, 'task', 'Sketch the entry'),
+      candidate(excerptId, 'decision', 'Use a printed legend'),
+      candidate(excerptId, 'task', ' EXISTING workshop TASK '),
+      candidate(excerptId, 'project', 'Spotter'),
+      candidate(excerptId, 'decision', 'USE A PRINTED LEGEND'),
+    ];
+    script(suggest(excerpt.id));
+    expect((await run('extract')).message).toMatch(/→ 3 proposals/);
+    const created = (await rig.svc.suggestions.list('pending')).suggestions.filter((row) => row.sourceRef === 'codex:workshop-session');
+    expect(created).toHaveLength(3);
+    for (const suggestion of created) {
+      expect(suggestion.op).toMatchObject({
+        op: 'create_node', node: { sources: [{ tool: 'codex', sessionId: excerpt.sessionId, at: excerpt.at, excerpt: excerpt.text }] },
+      });
+    }
+    expect(await rig.svc.search.search('Sketch the entry', { types: ['task'] }))
+      .not.toContainEqual(expect.objectContaining({ title: 'Sketch the entry' }));
+    const task = created.find((s) => s.op.op === 'create_node' && s.op.node.kind === 'task')!;
+    const decision = created.find((s) => s.op.op === 'create_node' && s.op.node.kind === 'decision')!;
+    const approval = await rig.svc.suggestions.approve(task.id);
+    expect((await rig.svc.nodes.get(approval.focus!.itemId!)).sources).toMatchObject([{ tool: excerpt.tool, at: excerpt.at }]);
+    await rig.svc.suggestions.dismiss(decision.id);
+    expect(await upload([excerpt])).toEqual({ accepted: 0, duplicates: 1 });
+    expect((await run('extract')).result).toBe('idle');
+
+    const later = { ...excerpt, id: hash('server-excerpt-2'), text: 'Repeating yesterday’s plans for the workshop.' };
+    expect(await upload([later])).toEqual({ accepted: 1, duplicates: 0 });
+    script(suggest(later.id));
+    expect((await run('extract')).message).toMatch(/→ 0 proposals/);
+    expect(await rig.svc.imports.status()).toMatchObject({ received: 2, pending: 0, proposed: 3 });
+    expect(readdirSync(join(rig.cfg.workDir, 'extract'))).toEqual([]);
   }, 120_000);
 });
 

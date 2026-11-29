@@ -36,7 +36,7 @@ export interface Rig {
 export async function makeRig(overrides: Partial<RunnerConfig> = {}): Promise<Rig> {
   await migrate(sql);
   await sql`TRUNCATE users, sessions, auth_throttle, tokens CASCADE`;
-  await sql`TRUNCATE nodes, links, places, landmarks, suggestions, revisions, activity, sources, sync_ops, assets, asset_jobs RESTART IDENTITY CASCADE`;
+  await sql`TRUNCATE nodes, links, places, landmarks, suggestions, revisions, activity, sources, sync_ops, assets, asset_jobs, import_excerpts RESTART IDENTITY CASCADE`;
   await seedDatabase(db, { fixtures: true });
   const root = mkdtempSync(join(tmpdir(), 'atlas-runner-'));
   const dataDir = join(root, 'data');

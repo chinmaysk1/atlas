@@ -3,7 +3,7 @@
 //   node_modules/.bin/tsx src/cli.ts list-tokens
 //   node_modules/.bin/tsx src/cli.ts revoke-token <name|id>
 // The secret is printed once on stdout (nothing else goes to stdout, so it can be captured with $(...)).
-import { createServices, migrate } from '@atlas/core';
+import { createServices, migrate, tokenScope } from '@atlas/core';
 import { createDb } from './db';
 
 export interface CliIo {
@@ -12,7 +12,7 @@ export interface CliIo {
 }
 
 const USAGE = `usage:
-  create-token --name <name> [--scope propose|full]   prints the secret once (default scope: propose)
+  create-token --name <name> [--scope propose|full|import]   prints the secret once (default scope: propose)
   list-tokens
   revoke-token <name|id>`;
 
@@ -37,7 +37,7 @@ export async function runCli(args: string[], databaseUrl: string, io: CliIo): Pr
     if (cmd === 'create-token') {
       const name = flag(rest, 'name');
       const scope = flag(rest, 'scope') ?? 'propose';
-      if (!name || (scope !== 'propose' && scope !== 'full')) {
+      if (!name || !tokenScope.safeParse(scope).success) {
         io.err(USAGE);
         return 2;
       }

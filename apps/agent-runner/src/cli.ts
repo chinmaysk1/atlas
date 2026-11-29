@@ -14,6 +14,7 @@ export interface CliRun {
   allowedTools: string[];
   /** Codex sandbox override for this run (e.g. read-only for propose-only jobs). */
   codexSandbox?: string;
+  isolated?: boolean;
   /** Extra read access (Claude --add-dir), e.g. the kit sources. */
   addDirs?: string[];
   /** Claude model alias for this run (from the job's tier). */
@@ -61,7 +62,7 @@ export function codexArgs(cfg: RunnerConfig, run: CliRun): string[] {
 }
 
 /** Codex reads MCP servers from $CODEX_HOME/config.toml; the runner owns that file and lists only atlas. */
-export function writeCodexConfig(cfg: RunnerConfig): string {
+export function writeCodexConfig(cfg: RunnerConfig, isolated = false): string {
   mkdirSync(cfg.codexHome, { recursive: true });
   const file = join(cfg.codexHome, 'config.toml');
   writeFileSync(
@@ -70,22 +71,22 @@ export function writeCodexConfig(cfg: RunnerConfig): string {
       '# Written by the Atlas agent runner on every run. Only the atlas MCP server is allowed.',
       'approval_policy = "never"',
       '',
-      '[mcp_servers.atlas]',
+      ...(isolated ? [] : ['[mcp_servers.atlas]',
       `url = ${JSON.stringify(cfg.mcpUrl)}`,
-      'bearer_token_env_var = "ATLAS_MCP_TOKEN"',
+      'bearer_token_env_var = "ATLAS_MCP_TOKEN"']),
       '',
     ].join('\n'),
   );
   return file;
 }
 
-export function writeClaudeMcpConfig(cfg: RunnerConfig, dir: string): string {
+export function writeClaudeMcpConfig(cfg: RunnerConfig, dir: string, isolated = false): string {
   const file = join(dir, '.mcp-atlas.json');
   writeFileSync(
     file,
     JSON.stringify(
       // Claude Code expands ${VAR} in MCP config files, so the secret stays in the environment
-      { mcpServers: { atlas: { type: 'http', url: cfg.mcpUrl, headers: { Authorization: 'Bearer ${ATLAS_MCP_TOKEN}' } } } },
+      { mcpServers: isolated ? {} : { atlas: { type: 'http', url: cfg.mcpUrl, headers: { Authorization: 'Bearer ${ATLAS_MCP_TOKEN}' } } } },
       null,
       2,
     ),
@@ -96,19 +97,24 @@ export function writeClaudeMcpConfig(cfg: RunnerConfig, dir: string): string {
 export function runCli(cfg: RunnerConfig, run: CliRun, log: (line: string) => void = () => {}): Promise<CliResult> {
   mkdirSync(run.cwd, { recursive: true });
   let args: string[];
-  if (run.cli === 'claude') args = claudeArgs(cfg, run, writeClaudeMcpConfig(cfg, run.cwd));
+  if (run.cli === 'claude') args = claudeArgs(cfg, run, writeClaudeMcpConfig(cfg, run.cwd, run.isolated));
   else {
-    writeCodexConfig(cfg);
+    writeCodexConfig(cfg, run.isolated);
     args = codexArgs(cfg, run);
   }
   const [cmd, ...pre] = cfg.bins[run.cli];
   const t0 = Date.now();
+  const env: NodeJS.ProcessEnv = { ...process.env, ATLAS_MCP_TOKEN: cfg.mcpToken };
+  if (run.isolated) {
+    delete env.ATLAS_MCP_TOKEN;
+    delete env.ATLAS_MCP_URL;
+    delete env.ATLAS_RUNNER_TOKEN;
+  }
   return new Promise((resolvePromise) => {
     const child = spawn(cmd!, [...pre, ...args], {
       cwd: run.cwd,
       env: {
-        ...process.env,
-        ATLAS_MCP_TOKEN: cfg.mcpToken,
+        ...env,
         CODEX_HOME: cfg.codexHome,
         PATH: `${join(PKG_DIR, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
         // no colour codes or spinners in the log

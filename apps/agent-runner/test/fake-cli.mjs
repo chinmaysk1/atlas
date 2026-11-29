@@ -75,7 +75,12 @@ async function mcp() {
 }
 
 for (const step of run.steps ?? []) {
-  if ('print' in step) process.stdout.write(step.print + '\n');
+  if (step.isolated) {
+    const emptyConfig = flavour === 'claude'
+      ? Object.keys(JSON.parse(readFileSync(argv[argv.indexOf('--mcp-config') + 1], 'utf8')).mcpServers).length === 0
+      : !readFileSync(join(process.env.CODEX_HOME, 'config.toml'), 'utf8').includes('[mcp_servers.');
+    if (process.env.ATLAS_MCP_TOKEN || !emptyConfig) throw new Error('Expected a CLI without Atlas credentials or MCP tools');
+  } else if ('print' in step) process.stdout.write(step.print + '\n');
   else if ('exit' in step) {
     if (client) await client.close();
     process.exit(step.exit);

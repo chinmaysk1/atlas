@@ -230,6 +230,9 @@ importers:
 
   apps/agent-runner:
     dependencies:
+      '@atlas/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@atlas/world':
         specifier: workspace:*
         version: link:../../packages/world
@@ -255,9 +258,6 @@ importers:
         specifier: ^4.19.2
         version: 4.23.15
     devDependencies:
-      '@atlas/core':
-        specifier: workspace:*
-        version: link:../../packages/core
       '@atlas/server':
         specifier: workspace:*
         version: link:../server

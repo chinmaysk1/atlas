@@ -1,6 +1,6 @@
 // The review queue. Agents (and the importer) discover things and `propose` them; the user approves or
 // dismisses. Approving runs the stored operation through the same services, in one transaction.
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { nodes, suggestions } from '../db/schema';
 import { suggestionOp, type Suggestion, type SuggestionList, type SuggestionResult } from '../api/contract';
@@ -53,7 +53,8 @@ async function describeOp(x: Exec, op: SuggestionOp): Promise<string> {
   const t = (id: string) => quote(refs[id]?.title ?? 'an item');
   switch (op.op) {
     case 'create_node':
-      return `Add ${KIND_LABEL[op.node.kind] ?? 'an item'} ${quote(op.node.title)}${op.node.parentId ? ` to ${t(op.node.parentId)}` : ''}`;
+      return `Add ${KIND_LABEL[op.node.kind] ?? 'an item'} ${quote(op.node.title)}${op.node.home
+        ? ` to ${quote(op.node.home.title)}` : op.node.parentId ? ` to ${t(op.node.parentId)}` : ''}`;
     case 'update_node':
       return `Edit ${t(op.id)}`;
     case 'move_node':
@@ -109,6 +110,35 @@ async function pending(t: TxCtx, id: string): Promise<Row> {
   return r;
 }
 
+export async function proposeSuggestionTx(
+  t: TxCtx,
+  input: { op: unknown; reason: string; sourceRef?: string | null; title?: string; importExcerptId?: string },
+): Promise<Suggestion> {
+  const op = parseInput(suggestionOp, input.op);
+  const [r] = await t.tx
+    .insert(suggestions)
+    .values({
+      opJson: op,
+      title: input.title ?? (await describeOp(t.tx, op)),
+      reason: input.reason,
+      sourceRef: input.sourceRef ?? null,
+      importExcerptId: input.importExcerptId,
+      createdBy: t.actor,
+      createdAt: t.now,
+    })
+    .returning();
+  const s = await out(t.tx, r!);
+  t.events.push({ type: 'suggestion', op: 'created', suggestion: s });
+  return s;
+}
+
+export async function findImportHome(x: Exec, title: string) {
+  const [home] = await x.select({ id: nodes.id }).from(nodes).where(and(
+    eq(nodes.kind, 'area'), isNull(nodes.deletedAt), sql`lower(${nodes.title}) = lower(${title}::text)`,
+  )).orderBy(asc(nodes.createdAt), asc(nodes.id)).limit(1);
+  return home;
+}
+
 export function suggestionService(ctx: Ctx) {
   return {
     list: (state?: string) => listSuggestions(ctx.db, state),
@@ -117,29 +147,18 @@ export function suggestionService(ctx: Ctx) {
     propose: (
       input: { op: unknown; reason: string; sourceRef?: string | null; title?: string },
       actor: string,
-    ): Promise<Suggestion> =>
-      transact(ctx, actor, async (t) => {
-        const op = parseInput(suggestionOp, input.op);
-        const [r] = await t.tx
-          .insert(suggestions)
-          .values({
-            opJson: op,
-            title: input.title ?? (await describeOp(t.tx, op)),
-            reason: input.reason,
-            sourceRef: input.sourceRef ?? null,
-            createdBy: actor,
-            createdAt: t.now,
-          })
-          .returning();
-        const s = await out(t.tx, r!);
-        t.events.push({ type: 'suggestion', op: 'created', suggestion: s });
-        return s;
-      }),
+    ): Promise<Suggestion> => transact(ctx, actor, (t) => proposeSuggestionTx(t, input)),
 
     approve: (id: string, actor = 'you'): Promise<SuggestionResult> =>
       transact(ctx, actor, async (t) => {
         const row = await pending(t, id);
-        const op = row.opJson as SuggestionOp;
+        let op = row.opJson as SuggestionOp;
+        if (row.importExcerptId && op.op === 'create_node' && op.node.home?.kind === 'area') {
+          // Several proposals can seed the same area. The first approval creates it and the others reuse it.
+          await t.tx.execute(sql`SELECT pg_advisory_xact_lock(7266007)`);
+          const home = await findImportHome(t.tx, op.node.home.title);
+          if (home) op = { ...op, node: { ...op.node, home: undefined, parentId: home.id } };
+        }
         const { activityId, ids } = await applyOpTx(t, op);
         const focus = await focusOf(t, op, ids);
         const [u] = await t.tx

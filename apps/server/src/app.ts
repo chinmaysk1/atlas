@@ -16,6 +16,7 @@ import { fileRoutes } from './routes/files';
 import { agentFileRoute } from './routes/agent-files';
 import { createExtractor } from './files/extract';
 import { tokenRoutes } from './routes/tokens';
+import { importRoutes } from './routes/imports';
 import { mcpHandler } from './mcp/http';
 import { errorHandler, type Guards } from './routes/register';
 import type { Env } from './types';
@@ -268,6 +269,7 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
   eventRoutes(api, guards, svc.bus);
   accountRoutes(api, guards, db, config, cookieName);
   tokenRoutes(api, guards, svc, config);
+  importRoutes(api, guards, svc, db, clientIp);
 
   api.onError(errorHandler);
   api.notFound((c) => c.json({ error: 'not_found' }, 404));

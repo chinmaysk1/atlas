@@ -33,6 +33,7 @@ export function mcpHandler(deps: { db: Db; svc: Services; config: Config; client
       c.header('WWW-Authenticate', 'Bearer realm="atlas"');
       return c.json({ error: 'unauthorized', message: 'Send Authorization: Bearer <token>' }, 401);
     }
+    if (who.scope === 'import') return c.json({ error: 'forbidden' }, 403);
     const server = createMcpServer(svc, who, { assetsDir });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

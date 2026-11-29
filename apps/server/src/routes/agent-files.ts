@@ -24,6 +24,7 @@ export function agentFileRoute(deps: { db: Db; svc: Services; config: Config; cl
       c.header('WWW-Authenticate', 'Bearer realm="atlas"');
       return c.json({ error: 'unauthorized', message: 'Send Authorization: Bearer <token>' }, 401);
     }
+    if (who.scope === 'import') return c.json({ error: 'forbidden' }, 403);
     const id = c.req.param('id') ?? '';
     if (!/^[0-9a-f-]{36}$/.test(id)) return c.json({ error: 'not_found' }, 404);
     const row = await svc.attachments.getStored(id).catch(() => null);
