@@ -1083,7 +1083,7 @@ export class World {
     if (id === this.hovered) return;
     this.hovered = id;
     this.labels.hovered = id;
-    // a place can be dragged to move it (district zoom and closer)
+    // a place can be dragged to move it (district zoom and closer); areas/districts drag by their landmark or label
     this.opts.canvas.style.cursor = id ? (this.level !== 'region' && this.placed.get(id)?.e.kind === 'place' ? 'grab' : 'pointer') : '';
     if (id) {
       const p = this.placed.get(id)!;

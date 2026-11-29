@@ -21,7 +21,9 @@ import { Ui4Overlays } from './ui4/Overlays';
 import { applyIsland, useLook } from './ui4/look';
 import { focusItem } from './ui4/focus';
 import { Picker } from './ui6/Picker';
-import { setPlaceActions } from './ui6/actions';
+import { UndoBar } from './ui6/UndoBar';
+import { placeMenuAt, setPlaceActions } from './ui6/actions';
+import { openMenu } from './ui4/overlay';
 import { useLast, usePresence } from './ui4/presence';
 import { installZoomGestures } from './drag/gestures';
 import './map.css';
@@ -272,7 +274,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       if (e.pointerType !== 'touch') pointer.current = { x: e.clientX, y: e.clientY };
     };
     const down = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement).closest?.('.peek')) setPeek(null);
+      if (!(e.target as HTMLElement).closest?.('.peek, .lbl-more')) setPeek(null);
     };
     addEventListener('pointermove', move);
     addEventListener('pointerdown', down);
@@ -288,7 +290,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     const f = (e: MouseEvent) => {
       const el = (e.target as HTMLElement).closest?.('.lbl.area, .lbl.district, .lbl.place') as HTMLElement | null;
       const id = el?.dataset.id;
-      if (!id) return;
+      if (!id || (e.target as HTMLElement).closest('.lbl-more')) return;
       if (peekRef.current !== id) {
         e.stopPropagation();
         setPeek(id);
@@ -299,6 +301,27 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   }, [phone]);
   const peekRef = useRef(peek);
   peekRef.current = peek;
+  // UI6 #4: the label ⋯ button opens the same menu as right-click; phone: the tapped label shows its ⋯
+  useEffect(() => {
+    const ov = overlayRef.current;
+    if (!ov) return;
+    const f = (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement).closest?.<HTMLElement>('.lbl-more');
+      const id = btn?.closest<HTMLElement>('.lbl')?.dataset.id;
+      if (!btn || !id || !getState().places[id]) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const r = btn.getBoundingClientRect();
+      openMenu(r.left, r.bottom + 4, placeMenuAt(id, r.left, r.bottom, btn), getState().places[id]!.name);
+    };
+    ov.addEventListener('click', f, true);
+    return () => ov.removeEventListener('click', f, true);
+  }, []);
+  useEffect(() => {
+    if (!phone) return;
+    document.querySelectorAll('.lbl.opts').forEach((el) => el.classList.remove('opts'));
+    if (peek) document.querySelector(`.lbl[data-id="${peek}"]`)?.classList.add('opts');
+  }, [peek, phone]);
 
   const sheetInfo = selected ? placeInfo(st, selected) : null;
   const sheetOpen = view === 'sheet' && !!sheetInfo;
@@ -324,7 +347,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   // UI6 #4: label ⋯ / right-click menus reach the map's own actions
   useEffect(() => {
     setPlaceActions({
-      move: phone ? null : startMove,
+      move: startMove,
       add: (id, x, y) => setQuick({ mode: 'item', target: id, ground: null, x, y }),
     });
   }, [phone, startMove]);
@@ -478,6 +501,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       <Toasts />
       <Ui4Overlays />
       <Picker />
+      <UndoBar />
       <div className="zoom">
         <button className="glass compass" aria-label="Reset to north" title="Reset to north" onClick={() => worldRef.current?.resetNorth()}>
           <span ref={compassRef} className="needle">

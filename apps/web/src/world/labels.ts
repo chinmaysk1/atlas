@@ -71,6 +71,19 @@ export class Labels {
       name.textContent = d.text;
       el.appendChild(name);
       if (d.text.length > 24) el.title = d.text;
+      if (d.clickable) {
+        // UI6 #4: every label shows a ⋯ options button on hover (phone: after a tap), so nothing is right-click-only
+        el.title = `${d.text}
+Click to go there · drag to move · ⋯ for options`;
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'lbl-more';
+        more.setAttribute('aria-label', `Options for ${d.text}`);
+        more.title = 'Options: add, rename, move, connect, delete';
+        more.innerHTML = '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.4" cy="8" r="1.35"/><circle cx="8" cy="8" r="1.35"/><circle cx="12.6" cy="8" r="1.35"/></svg>';
+        more.addEventListener('pointerdown', (e) => e.stopPropagation());
+        el.appendChild(more);
+      }
       if (d.sub) {
         const sub = document.createElement('small');
         sub.textContent = d.sub;

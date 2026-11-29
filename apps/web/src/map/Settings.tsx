@@ -139,6 +139,36 @@ function Password() {
   );
 }
 
+/** UI6 #4: every shortcut, listed (each also has a visible button or menu item). */
+const KEYS: [string, string, string][] = [
+  ['Undo', 'Ctrl+Z', 'or the ↶ button'],
+  ['Redo', 'Ctrl+Y · Ctrl+Shift+Z', 'or the ↷ button'],
+  ['Rename the focused row', 'F2', 'or its pencil'],
+  ['Delete the focused row', 'Del', 'or its trash can'],
+  ['Open the focused row', 'Enter', 'or click it'],
+  ['Close, cancel, go back', 'Esc', 'or ✕'],
+  ['Zoom', 'Ctrl+scroll · pinch', 'or + / −'],
+];
+function Shortcuts() {
+  return (
+    <>
+      <div className="pp-h">Shortcuts</div>
+      <dl className="ui6-keys" aria-label="Keyboard shortcuts">
+        {KEYS.map(([what, keys, alt]) => (
+          <div key={what} className="ui6-key" title={alt}>
+            <dt>{what}</dt>
+            <dd>
+              {keys.split(' · ').map((k) => (
+                <kbd key={k}>{k}</kbd>
+              ))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
 export function SettingsButton(props: {
   style: { palette: PaletteId; accents: Accents };
   /** Unused since UI4 (Theme and Island style live in ui4/Appearance.tsx). */
@@ -184,12 +214,13 @@ export function SettingsButton(props: {
         <div className="seg two pp-seg" role="tablist" aria-label="Place view">
           <span className="thumb" style={{ transform: `translateX(${props.placeView === 'cards' ? 0 : 100}%)` }} />
           <button role="tab" aria-selected={props.placeView === 'cards'} onClick={() => props.setPlaceView('cards')}>
-            In-map cards
+            In-map sheets
           </button>
           <button role="tab" aria-selected={props.placeView === 'sheet'} onClick={() => props.setPlaceView('sheet')}>
             Side sheet
           </button>
         </div>
+        <Shortcuts />
         <div className="pp-sep" />
         <div className="pp-account">
           <span className="t">Signed in as {props.username}</span>

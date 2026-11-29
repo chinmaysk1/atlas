@@ -319,7 +319,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
           onClick={(e) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
             const el = e.currentTarget;
-            openMenu(r.left, r.bottom + 4, placeMenuItems(id, { rename: () => renameAtSheet(id), move: !phone ? () => onMove(id) : undefined, add: () => (onAdd ? onAdd(id) : setAdding(true)), connect: () => pickerAt('connect', id, el) }), p.name);
+            openMenu(r.left, r.bottom + 4, placeMenuItems(id, { rename: () => renameAtSheet(id), move: () => onMove(id), add: () => (onAdd ? onAdd(id) : setAdding(true)), connect: () => pickerAt('connect', id, el) }), p.name);
           }}
         >
           <Icon4.more />
@@ -497,7 +497,7 @@ function hudRects(phone: boolean): Rect[] {
   if (hudCache?.key === key) return hudCache.rects;
   const rects: Rect[] = [];
   if (phone) {
-    for (const sel of ['.settings > .sq', '.zoom']) {
+    for (const sel of ['.settings > .sq', '.zoom', '.undo-bar']) {
       const r = document.querySelector(sel)?.getBoundingClientRect();
       if (r && r.width) rects.push([r.left - 8, r.top - 8, r.right + 8, r.bottom + 8]);
     }
