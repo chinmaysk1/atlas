@@ -69,3 +69,28 @@ All five items done and verified (commits 0348a28 #8, 634d3d7 #9, 81a5b9c #10, 1
 - Closing a card still shows one ~120 ms frame (GPU raster when its sheet shows again), not main-thread work.
 - The merged `apps/web/scripts/ui4-world-shots.mjs` (ui4-world's, in progress) has 3 lint errors; `pnpm lint` is clean otherwise.
 - Phone: no right-click, so area/district rename/delete on phone only exists where a sheet shows (places, districts/areas holding items).
+
+## UI4-models
+Branch `ui4-models` (from `ui4-world` at 0d467c5). Brief: `docs/UI4-BRIEF.md` "Follow-up: model style" ("literal hero, bold colors").
+
+### Resume point
+Steps 1-6 done and committed (f818383, b3c24e2, 34e8893, ea29718). Not pushed, not deployed. Next (overseer): merge, deploy, re-queue "Casino runs" (+ others) and run `atlas-runner run assets --force`; look at the real agent's preview and tune the prompt/thresholds from what it actually builds.
+
+### What changed
+- **Signature materials** (`packages/world/materials.json`, `kit/lib/materials.ts` `SIGNATURE_NAMES`, CONTRACT.md): `sig-red #d92d2a`, `sig-black #1f2227`, `sig-green #1f9d55`, `sig-gold #f0b429`, `sig-blue #1f6fe0`, `sig-orange #f57c1f`, `sig-pink #f06aa8`, `sig-purple #7a4fd6`, `neon #ff2e93` (Day values; Golden warms, Dusk/Night deepen, same hue; neon emissive 0.25 golden / 0.9 dusk / 2.4 night). Every island style picks one of the four model palettes, so all six presets (and Custom) get them; island overrides never touch them. Web test `apps/web/src/world/palettes.test.ts` (all styles define all nine, hue within 14 deg of Day, Night darker, only neon glows). The preview renderer gives `neon` a small emissive.
+- **STYLE.md**: section 0 "Signature element" (rules + examples: casino, coffee, music, gym, garden, car, books, ramen), signature palette table, section 7 canonical build scale, section 8 is now 12 items (1 = a stranger would guess the name, 2 = signature element explicit).
+- **Check** (`asset/check.ts`): signature share of the built surface (not ground/plants) must be 8-35% (fail below with "no signature element" + the share; warn below 12%; fail above 35%). The neutral rule (white/offwhite/glass/roof >= 70%, warn < 80%) is now measured on built surface minus the signature. Draw calls limit 14 -> 18 (a hero adds 2-5 materials). Other limits unchanged.
+- **Canonical size**: `CANON.maxSide = 64` (pad 40-60 m) always; `footprintM` only classifies (>= 150 = area landmark: may be a small campus/ensemble, warned below ~35 m; else a place, warned below ~19 m). Old jobs without it default to 80 (place). Job prompt says "build at the canonical scale"; the failure text names it. `job.json` still carries `footprintM`.
+- **Prompt**: leads with recognisability + signature rules; Tools section untouched; `{{spot}}`, canonical size; `example-casino.ts` copied next to `example-model.ts`; self-review now 12 items (`SELF_REVIEW_ITEMS`).
+- **Fixtures** (`apps/agent-runner/fixtures/`): `casino/model.ts` (giant tilted roulette wheel: red/black pockets, green zero, gold rim/hub, white hall) and the ramen kitchen now with a giant red ramen bowl (gold noodles, no accent).
+
+### Calibration
+- Test casino: 11.9k tris, 14 draw calls, signature 28% of the built surface, building neutral 100%, passes. Ramen: 14%, passes (16 draw calls). Plain white hall: fails "no signature element: the model has no sig-* or neon material"; accent-only fails the same way; one tiny red drum fails with the share; a fully red building fails at > 35%.
+- Kit pieces (not subject to the signature rule; checked for calibration only): library, shop-front, pit-garage, grandstand pass everything but the signature rule, as intended; the ring/Cal Poly campus, market hall, stadium fail on size (they are map-scale landmarks).
+- Previews: `docs/private/ui4/models/casino-roulette-test.png`, `ramen-bowl-test.png`.
+
+### Known gaps
+- Real agent runs are untested (the prompt is only exercised by the fake CLI). The share is measured on surface area including hidden faces, so a flat disc hero counts less than its look: tune from real runs.
+- The check cannot tell that the hero is literal (a red box passes); that is the agent's self-review item 1/2.
+- No Night preview in the runner renderer; neon glow is only seen in the web world.
+- Models were not looked at in the web world at Night/other island styles (palette test only).
