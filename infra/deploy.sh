@@ -18,9 +18,31 @@ remote() { ssh "${SSH_OPTS[@]}" "$ATLAS_SSH" "$@"; }
 
 echo "==> Uploading source"
 remote 'mkdir -p ~/atlas'
-tar czf - --exclude=node_modules --exclude=.git --exclude=docs/private --exclude=dist \
-  --exclude=infra/.env --exclude=.work --exclude=test-results --exclude=playwright-report . \
-  | remote 'tar xzf - -C ~/atlas'
+EXCLUDES=(--exclude=node_modules --exclude=.git --exclude=docs/private --exclude=dist
+  --exclude=infra/.env --exclude=.work --exclude=test-results --exclude=playwright-report)
+tar czf - "${EXCLUDES[@]}" . | remote 'tar xzf - -C ~/atlas'
+
+# Unpacking never deletes, so a file removed from the source would stay on the server and still be built
+# (UI6 deleted PlaceCard.tsx; the stale copy broke the image build). Remove source files the upload no longer has.
+# Only apps/ packages/ e2e/ infra/ are touched; .env files, node_modules, dist and .work are never removed.
+echo "==> Removing files the source no longer has"
+tar cf - "${EXCLUDES[@]}" . | tar tf - | grep -v '/$' | sed 's#^\./##' | grep -E '^(apps|packages|e2e|infra)/' \
+  | remote 'cat > /tmp/atlas-sent.txt'
+remote 'bash -s' <<'REMOTE'
+set -euo pipefail
+cd ~/atlas
+sent=$(wc -l < /tmp/atlas-sent.txt)
+if [ "$sent" -lt 100 ]; then echo "  file list has only $sent entries: skipping cleanup"; exit 0; fi
+find apps packages e2e infra -type f -not -path '*/node_modules/*' -not -path '*/dist/*' -not -path '*/.work/*' \
+  -not -path '*/test-results/*' -not -name '.env' -not -name '.env.*' | LC_ALL=C sort > /tmp/atlas-present.txt
+LC_ALL=C sort -u /tmp/atlas-sent.txt | LC_ALL=C comm -23 /tmp/atlas-present.txt - > /tmp/atlas-stale.txt
+n=$(wc -l < /tmp/atlas-stale.txt)
+if [ "$n" -gt 0 ]; then
+  echo "  removing $n stale files:"; head -5 /tmp/atlas-stale.txt | sed 's/^/    /'
+  tr '\n' '\0' < /tmp/atlas-stale.txt | xargs -0 rm -f
+fi
+rm -f /tmp/atlas-sent.txt /tmp/atlas-present.txt /tmp/atlas-stale.txt
+REMOTE
 
 echo "==> Configuring"
 remote "SITE_ADDRESS='$SITE_ADDRESS' SITE_PORT='${SITE_PORT:-}' ACME_CA='${ACME_CA:-}' ACME_PROFILE='${ACME_PROFILE:-}' bash -s" <<'REMOTE'
