@@ -33,6 +33,7 @@ The world stays interactive, but the main job is tracking notes and tasks, and t
 - **Landmarks keep a fixed size at every zoom** (the zoom-out exaggeration is removed). Instead, size follows content in gentle steps: normal up to ~5 items, growing in a few visible steps to at most ~2x at 50+ items.
 
 ## 1c. UI round 4 (user, 2026-11-28). OVERRIDES §1b, §1a and §1 where they conflict. Details: `docs/UI4-BRIEF.md`.
+- **APPROVED 2026-11-28 16:22.** Favorite island style: Night. Follow-ups (UI round 5, `docs/UI5-BRIEF.md`): Ctrl+Z/Ctrl+Y undo/redo stack; open cards always above world labels, no wrapped/overflowing text.
 - Links: **always-on soft arcs** between linked places at every zoom (faded; brighter for selected/hovered). Replaces "arcs only for the selected place".
 - Drag-to-link shows off-screen places as edge chips during the drag (no zoom change); places move by press-and-drag.
 - Sizes: **same base per level + content** (all area landmarks share one base, places smaller, up to ~2x with content; agent models normalized to the level's footprint).
