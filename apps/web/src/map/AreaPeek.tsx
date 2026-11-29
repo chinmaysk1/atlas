@@ -2,7 +2,7 @@
 // On phone, the first tap on a label shows this; tapping the card zooms in.
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { Icon } from './icons';
-import { safeRect } from './PlaceCard';
+import { safeRect } from './scene';
 import { placeName, placesUnder, useStore } from './store';
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));

@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { World } from '../../world/World';
 import { Icon } from '../icons';
-import { safeRect } from '../PlaceCard';
+import { safeRect } from '../scene';
 import { getState, placeName, useStore } from '../store';
 
 export interface LinkDrag {

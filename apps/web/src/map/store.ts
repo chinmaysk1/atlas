@@ -501,7 +501,9 @@ const kindWord = (k: NodeKind) => (k === 'task' ? 'task' : k === 'place' ? 'plac
 
 /* ------------------------------------------------------------------ raw writes (optimistic, not recorded) */
 
-function rawPatch(id: string, patch: { title?: string; bodyMd?: string; status?: 'open' | 'done' | 'archived' | null }) {
+type ItemPatch = { title?: string; bodyMd?: string; status?: 'open' | 'done' | 'archived' | null; dueAt?: string | null };
+
+function rawPatch(id: string, patch: ItemPatch) {
   const cur = state.nodes[id];
   if (!cur) {
     send({ opId: opId(), op: 'update_node', id, patch });
@@ -653,22 +655,25 @@ export function createItemWithLinks(input: { placeId: string; kind: NodeKind; ti
   });
 }
 
-export function patchItem(id: string, patch: { title?: string; bodyMd?: string; status?: 'open' | 'done' | 'archived' | null }) {
+export function patchItem(id: string, patch: ItemPatch) {
   const cur = state.nodes[id];
   if (!cur) return;
   const before: typeof patch = {};
   if (patch.title !== undefined) before.title = cur.title;
   if (patch.bodyMd !== undefined) before.bodyMd = cur.bodyMd;
   if (patch.status !== undefined) before.status = cur.status as typeof patch.status;
+  if (patch.dueAt !== undefined) before.dueAt = cur.dueAt;
   rawPatch(id, patch);
   const label =
     patch.status !== undefined && patch.title === undefined && patch.bodyMd === undefined
       ? `mark ${q(cur.title)} ${patch.status === 'done' ? 'done' : 'open'}`
-      : patch.bodyMd === undefined
+      : patch.dueAt !== undefined && patch.title === undefined && patch.bodyMd === undefined
+        ? `${patch.dueAt ? 'set' : 'clear'} the due date of ${q(cur.title)}`
+        : patch.bodyMd === undefined
         ? `rename ${cur.title}`
         : `edit ${q(patch.title ?? cur.title)}`;
   // typing in a note autosaves every pause; a run of those is one "edit"
-  const key = patch.status === undefined ? `edit:${id}` : undefined;
+  const key = patch.status === undefined && patch.dueAt === undefined ? `edit:${id}` : undefined;
   record({ label, key, undo: () => rawPatch(id, before), redo: () => rawPatch(id, patch) });
 }
 
@@ -975,3 +980,29 @@ export function removeNode(id: string) {
   });
   undoToast(`Deleted ${q(p.name)}${extra ? ` and ${extra} ${extra === 1 ? 'place' : 'places'} in it` : ''}`, e);
 }
+
+/* ------------------------------------------------------------------ UI6-web: note sheet + landmark moves (kept in one block for merges) */
+
+function rawMoveItem(id: string, parentId: string) {
+  const cur = state.nodes[id];
+  if (cur) {
+    // the item leaves its old place's list at once; its pin follows only if the new place is a place
+    set((s) => putNode({ ...s, pins: Object.fromEntries(Object.entries(s.pins).filter(([k]) => k !== id)) }, { ...cur, parentId, updatedAt: now() }, true));
+  }
+  send({ opId: opId(), op: 'move_node', id, move: { parentId } });
+  scheduleRefresh(500);
+}
+
+/** Moves a note or task to another place (the note sheet's ⋯ > Move). Undo puts it back. */
+export function moveItem(id: string, parentId: string) {
+  const cur = state.nodes[id];
+  if (!cur || !cur.parentId || cur.parentId === parentId) return;
+  const from = cur.parentId;
+  void ensureLoaded(parentId);
+  rawMoveItem(id, parentId);
+  const e = record({ label: `move ${q(cur.title)} to ${placeName(parentId)}`, undo: () => rawMoveItem(id, from), redo: () => rawMoveItem(id, parentId) });
+  undoToast(`Moved ${q(cur.title)} to ${placeName(parentId)}`, e);
+}
+
+/** "Note", "Task", "Decision"... for a kind. */
+export const kindLabel = (n: Pick<Node, 'kind'>) => n.kind.charAt(0).toUpperCase() + n.kind.slice(1);

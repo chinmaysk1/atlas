@@ -7,7 +7,7 @@ import { World } from '../world/World';
 import { Icon } from './icons';
 import { SearchBar, type Added } from './SearchBar';
 import { AreaPeek } from './AreaPeek';
-import { PinLinks, PinPreview, PlaceCard, type CardTarget } from './PlaceCard';
+import { PinLinks, PinPreview } from './scene';
 import { SettingsButton, type PlaceView } from './Settings';
 import { ensureLoaded, getState, isPlaceKind, movePlace, placeInfo, placeName, redo, toast, undo, updateSettings, useStore } from './store';
 import { historyKey, isTyping } from './history';
@@ -20,6 +20,8 @@ import { CloseX } from './ui4/CloseX';
 import { Ui4Overlays } from './ui4/Overlays';
 import { applyIsland, useLook } from './ui4/look';
 import { focusItem } from './ui4/focus';
+import { Picker } from './ui6/Picker';
+import { setPlaceActions } from './ui6/actions';
 import { useLast, usePresence } from './ui4/presence';
 import { installZoomGestures } from './drag/gestures';
 import './map.css';
@@ -30,6 +32,7 @@ import './p3.css';
 import './ui4-world.css';
 import './ui4-panels.css';
 import './ui5.css';
+import './ui6.css';
 
 interface Style {
   palette: PaletteId;
@@ -75,7 +78,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   const look = useLook(st.settings);
   const viewRef = useRef(view);
   viewRef.current = view;
-  const [card, setCard] = useState<CardTarget | null>(null);
+  // UI6: the note open in the note sheet (beside its place's in-map sheet); the place card is gone
+  const [note, setNote] = useState<{ placeId: string; itemId: string } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [peek, setPeek] = useState<string | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
@@ -103,7 +107,6 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       w.on('select', (id) => {
         setSelected(id);
         setNoteId(null);
-        setCard(null);
         if (id) {
           setDetent('half');
           void ensureLoaded(id);
@@ -112,7 +115,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       w.on('pin', ({ pinId, placeId }) => {
         void ensureLoaded(placeId);
         if (viewRef.current === 'cards') {
-          setCard({ placeId, itemId: pinId });
+          setQuick(null);
+          setNote({ placeId, itemId: pinId });
           return;
         }
         const pin = getState().pins[pinId];
@@ -249,13 +253,11 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   }, [style, ready, look]);
 
   useEffect(() => {
-    setCard(null);
+    setNote(null);
   }, [view]);
-  // a card belongs to the place scene
-  const prevLevel = useRef(level);
+  // the note sheet sits beside an in-map sheet; there are none at island zoom
   useEffect(() => {
-    if (prevLevel.current === 'place' && level !== 'place') setCard(null);
-    prevLevel.current = level;
+    if (level === 'region') setNote(null);
   }, [level]);
 
   // area hover at island zoom -> snippet card (after a short pause, so panning doesn't flicker); closer in, sheets show everything
@@ -300,22 +302,32 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
 
   const sheetInfo = selected ? placeInfo(st, selected) : null;
   const sheetOpen = view === 'sheet' && !!sheetInfo;
-  const cardOpen = view === 'cards' && !!card && (card.fromSheet ? level !== 'region' : level === 'place' && card.placeId === selected);
+  const noteOpen = view === 'cards' && !!note && level !== 'region';
   useEffect(() => {
     worldRef.current?.setInsets(sheetOpen ? (phone ? { left: 0, bottom: Math.min(sheetH, innerHeight * 0.5) } : { left: 356, bottom: 0 }) : { left: 0, bottom: 0 });
   }, [sheetOpen, phone, sheetH]);
 
-  const closeCard = useCallback(() => setCard(null), []);
-  // UI4 #7: the card and the quick box animate out too
-  const cardP = usePresence(cardOpen && !!card);
-  const lastCard = useLast(cardOpen ? card : null);
+  const closeNote = useCallback(() => setNote(null), []);
+  // UI4 #7: the quick box animates out too
   const quickP = usePresence(!!quick);
   const lastQuick = useLast(quick);
   const closeQuick = useCallback(() => setQuick(null), []);
-  const openFromSheet = useCallback((placeId: string, itemId: string) => {
+  const openNote = useCallback((placeId: string, itemId: string) => {
     setQuick(null);
-    setCard({ placeId, itemId, fromSheet: true });
+    setNote({ placeId, itemId });
   }, []);
+  const startMove = useCallback((id: string) => {
+    setQuick(null);
+    setNote(null);
+    setMoving(id);
+  }, []);
+  // UI6 #4: label ⋯ / right-click menus reach the map's own actions
+  useEffect(() => {
+    setPlaceActions({
+      move: phone ? null : startMove,
+      add: (id, x, y) => setQuick({ mode: 'item', target: id, ground: null, x, y }),
+    });
+  }, [phone, startMove]);
 
   // a tap on the map: on a thing -> add to it; on open land -> make something new there; drag pans (the camera's job)
   tapRef.current = (t: TapInfo) => {
@@ -345,16 +357,21 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   }, []);
 
   const highlight = useCallback((id: string | null) => worldRef.current?.highlight(id), []);
-  /** Opens a search result or a freshly added thought: fly to its place, then show its card. */
+  /** Opens a search result or a freshly added thought: fly to its place (district view), then open its note sheet. */
   const openResult = useCallback(
     (r: Pick<SearchResult, 'id' | 'kind' | 'placeId'>) => {
       if (isPlaceKind(r.kind)) return go(r.id);
       if (!r.placeId) return;
       void ensureLoaded(r.placeId);
+      if (viewRef.current === 'cards') {
+        setQuick(null);
+        setNote({ placeId: r.placeId, itemId: r.id });
+        focusItem(worldRef.current, r.placeId, r.id);
+        return;
+      }
       go(r.placeId);
       setTab(r.kind === 'task' ? 'tasks' : 'notes');
       setNoteId(r.kind === 'task' ? null : r.id);
-      if (viewRef.current === 'cards') setTimeout(() => setCard({ placeId: r.placeId!, itemId: r.id }), 0);
     },
     [go],
   );
@@ -403,17 +420,17 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       if (e.key !== 'Escape') return;
       if (quick) return setQuick(null);
       if (moving) return setMoving(null);
-      if (card) return setCard(null);
+      if (note && view === 'cards') return setNote(null);
       if ((e.target as HTMLElement).tagName === 'INPUT') return;
       if (noteId) setNoteId(null);
       else if (back) back.act();
     };
     addEventListener('keydown', f);
     return () => removeEventListener('keydown', f);
-  }, [noteId, back, card, quick, moving]);
+  }, [noteId, back, note, quick, moving, view]);
 
   return (
-    <div ref={rootRef} className={`map${look.dark ? ' dark' : ''}${look.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${cardOpen ? ' card-open' : ''}`} data-palette={look.base} data-theme={look.dark ? 'dark' : 'light'} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined} data-dragging={dragging ? '1' : undefined}>
+    <div ref={rootRef} className={`map${look.dark ? ' dark' : ''}${look.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${noteOpen ? ' note-open' : ''}`} data-palette={look.base} data-theme={look.dark ? 'dark' : 'light'} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined} data-dragging={dragging ? '1' : undefined}>
       <canvas ref={canvasRef} className="map-canvas" aria-label="Map" />
       <div ref={overlayRef} className="labels" />
       <SearchBar onPick={openResult} onAdded={(a: Added) => (a.grew ? showGrowth(a.placeId) : openResult({ id: a.nodeId, kind: 'note', placeId: a.placeId }))} onHighlight={highlight} />
@@ -439,10 +456,9 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
           onHeight={setSheetH}
         />
       )}
-      <Sheets world={worldRef.current} level={level} phone={phone} ready={ready} skip={cardOpen && card ? card.placeId : null} onOpen={openFromSheet} onMove={(id) => (setQuick(null), setMoving(id))} />
+      <Sheets world={worldRef.current} level={level} phone={phone} ready={ready} note={noteOpen ? note : null} onOpen={openNote} onCloseNote={closeNote} onMove={startMove} />
       {level === 'place' && <PinLinks />}
       <PinPreview enabled={view === 'cards' && level === 'place' && !phone} />
-      {cardP.mounted && lastCard && <PlaceCard target={lastCard} state={cardP.state} world={worldRef.current} phone={phone} onClose={closeCard} onFocus={(itemId) => setCard((c) => (c ? { ...c, itemId } : c))} />}
       {quickP.mounted && lastQuick && <QuickAdd q={lastQuick} state={quickP.state} world={worldRef.current} phone={phone} onClose={closeQuick} />}
       {dragging && (
         <div className={`move-hint drag-hint glass-strong${dragging.ok ? '' : ' bad'}`} role="status">
@@ -456,10 +472,11 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
           <CloseX label="Cancel move" onClick={() => setMoving(null)} />
         </div>
       )}
-      {peek && !cardOpen && <AreaPeek id={peek} phone={phone} pointer={pointer} onGo={() => (setPeek(null), go(peek))} />}
+      {peek && <AreaPeek id={peek} phone={phone} pointer={pointer} onGo={() => (setPeek(null), go(peek))} />}
       <TrayButton onHighlight={highlight} onFocus={(f) => focusItem(worldRef.current, f.placeId, f.itemId)} />
       <Toasts />
       <Ui4Overlays />
+      <Picker />
       <div className="zoom">
         <button className="glass compass" aria-label="Reset to north" title="Reset to north" onClick={() => worldRef.current?.resetNorth()}>
           <span ref={compassRef} className="needle">

@@ -4,7 +4,7 @@
 // The box follows its spot on the ground as the map moves.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { World } from '../world/World';
-import { safeRect } from './PlaceCard';
+import { safeRect } from './scene';
 import { createItem, createPlace, placeName, toast } from './store';
 import { CloseX } from './ui4/CloseX';
 

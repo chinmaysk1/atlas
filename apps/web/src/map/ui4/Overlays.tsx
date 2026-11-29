@@ -1,22 +1,13 @@
 // UI round 4 (#9): menu at the cursor, rename field, delete question. Mounted once by the map screen.
 // Right-click a label (area, district or place) or a sheet's title for Rename / Delete.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Icon } from '../icons';
 import { getState, removeNode, renameNode, useStore } from '../store';
 import { CloseX } from './CloseX';
-import { Icon4 } from './icons';
-import { askDelete, closeConfirm, closeMenu, endRename, openMenu, renameAtLabel, useOverlay, type MenuItem } from './overlay';
+import { closeConfirm, closeMenu, endRename, openMenu, useOverlay } from './overlay';
+import { placeMenuAt } from '../ui6/actions';
 import { useLast, usePresence } from './presence';
 
 const KIND: Record<string, string> = { area: 'area', district: 'district', place: 'place' };
-
-/** Rename / (Move) / Delete for a place, district or area. */
-export function placeMenuItems(id: string, rename: () => void, move?: () => void): MenuItem[] {
-  const items: MenuItem[] = [{ label: 'Rename', icon: <Icon4.pencil />, run: rename }];
-  if (move) items.push({ label: 'Move', icon: <Icon.move />, run: move });
-  items.push({ label: 'Delete', icon: <Icon.trash />, danger: true, run: () => askDelete(id) });
-  return items;
-}
 
 function Menu() {
   const { menu } = useOverlay();
@@ -217,7 +208,7 @@ function useContextMenus() {
       const id = lbl?.dataset.id ?? (head ? head.closest<HTMLElement>('.msheet')?.dataset.place : undefined);
       if (!id || !getState().places[id]) return;
       e.preventDefault();
-      openMenu(e.clientX, e.clientY, placeMenuItems(id, () => renameAtLabel(id)), getState().places[id]!.name);
+      openMenu(e.clientX, e.clientY, placeMenuAt(id, e.clientX, e.clientY, t), getState().places[id]!.name);
     };
     document.addEventListener('contextmenu', f);
     return () => document.removeEventListener('contextmenu', f);

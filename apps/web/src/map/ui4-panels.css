@@ -190,8 +190,7 @@
   width: 8px;
   height: 8px;
 }
-/* card header: More (rename, delete) */
-.pc-menu {
+/* card header: More (rename {
   all: unset;
   flex: none;
   width: 24px;
@@ -201,14 +200,6 @@
   place-items: center;
   color: var(--mute);
   cursor: pointer;
-}
-.pc-menu:hover {
-  background: var(--field);
-  color: var(--fg);
-}
-.pc-menu svg {
-  width: 14px;
-  height: 14px;
 }
 
 /* menu at the cursor */
@@ -554,11 +545,8 @@
 .peek {
   animation: ui4-pop 0.16s var(--ui4-ease);
 }
-.pcard {
-  animation: card-in 0.2s var(--ui4-ease);
-}
+
 .qadd[data-state='closing'],
-.pcard[data-state='closing'],
 .sdrop[data-state='closing'],
 .addcard[data-state='closing'],
 .toast[data-state='closing'] {

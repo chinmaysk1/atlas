@@ -1,18 +1,21 @@
 // Always-on in-map sheets (PLAN §1b): from district zoom in, every place shows a small sheet beside it
 // with ALL its notes and tasks (newest first, checkboxes, scroll inside, "+ Add"). Sheets keep clear of
 // each other and the HUD; a sheet that has no room hides and its name label shows instead. Drag a row
-// onto another row, a sheet's name or a place label to link them. Click a row to open it in the card.
+// onto another row, a sheet's name or a place label to link them. Click a row to open it in the note
+// sheet (UI6), which sits flush against the sheet's free side and follows it.
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from 'react';
 import type { Node } from '@atlas/core/api';
 import { due } from '../data/time';
 import type { World } from '../world/World';
 import type { ZoomLevel } from '../world/types';
 import { Icon } from './icons';
-import { safeRect } from './PlaceCard';
+import { safeRect } from './scene';
+import { NoteSheet } from './NoteSheet';
 import { connectNodes, createItem, ensureLoaded, getState, itemsOf, patchItem, placeName, removeItem, snippet, toast, useStore } from './store';
 import { Icon4 } from './ui4/icons';
 import { openMenu, renameAtSheet } from './ui4/overlay';
-import { placeMenuItems } from './ui4/Overlays';
+import { placeMenuItems } from './ui6/actions';
+import { pickerAt } from './ui6/Picker';
 import { usePulse } from './ui4/focus';
 // ---- ui4-world: drag-to-link (edge chips, Esc cancels) lives in map/drag/linkDrag.tsx
 import { dropTarget, LinkDragLayer, useDragCancel, type LinkDrag as Drag } from './drag/linkDrag';
@@ -25,11 +28,16 @@ interface SheetsProps {
   level: ZoomLevel;
   phone: boolean;
   ready: boolean;
-  /** A place whose card is open (its sheet steps aside). */
-  skip: string | null;
+  /** UI6: the note open in the note sheet, if any. */
+  note: { placeId: string; itemId: string } | null;
   onOpen: (placeId: string, itemId: string) => void;
+  onCloseNote: () => void;
   onMove: (placeId: string) => void;
+  onAdd?: (placeId: string) => void;
+  /** Attachments (UI6) inside the note sheet. */
+  noteExtra?: Parameters<typeof NoteSheet>[0]['extra'];
 }
+
 
 /** Which places get a sheet: every place, plus districts and areas that hold items themselves. */
 function sheetIds(places: ReturnType<typeof getState>['places']): string[] {
@@ -38,13 +46,18 @@ function sheetIds(places: ReturnType<typeof getState>['places']): string[] {
     .map((p) => p.id);
 }
 
-export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: SheetsProps) {
+export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, onMove, onAdd, noteExtra }: SheetsProps) {
   const s = useStore();
   const on = ready && level !== 'region';
   // UI4 #7: the sheet of the place whose card is open stays mounted (hidden), so closing the card doesn't rebuild it
   const ids = useMemo(() => (on ? sheetIds(s.places) : []), [on, s.places]);
-  const skipRef = useRef(skip);
-  skipRef.current = skip;
+  const noteRef = useRef(note);
+  noteRef.current = note;
+  const closeRef = useRef(onCloseNote);
+  closeRef.current = onCloseNote;
+  const noteEl = useRef<HTMLElement | null>(null);
+  // the note closes when its place leaves the screen, but only once it has been shown (a search result flies there first)
+  const noteSeen = useRef<string | null>(null);
   const els = useRef(new Map<string, HTMLElement>());
   // ---- ui4-world perf: sheet sizes come from a ResizeObserver (no layout read per frame) and the
   // per-frame writes skip unchanged values
@@ -82,10 +95,6 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
       for (const id of ids) {
         const el = els.current.get(id);
         if (!el) continue;
-        if (id === skipRef.current) {
-          setVis(el, 'hidden');
-          continue;
-        }
         const a = world.anchorOf(id);
         if (a && a.front && a.shown && a.x > S.l - 20 && a.x < S.r + 20 && a.y > S.t - 10 && a.y < S.b + 10) {
           let z = sizes.current.get(el);
@@ -93,9 +102,12 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
           cand.push({ id, el, ax: a.x, ay: a.y, r: Math.min(a.r, 170), w: z.w, h: z.h });
         } else setVis(el, 'hidden');
       }
-      cand.sort((a, b) => Math.hypot(a.ax - cx, a.ay - cy) - Math.hypot(b.ax - cx, b.ay - cy));
+      const nt = noteRef.current;
+      const ne = noteEl.current;
+      // the place with the open note goes first: it needs room for both sheets
+      cand.sort((a, b) => (a.id === nt?.placeId ? -1 : b.id === nt?.placeId ? 1 : Math.hypot(a.ax - cx, a.ay - cy) - Math.hypot(b.ax - cx, b.ay - cy)));
       // place: nearest the middle first; each takes the first side with room
-      const rects: [number, number, number, number][] = [];
+      const rects: [number, number, number, number][] = [...hudRects(phone)];
       const shown: string[] = [];
       const paths: string[] = [];
       // what stands at each place (its models), as screen circles a sheet keeps clear of
@@ -104,7 +116,34 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
         const nx = Math.min(Math.max(q.x, r[0]!), r[2]!), ny = Math.min(Math.max(q.y, r[1]!), r[3]!);
         return Math.hypot(nx - q.x, ny - q.y) < q.r;
       };
+      let notePlaced = false;
       for (const c of cand) {
+        if (nt && ne && c.id === nt.placeId) {
+          const nz = sizes.current.get(ne) ?? { w: ne.offsetWidth, h: ne.offsetHeight };
+          const at = placeWithNote(c, nz, phone, S, rings, cover, sides.current.get(c.id), rects);
+          if (at) {
+            notePlaced = true;
+            noteSeen.current = nt.itemId;
+            sides.current.set(c.id, at.side);
+            rects.push(at.box);
+            shown.push(c.id);
+            writeTf(c.el, at.sheet.x, at.sheet.y);
+            writeTf(ne, at.note.x, at.note.y);
+            setData(c.el, 'join', phone ? null : at.join);
+            setData(c.el, 'aside', phone ? '1' : null);
+            setData(ne, 'join', phone ? null : at.join === 'r' ? 'l' : 'r');
+            setVis(c.el, 'visible');
+            setVis(ne, 'visible');
+            // leader to the sheet that stays (phone: to the note in its spot)
+            const tx = phone ? at.note.x : at.sheet.x, ty = phone ? at.note.y : at.sheet.y, tw = phone ? nz.w : c.w, th = phone ? nz.h : c.h;
+            const px = Math.min(Math.max(c.ax, tx + 10), tx + tw - 10), py = Math.min(Math.max(c.ay, ty + 12), ty + th - 12);
+            paths.push(`M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}L${px.toFixed(1)} ${py.toFixed(1)}`, `M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}m-3.5 0a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0`);
+            if (!getState().loaded[c.id]) void ensureLoaded(c.id);
+            continue;
+          }
+        }
+        setData(c.el, 'join', null);
+        setData(c.el, 'aside', null);
         const prev = sides.current.get(c.id);
         const order = prev ? [prev, ...SIDES.filter((x) => x !== prev)] : SIDES;
         let hit: { x: number; y: number; side: Side } | null = null;
@@ -133,18 +172,22 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
         sides.current.set(c.id, hit.side);
         rects.push([hit.x - 6, hit.y - 6, hit.x + c.w + 6, hit.y + c.h + 6]);
         shown.push(c.id);
-        const tf = `translate3d(${Math.round(hit.x)}px,${Math.round(hit.y)}px,0)`;
-        if (c.el.dataset.tf !== tf) {
-          c.el.dataset.tf = tf;
-          c.el.style.transform = tf;
-        }
+        writeTf(c.el, hit.x, hit.y);
         setVis(c.el, 'visible');
         // leader: from the place dot to the nearest point of the sheet
         const px = Math.min(Math.max(c.ax, hit.x + 10), hit.x + c.w - 10), py = Math.min(Math.max(c.ay, hit.y + 12), hit.y + c.h - 12);
         paths.push(`M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}L${px.toFixed(1)} ${py.toFixed(1)}`, `M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}m-3.5 0a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0`);
         if (!getState().loaded[c.id]) void ensureLoaded(c.id);
       }
-      world.setLabelHidden(shown, rects);
+      if (ne && !notePlaced) {
+        setVis(ne, 'hidden');
+        // its place left the screen (or has no room at all): the note closes
+        if (nt && noteSeen.current === nt.itemId) {
+          noteSeen.current = null;
+          closeRef.current();
+        }
+      }
+      world.setLabelHidden(shown, rects.slice(hudRects(phone).length));
       const svg = lines.current;
       if (svg) {
         const ps = svg.querySelectorAll('path');
@@ -161,6 +204,15 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
   }, [world, ids, phone]);
 
   if (!ids.length) return null;
+  const bindNote = (el: HTMLElement | null) => {
+    const old = noteEl.current;
+    if (old && old !== el) {
+      ro.unobserve(old);
+      sizes.current.delete(old);
+    }
+    if (el && old !== el) ro.observe(el);
+    noteEl.current = el;
+  };
   return (
     <div className={`sheets${phone ? ' phone' : ''}${drag ? ' linking' : ''}`}>
       <svg ref={lines} className="sh-lines" aria-hidden="true">
@@ -185,10 +237,13 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
           }}
           onOpen={onOpen}
           onMove={onMove}
+          onAdd={onAdd}
+          openItem={note?.placeId === id ? note.itemId : null}
           drag={drag}
           setDrag={setDrag}
         />
       ))}
+      {note && ids.includes(note.placeId) && <NoteSheet key={note.placeId} placeId={note.placeId} itemId={note.itemId} phone={phone} onClose={onCloseNote} bind={bindNote} extra={noteExtra} />}
       {drag?.live && <LinkDragLayer drag={drag} world={world} phone={phone} />}
     </div>
   );
@@ -197,7 +252,7 @@ export function Sheets({ world, level, phone, ready, skip, onOpen, onMove }: She
 // ---------- one sheet ----------
 const ordered = (items: Node[]) => [...items.filter((n) => !(n.kind === 'task' && n.status === 'done')), ...items.filter((n) => n.kind === 'task' && n.status === 'done')];
 
-function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: string; phone: boolean; bind: (el: HTMLElement | null) => void; onOpen: SheetsProps['onOpen']; onMove: SheetsProps['onMove']; drag: Drag | null; setDrag: (d: Drag | null) => void }) {
+function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, setDrag }: { id: string; phone: boolean; bind: (el: HTMLElement | null) => void; onOpen: SheetsProps['onOpen']; onMove: SheetsProps['onMove']; onAdd?: SheetsProps['onAdd']; openItem: string | null; drag: Drag | null; setDrag: (d: Drag | null) => void }) {
   const s = useStore();
   const p = s.places[id];
   const items = ordered(itemsOf(s, id));
@@ -226,7 +281,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
   const down = (e: RPE, item: string) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button.cb, input, .sh-acts')) return;
     touch.current = e.pointerType === 'touch';
-    if (touch.current) return; // touch scrolls the list (a tap opens the row); links on phone go through the card's Connect…
+    if (touch.current) return; // touch scrolls the list (a tap opens the row); links on phone go through the note sheet's Connect…
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     setDrag({ item, place: id, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, live: false, over: null });
   };
@@ -252,18 +307,19 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
       <header className="sh-head" data-target={id}>
         <span className="sh-t">{p.name}</span>
         <span className="sh-m">{meta}</span>
-        {!phone && p.kind === 'place' && (
-          <button className="sh-ib" aria-label={`Move ${p.name}`} title="Move" onClick={() => onMove(id)}>
+        {!phone && (
+          <button className="sh-ib" aria-label={`Move ${p.name}`} title={p.kind === 'place' ? 'Move (or drag the name)' : `Move the whole ${p.kind} (or drag the name)`} onClick={() => onMove(id)}>
             <Icon.move />
           </button>
         )}
         <button
           className="sh-ib"
           aria-label={`More for ${p.name}`}
-          title="Rename, delete"
+          title="Add, rename, move, connect, delete"
           onClick={(e) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-            openMenu(r.left, r.bottom + 4, placeMenuItems(id, () => renameAtSheet(id), !phone && p.kind === 'place' ? () => onMove(id) : undefined), p.name);
+            const el = e.currentTarget;
+            openMenu(r.left, r.bottom + 4, placeMenuItems(id, { rename: () => renameAtSheet(id), move: !phone ? () => onMove(id) : undefined, add: () => (onAdd ? onAdd(id) : setAdding(true)), connect: () => pickerAt('connect', id, el) }), p.name);
           }}
         >
           <Icon4.more />
@@ -279,7 +335,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
           return (
             <div
               key={n.id}
-              className={`sh-row${task ? ' task' : ''}${done ? ' done' : ''}${drag?.over === n.id ? ' over' : ''}${drag?.item === n.id && drag.live ? ' from' : ''}${pulse === n.id ? ' ui4-pulse' : ''}`}
+              className={`sh-row${task ? ' task' : ''}${done ? ' done' : ''}${openItem === n.id ? ' cur' : ''}${drag?.over === n.id ? ' over' : ''}${drag?.item === n.id && drag.live ? ' from' : ''}${pulse === n.id ? ' ui4-pulse' : ''}`}
               data-item={n.id}
               onPointerDown={(e) => down(e, n.id)}
               onPointerMove={move}
@@ -296,7 +352,8 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
               }}
               tabIndex={0}
               role="button"
-              title={n.title}
+              aria-current={openItem === n.id ? 'true' : undefined}
+              title={phone ? n.title : `${n.title}\nClick to open · drag to link · F2 rename · Del delete`}
             >
               {task ? (
                 <button className="cb" aria-label={done ? `Mark “${n.title}” open` : `Mark “${n.title}” done`} onClick={() => patchItem(n.id, { status: done ? 'open' : 'done' })}>
@@ -327,7 +384,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
                 <span className="sh-acts">
                   <button
                     aria-label={`Edit “${n.title}”`}
-                    title="Edit"
+                    title="Rename (F2)"
                     onClick={() => {
                       setEditing(n.id);
                       setEditText(n.title);
@@ -335,7 +392,7 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, drag, setDrag }: { id: st
                   >
                     <Icon4.pencil />
                   </button>
-                  <button aria-label={`Delete “${n.title}”`} title="Delete" onClick={() => removeItem(n.id)}>
+                  <button aria-label={`Delete “${n.title}”`} title="Delete (Del)" onClick={() => removeItem(n.id)}>
                     <Icon.trash />
                   </button>
                 </span>
@@ -428,4 +485,83 @@ function RowEdit({ value, onChange, label, onDone }: { value: string; onChange: 
 /** Writes a sheet's visibility only when it changes (ui4-world perf). */
 function setVis(el: HTMLElement, v: 'hidden' | 'visible') {
   if (el.style.visibility !== v) el.style.visibility = v;
+}
+
+// ---------- UI6: placement helpers ----------
+type Rect = [number, number, number, number];
+
+/** HUD buttons in-map sheets keep clear of (phone: settings bottom-left, zoom bottom-right). Read once per resize. */
+let hudCache: { key: string; rects: Rect[] } | null = null;
+function hudRects(phone: boolean): Rect[] {
+  const key = `${phone}|${innerWidth}x${innerHeight}`;
+  if (hudCache?.key === key) return hudCache.rects;
+  const rects: Rect[] = [];
+  if (phone) {
+    for (const sel of ['.settings > .sq', '.zoom']) {
+      const r = document.querySelector(sel)?.getBoundingClientRect();
+      if (r && r.width) rects.push([r.left - 8, r.top - 8, r.right + 8, r.bottom + 8]);
+    }
+  }
+  // only cache once the HUD is laid out
+  if (!phone || rects.length) hudCache = { key, rects };
+  return rects;
+}
+
+interface Cand {
+  ax: number;
+  ay: number;
+  r: number;
+  w: number;
+  h: number;
+}
+/**
+ * Where a place's sheet and its open note sheet go together: the pair as one box, the note on the
+ * sheet's free side (right preferred, left if no room). Phone: the note takes the sheet's spot.
+ */
+function placeWithNote(
+  c: Cand,
+  nz: { w: number; h: number },
+  phone: boolean,
+  S: { l: number; t: number; r: number; b: number },
+  rings: { x: number; y: number; r: number }[],
+  cover: (r: number[], q: { x: number; y: number; r: number }) => boolean,
+  prev: Side | undefined,
+  hud: Rect[],
+): { side: Side; box: Rect; sheet: { x: number; y: number }; note: { x: number; y: number }; join: 'r' | 'l' } | null {
+  const W = phone ? nz.w : c.w + nz.w, H = phone ? nz.h : Math.max(c.h, nz.h);
+  const order = prev ? [prev, ...SIDES.filter((x) => x !== prev)] : SIDES;
+  for (const pass of [0, 1, 2]) {
+    const off = pass === 0 ? c.r * 0.85 + 14 : 14;
+    for (const side of order) {
+      let x = side === 'right' ? c.ax + off : side === 'left' ? c.ax - off - W : c.ax - (phone ? W / 2 : c.w / 2);
+      let y = side === 'below' ? c.ay + off : side === 'above' ? c.ay - off - H : c.ay - 18;
+      if (side === 'right' || side === 'left') y = Math.min(Math.max(y, S.t), S.b - H);
+      else x = Math.min(Math.max(x, S.l), S.r - W);
+      if (x < S.l || x + W > S.r || y < S.t || y + H > S.b) continue;
+      const box: Rect = [x - 6, y - 6, x + W + 6, y + H + 6];
+      if (hud.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) continue;
+      // pass 0: clear of every model; pass 1: clear of the dots; pass 2: anywhere on screen
+      if (pass < 2 && rings.some((q) => (pass === 0 ? cover(box, q) : cover(box, { ...q, r: 6 })))) continue;
+      if (phone) return { side, box, sheet: { x, y }, note: { x, y }, join: 'r' };
+      // the note on the side away from the place: left of the pair when the pair is left of it
+      return side === 'left'
+        ? { side, box, sheet: { x: x + nz.w, y }, note: { x, y }, join: 'l' }
+        : { side, box, sheet: { x, y }, note: { x: x + c.w, y }, join: 'r' };
+    }
+  }
+  return null;
+}
+
+function writeTf(el: HTMLElement, x: number, y: number) {
+  const tf = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0)`;
+  if (el.dataset.tf !== tf) {
+    el.dataset.tf = tf;
+    el.style.transform = tf;
+  }
+}
+/** Layout state lives in data attributes written per frame (never in React's className). */
+function setData(el: HTMLElement, k: string, v: string | null) {
+  if (v === null) {
+    if (k in el.dataset) delete el.dataset[k];
+  } else if (el.dataset[k] !== v) el.dataset[k] = v;
 }
