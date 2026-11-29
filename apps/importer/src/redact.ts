@@ -9,13 +9,13 @@ export function redact(text: string): string {
     .replace(/\b(?:password|passwd|pwd|(?:api|access|private)[_-]?key|(?:access|auth|refresh)[_-]?token|client[_-]?secret|secret|token)\b["']?\s*[:=]\s*(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;]+)|\bBearer[ \t]+[A-Za-z0-9._~+/=-]+/gi, '[secret]')
     .replace(/\b(?:sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|github_pat_[\w-]{8,}|xox[a-z0-9]*-[\w-]{8,}|(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}|atl_[\w-]{16,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)(?![\w-])/g, '[secret]')
     .replace(/[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*/gu, '[email]')
-    .replace(/(?<![\w:])(?:[\da-f]+(?=:)|(?=:)):[\da-f:.]+|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])/gi, (candidate) => {
+    .replace(/(?<![\w:])(?:[\da-f]+(?=:)|(?=:)):[\da-f:.]+|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)/gi, (candidate) => {
       const address = candidate.replace(/[.]$/, '');
       return isIP(address) ? '[ip]' + candidate.slice(address.length) : candidate;
     });
 }
 
-const hidden = /<(system-reminder|system-instructions|developer-message|developer-instructions|local-command-caveat|local-command-stdout|command-name|command-message|command-args|hook-output|hook-result|environment_context|user_instructions|user_shell_command|tool_result|tool_output|attachment|image)(?=[\s/>])[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
+const hidden = /<(system-reminder|system-instructions|developer-message|developer-instructions|local-command-caveat|local-command-stdout|command-name|command-message|command-args|hook-output|hook-result|task-notification|bash-input|bash-stdout|bash-stderr|ide_opened_file|ide_selection|environment_context|user_instructions|user_shell_command|tool_result|tool_output|attachment|image)(?=[\s/>])[^>]*?(?:\/>|>[\s\S]*?(?:<\/\1\s*>|$))/gi;
 
 export function cleanText(text: string): string {
   if (Buffer.byteLength(text) > MAX_MESSAGE_BYTES) return '';

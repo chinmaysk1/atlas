@@ -57,6 +57,7 @@ describe('Atlas importer', () => {
     const result = cleanText(source);
     expect(result).not.toMatch(/notareal|not-a-real|AKIA|eyJ|aBcD|PRIVATE|secret(?:Private| with|Without|On)|client-secret|example\.test|192\.0|2001:db8|atl_/);
     expect(result).toContain('Host [ip] or [[ip]], not localhost.');
+    expect(result).toContain('Connect to [ip].');
     expect(result).toContain('Let [email] know.');
     expect(result).toContain('Keep this sentence.');
     expect(cleanText('x'.repeat(13_000))).toBe('');

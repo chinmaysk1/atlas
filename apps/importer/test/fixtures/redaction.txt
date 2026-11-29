@@ -12,8 +12,11 @@ MY_MULTI_LINE="secretOnFirstLine
 secretOnSecondLine"
 Let test.person+demo@example.test know.
 Host 192.0.2.50 or [2001:db8::1], not localhost.
+Connect to 203.0.113.17.
 Atlas atl_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 <system-reminder>
 PRIVATE HOOK
 </system-reminder>
+<bash-stdout>PRIVATE SHELL OUTPUT</bash-stdout>
+<attachment src="PRIVATE PATH" />
 Keep this sentence.

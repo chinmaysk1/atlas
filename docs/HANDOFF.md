@@ -5,6 +5,7 @@ Updated: 2026-11-28 19:22 PT by the overseer (Claude session b49daa23, herdr pan
 This file is public (the repo is public). Host details live in `docs/private/HOST.md`; never put the IP, SSH details or codes here.
 
 ## Where things stand
+- **P6 local branch:** `p6-importer` contains the Windows importer, server queue, extraction suggestions, and Settings status. Live first-batch review remains the phase gate. [P6 notes](P6-NOTES.md)
 - **Phase:** P5 Agent runner BUILT (2026-11-28 ~01:00; 7 commits to 850b141), merging + deploying; logins wait for the user (AFK mode on: email on events). P3 APPROVED 00:07, merged to `main` (93daacf), pushed and DEPLOYED (live healthy; `/api/assets/:id.glb` behind auth; MCP get_world OK). Before that: P2 Core loop DONE + P4 MCP server side DONE, merged to `main` 2026-11-27 ~22:15 (P4 gate needs the user). P2 started ~20:55. P1 APPROVED 20:28, merged to `main` (29aa52d, fast-forward from `p1-island`), pushed and DEPLOYED (live bundle has the island; terrain + hashed glbs under /assets verified). P0 is DONE and pushed (2026-11-27 ~11:00).
 - **Live:** the site is up on the VM over valid HTTPS (Let's Encrypt IP certificate, "shortlived" profile, auto-renewed by Caddy), on **its own port 3002** (the user's choice, 11-27, like their other services). Port 80 stays with Atlas for ACME + redirect; 443 is no longer used. The URL is in `docs/private/HOST.md`.
 - **User account:** CREATED (setup is closed, confirmed 11-27 ~12:00).
