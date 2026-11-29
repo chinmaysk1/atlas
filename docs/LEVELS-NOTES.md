@@ -64,4 +64,8 @@ Canvas refs (indented `canvas:<type>:<id>` lines) for the runner's canvasSeen.
 
 ## Progress / resume point
 - [x] contract + approval, canvas, extract, MCP, wording, requeue-pending, unit tests, lint, typecheck
-- [ ] GPU e2e on the production build (see bottom)
+- [x] GPU e2e on the production build (port 4198 / pg 54398, fresh ATLAS_E2E_DATA per run, ATLAS_E2E_GPU=1):
+  desktop 23/24 then the new LEVELS test failed on the fly (approve focus pointed at a place the client did
+  not have yet) -> fixed: `World.focusItem` waits up to 5 s for a just-created place, focus.ts waits 10 s;
+  ui4-panels re-run desktop+firefox 10/10. firefox+gate 21/22, the miss = the known UI6 edge-chip drag
+  flake, passed on its re-run.

@@ -2020,9 +2020,13 @@ export class World {
    * current heading: no automatic turn), then emits `focusItem` so the sheets can highlight the item.
    * An area or district target flies to its own view first.
    */
-  focusItem(placeId: string, itemId: string | null, ms = 1400) {
+  focusItem(placeId: string, itemId: string | null, ms = 1400, tries = 20) {
     const p = this.placed.get(placeId);
-    if (!p) return;
+    // LEVELS: an approve can create the place itself; wait for the world refresh that brings it
+    if (!p) {
+      if (tries > 0) setTimeout(() => this.focusItem(placeId, itemId, ms, tries - 1), 250);
+      return;
+    }
     const done = () => this.emit('focusItem', { placeId, itemId });
     if (p.e.kind !== 'place') {
       this.flyTo(placeId, ms);

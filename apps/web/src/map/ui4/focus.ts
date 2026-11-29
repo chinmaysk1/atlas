@@ -51,6 +51,6 @@ export function focusItem(world: World | null, placeId: string, itemId: string |
     off();
     pulseItem(f.itemId ?? placeId);
   });
-  setTimeout(off, 5000);
+  setTimeout(off, 10_000); // a place the approve just created first has to arrive (World.focusItem waits up to 5 s)
   world.focusItem(placeId, itemId);
 }
