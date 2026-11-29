@@ -8,12 +8,11 @@ import { Icon } from './icons';
 import { SearchBar, type Added } from './SearchBar';
 import { AreaPeek } from './AreaPeek';
 import { PinLinks, PinPreview } from './scene';
-import { SettingsButton, type PlaceView } from './Settings';
-import { ensureLoaded, getState, isPlaceKind, movePlace, placeInfo, placeName, redo, toast, undo, updateSettings, useStore } from './store';
+import { SettingsButton } from './Settings';
+import { ensureLoaded, getState, isPlaceKind, movePlace, placeName, redo, toast, undo, updateSettings, useStore } from './store';
 import { historyKey, isTyping } from './history';
 import { Sheets } from './Sheets';
 import { QuickAdd, type Quick } from './QuickAdd';
-import { Sheet, type Detent, type Tab } from './Sheet';
 import { Toasts } from './Toasts';
 import { TrayButton } from './Tray';
 import { CloseX } from './ui4/CloseX';
@@ -63,10 +62,6 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   const [noGL, setNoGL] = useState(false);
   const [level, setLevel] = useState<ZoomLevel>('region');
   const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('notes');
-  const [noteId, setNoteId] = useState<string | null>(null);
-  const [detent, setDetent] = useState<Detent>('half');
-  const [sheetH, setSheetH] = useState(0);
   const phone = usePhone();
   const st = useStore();
   // the look and the place view are saved on the server (and cached for offline starts)
@@ -74,12 +69,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     () => ({ palette: st.settings?.palette ?? 'day', accents: { primary: st.settings?.primary ?? '#0a84ff', secondary: st.settings?.secondary ?? '#34c759' } }),
     [st.settings?.palette, st.settings?.primary, st.settings?.secondary],
   );
-  const view: PlaceView = st.settings?.placeView ?? 'cards';
-  const setView = useCallback((v: PlaceView) => updateSettings({ placeView: v }), []);
   // UI4 #10: site theme and island style are separate (ui4/look.ts)
   const look = useLook(st.settings);
-  const viewRef = useRef(view);
-  viewRef.current = view;
   // UI6: the note open in the note sheet (beside its place's in-map sheet); the place card is gone
   const [note, setNote] = useState<{ placeId: string; itemId: string; att?: { id: string; page: number | null } | null } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -111,26 +102,12 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       w.on('hover', setHover),
       w.on('select', (id) => {
         setSelected(id);
-        setNoteId(null);
-        if (id) {
-          setDetent('half');
-          void ensureLoaded(id);
-        }
+        if (id) void ensureLoaded(id);
       }),
       w.on('pin', ({ pinId, placeId }) => {
         void ensureLoaded(placeId);
-        if (viewRef.current === 'cards') {
-          setQuick(null);
-          setNote({ placeId, itemId: pinId });
-          return;
-        }
-        const pin = getState().pins[pinId];
-        if (!pin) return;
-        if (pin.type === 'note') {
-          setTab('notes');
-          setNoteId(pinId);
-        } else setTab('tasks');
-        setDetent('half');
+        setQuick(null);
+        setNote({ placeId, itemId: pinId });
       }),
       w.on('ready', () => setReady(true)),
       w.on('tap', (t) => tapRef.current(t)),
@@ -257,9 +234,6 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     document.body.style.background = look.sky;
   }, [style, ready, look]);
 
-  useEffect(() => {
-    setNote(null);
-  }, [view]);
   // the note sheet sits beside an in-map sheet; there are none at island zoom
   useEffect(() => {
     if (level === 'region') setNote(null);
@@ -327,12 +301,9 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     if (peek) document.querySelector(`.lbl[data-id="${peek}"]`)?.classList.add('opts');
   }, [peek, phone]);
 
-  const sheetInfo = selected ? placeInfo(st, selected) : null;
-  const sheetOpen = view === 'sheet' && !!sheetInfo;
-  const noteOpen = view === 'cards' && !!note && level !== 'region';
-  useEffect(() => {
-    worldRef.current?.setInsets(sheetOpen ? (phone ? { left: 0, bottom: Math.min(sheetH, innerHeight * 0.5) } : { left: 356, bottom: 0 }) : { left: 0, bottom: 0 });
-  }, [sheetOpen, phone, sheetH]);
+  const noteOpen = !!note && level !== 'region';
+  // UI6b: a blank world (no areas at all, e.g. after a wipe): say how to start
+  const blank = ready && !Object.values(st.places).some((p) => p.kind === 'area');
 
   const closeNote = useCallback(() => setNote(null), []);
   // UI4 #7: the quick box animates out too
@@ -391,16 +362,10 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       if (isPlaceKind(r.kind)) return go(r.id);
       if (!r.placeId) return;
       void ensureLoaded(r.placeId);
-      if (viewRef.current === 'cards') {
-        setQuick(null);
-        // an attachment hit opens its note's sheet at that file (and page)
-        setNote({ placeId: r.placeId, itemId: r.id, att: r.attachment ? { id: r.attachment.id, page: r.attachment.page ?? null } : null });
-        focusItem(worldRef.current, r.placeId, r.id);
-        return;
-      }
-      go(r.placeId);
-      setTab(r.kind === 'task' ? 'tasks' : 'notes');
-      setNoteId(r.kind === 'task' ? null : r.id);
+      setQuick(null);
+      // an attachment hit opens its note's sheet at that file (and page)
+      setNote({ placeId: r.placeId, itemId: r.id, att: r.attachment ? { id: r.attachment.id, page: r.attachment.page ?? null } : null });
+      focusItem(worldRef.current, r.placeId, r.id);
     },
     [go],
   );
@@ -449,17 +414,16 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       if (e.key !== 'Escape') return;
       if (quick) return setQuick(null);
       if (moving) return setMoving(null);
-      if (note && view === 'cards') return setNote(null);
+      if (note) return setNote(null);
       if ((e.target as HTMLElement).tagName === 'INPUT') return;
-      if (noteId) setNoteId(null);
-      else if (back) back.act();
+      if (back) back.act();
     };
     addEventListener('keydown', f);
     return () => removeEventListener('keydown', f);
-  }, [noteId, back, note, quick, moving, view]);
+  }, [back, note, quick, moving]);
 
   return (
-    <div ref={rootRef} className={`map${look.dark ? ' dark' : ''}${look.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${sheetOpen ? ' sheet-open' : ''}${noteOpen ? ' note-open' : ''}`} data-palette={look.base} data-theme={look.dark ? 'dark' : 'light'} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined} data-dragging={dragging ? '1' : undefined}>
+    <div ref={rootRef} className={`map${look.dark ? ' dark' : ''}${look.lightLabels ? ' light-labels' : ''}${phone ? ' phone' : ''}${noteOpen ? ' note-open' : ''}`} data-palette={look.base} data-theme={look.dark ? 'dark' : 'light'} data-level={level} data-ready={ready ? '1' : '0'} data-moving={moving ? '1' : undefined} data-dragging={dragging ? '1' : undefined}>
       <canvas ref={canvasRef} className="map-canvas" aria-label="Map" />
       <div ref={overlayRef} className="labels" />
       <SearchBar onPick={openResult} onAdded={(a: Added) => (a.grew ? showGrowth(a.placeId) : openResult({ id: a.nodeId, kind: 'note', placeId: a.placeId }))} onHighlight={highlight} />
@@ -469,25 +433,15 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
           <span>{back.text}</span>
         </button>
       )}
-      {sheetOpen && selected && sheetInfo && (
-        <Sheet
-          info={sheetInfo}
-          title={placeName(selected)}
-          tab={tab}
-          setTab={setTab}
-          noteId={noteId}
-          setNoteId={setNoteId}
-          onClose={() => select(null)}
-          onOpen={(id) => go(id)}
-          phone={phone}
-          detent={detent}
-          setDetent={setDetent}
-          onHeight={setSheetH}
-        />
-      )}
       <Sheets world={worldRef.current} level={level} phone={phone} ready={ready} note={noteOpen ? note : null} onOpen={openNote} onCloseNote={closeNote} onMove={startMove} />
+      {blank && !quick && (
+        <div className="blank-hint glass-strong" role="status">
+          <b>Your island is empty</b>
+          <span>Click anywhere on the map to raise your first area, or type a thought in the search bar.</span>
+        </div>
+      )}
       {level === 'place' && <PinLinks />}
-      <PinPreview enabled={view === 'cards' && level === 'place' && !phone} />
+      <PinPreview enabled={level === 'place' && !phone} />
       {quickP.mounted && lastQuick && <QuickAdd q={lastQuick} state={quickP.state} world={worldRef.current} phone={phone} onClose={closeQuick} />}
       {dragging && (
         <div className={`move-hint drag-hint glass-strong${dragging.ok ? '' : ' bad'}`} role="status">
@@ -527,8 +481,6 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
         style={style}
         setPalette={(palette) => updateSettings({ palette })}
         setAccents={(accents) => updateSettings({ primary: accents.primary, secondary: accents.secondary })}
-        placeView={view}
-        setPlaceView={setView}
         username={username}
         onSignOut={onSignOut}
       />

@@ -21,9 +21,8 @@ test('setup, stay signed in, sign out, sign in', async ({ page }, info) => {
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     await page.getByRole('button', { name: 'Settings' }).click();
     await expect(page.getByText('Signed in as tester')).toBeVisible();
-    // place view: in-map cards by default, side sheet as the option
-    await expect(page.getByRole('tab', { name: 'In-map sheets' })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tab', { name: 'Side sheet' })).toBeVisible();
+    // UI6b: the place-view switch (in-map sheets / side sheet) is gone; notes always open in the note sheet
+    await expect(page.getByRole('tab', { name: 'Side sheet' })).toHaveCount(0);
   };
   await page.goto('/');
   // isVisible() doesn't wait: wait until the app has rendered one of the two screens, then branch.

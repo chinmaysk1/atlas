@@ -647,10 +647,6 @@
     width: 40px;
     height: 42px;
   }
-  .map.sheet-open .undo-bar {
-    opacity: 0;
-    pointer-events: none;
-  }
 }
 
 /* ---------- Settings > Shortcuts ---------- */
@@ -890,4 +886,286 @@ video.ns-view {
 }
 .sr .sn b {
   font-weight: 650;
+}
+
+/* UI6b: PDF preview in the note sheet + the maximize viewer (PDF / image) */
+.ns-view-hit {
+  all: unset;
+  display: block;
+  width: 100%;
+  cursor: zoom-in;
+  border-radius: 8px;
+}
+.ns-view-hit:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent, #0a84ff);
+}
+.ns-pdf {
+  position: relative;
+  margin-top: 6px;
+  height: 168px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--field);
+  box-shadow: inset 0 0 0 0.5px var(--hair);
+}
+.ns-pdf.drawn {
+  background: #fff;
+}
+.ns-pdf-hit {
+  all: unset;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: zoom-in;
+}
+.ns-pdf-hit:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent, #0a84ff);
+}
+.ns-pdf canvas {
+  display: block;
+}
+/* the top of the page shows; the rest fades out under the chip */
+.ns-pdf.drawn::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44px;
+  background: linear-gradient(rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.95));
+  pointer-events: none;
+}
+.ns-pdf-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--mute);
+}
+.ns-pdf-chip,
+.ns-pdf-max {
+  position: absolute;
+  z-index: 1;
+  bottom: 8px;
+  height: 24px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  line-height: 24px;
+  background: rgba(28, 28, 30, 0.72);
+  color: #fff;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.ns-pdf-chip {
+  left: 8px;
+  padding: 0 8px;
+  pointer-events: none;
+}
+.ns-pdf-max {
+  all: unset;
+  position: absolute;
+  z-index: 1;
+  right: 8px;
+  bottom: 8px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  background: rgba(28, 28, 30, 0.72);
+  color: #fff;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+.ns-pdf-max:hover,
+.ns-pdf-max:focus-visible {
+  background: rgba(28, 28, 30, 0.9);
+}
+.ns-pdf-max svg {
+  width: 13px;
+  height: 13px;
+}
+
+.pv-back {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.36);
+  animation: pv-fade 0.16s ease-out;
+  pointer-events: auto;
+}
+@keyframes pv-fade {
+  from {
+    opacity: 0;
+  }
+}
+.map .pv {
+  width: min(1200px, 100%);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* solid: a document reads better on a calm, opaque surface than on blurred map */
+  background: #fff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 14px;
+  animation: ns-in 0.18s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.pv-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 16px;
+  border-bottom: 0.5px solid var(--hair);
+  font-size: 13px;
+}
+.pv-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pv-pages,
+.pv-zoom,
+.pv-acts {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.pv-top .ns-ib {
+  width: 30px;
+  height: 30px;
+  cursor: pointer;
+}
+.pv-top .ns-ib svg {
+  width: 16px;
+  height: 16px;
+}
+.pv-top .ns-ib:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: none;
+}
+.pv-top .ns-ib.on {
+  color: var(--accent, #0a84ff);
+}
+.pv-pn,
+.pv-pct {
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--mute);
+}
+.pv-pct {
+  min-width: 44px;
+}
+.pv-acts {
+  margin-left: 4px;
+  gap: 4px;
+}
+.pv-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  background: var(--field);
+  text-align: center;
+  overscroll-behavior: contain;
+}
+.map.dark .pv {
+  background: #1c1c1e;
+}
+.pv-page {
+  display: inline-block;
+  vertical-align: top;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18);
+}
+.pv-body.img {
+  display: grid;
+  place-items: center;
+}
+.pv-body.img:not(.fit) {
+  display: block;
+}
+.pv-img {
+  display: inline-block;
+  max-width: none;
+  border-radius: 4px;
+}
+.pv-wait {
+  margin: 40px 0;
+  color: var(--mute);
+  font-size: 13px;
+}
+.map.phone .pv-back {
+  padding: 0;
+  background: none;
+}
+.map.phone .pv {
+  width: 100%;
+  border-radius: 0 !important;
+  border: 0;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.map.phone .pv-top {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding: 6px 6px 6px 12px;
+}
+.map.phone .pv-name {
+  flex-basis: calc(100% - 120px);
+}
+.map.phone .pv-pages,
+.map.phone .pv-zoom {
+  order: 2;
+}
+.map.phone .pv-pages {
+  margin-right: auto;
+}
+.map.phone .pv-zoom {
+  margin-left: auto;
+}
+.map.phone .pv-body {
+  padding: 8px;
+}
+
+/* UI6b: a blank world says how to start */
+.blank-hint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  width: min(340px, calc(100vw - 32px));
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: none;
+  animation: pv-fade 0.3s ease-out;
+}
+.blank-hint b {
+  font-size: 15px;
+}
+.blank-hint span {
+  color: var(--mute);
 }

@@ -28,7 +28,6 @@ import { atlas } from '../data/api';
 import { cacheGet, cacheSet } from '../data/cache';
 import { opId, uuid } from '../data/ids';
 import { createOutbox, type Outbox } from '../data/outbox';
-import { ago, due } from '../data/time';
 import { createHistory, type Entry } from './history';
 
 export interface Toast {
@@ -413,13 +412,6 @@ export interface Connection {
   label: string;
   why: string;
 }
-export interface PlaceInfo {
-  id: string;
-  subtitle: string;
-  notes: Note[];
-  tasks: Task[];
-  connected: Connection[];
-}
 
 /** The live items directly in a place, newest first. */
 export function itemsOf(s: State, placeId: string): Node[] {
@@ -437,19 +429,6 @@ export const connectedOf = (s: State, placeId: string): Connection[] =>
       return { to, label: s.places[to]?.name ?? '', why: why ?? 'Linked.' };
     })
     .filter((c) => c.label);
-
-export function placeInfo(s: State, placeId: string): PlaceInfo | null {
-  const p = s.places[placeId];
-  if (!p) return null;
-  const items = itemsOf(s, placeId);
-  return {
-    id: placeId,
-    subtitle: p.subtitle,
-    notes: items.filter((n) => n.kind !== 'task').map((n) => ({ id: n.id, title: n.title, body: n.bodyMd, updated: ago(n.updatedAt), kind: n.kind })),
-    tasks: items.filter((n) => n.kind === 'task').map((n) => ({ id: n.id, title: n.title, done: n.status === 'done', due: due(n.dueAt) || undefined })),
-    connected: connectedOf(s, placeId),
-  };
-}
 
 /** Places under an entity (an area, district, or the place itself). */
 export function placesUnder(id: string): string[] {

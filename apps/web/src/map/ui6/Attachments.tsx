@@ -1,11 +1,13 @@
 // UI6 #2: a note's attachments in the note sheet: the list with inline viewers (images, PDFs, video,
 // audio; other files download), "+ Attach" (file picker; phones offer camera and photos there), upload
 // progress, plain errors, remove with Undo. Dropping files anywhere on the note sheet attaches them too.
+// UI6b: a PDF shows a compact preview (pdf.js, lazy); PDFs and images open large in the maximize viewer.
 import { useEffect, useRef, useState } from 'react';
 import type { Attachment } from '@atlas/core/api';
 import { Icon } from '../icons';
 import { dismissUpload, fileSize, loadAttachments, removeAttachment, uploadFiles, useStore } from '../store';
 import { Icon6 } from './icons';
+import { MaxViewer, PdfPreview, type MaxTarget } from './Viewer';
 
 export interface AttachFocus {
   id: string;
@@ -13,6 +15,10 @@ export interface AttachFocus {
 }
 
 const INLINE = new Set(['image', 'pdf', 'video', 'audio']);
+/** Shown in the sheet without a click: image and the PDF preview. */
+const SHOWN = new Set(['image', 'pdf']);
+/** These open large in the maximize viewer (video has its own fullscreen button). */
+const MAX = new Set(['image', 'pdf']);
 
 export function Attachments({ nodeId, focus }: { nodeId: string; focus?: AttachFocus | null }) {
   const s = useStore();
@@ -22,6 +28,7 @@ export function Attachments({ nodeId, focus }: { nodeId: string; focus?: AttachF
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [page, setPage] = useState<Record<string, number>>({});
   const root = useRef<HTMLDivElement>(null);
+  const [max, setMax] = useState<MaxTarget | null>(null);
 
   useEffect(() => {
     void loadAttachments(nodeId);
@@ -90,14 +97,23 @@ export function Attachments({ nodeId, focus }: { nodeId: string; focus?: AttachF
       {list === undefined && !ups.length && <p className="ns-none">Loading…</p>}
       {list?.length === 0 && !ups.length && <p className="ns-none">No files yet. Attach images, PDFs, videos or any file, or drop them here.</p>}
       {list?.map((a) => (
-        <Item key={a.id} a={a} open={open[a.id] ?? a.kind === 'image'} page={page[a.id] ?? null} toggle={() => setOpen((o) => ({ ...o, [a.id]: !(o[a.id] ?? a.kind === 'image') }))} />
+        <Item
+          key={a.id}
+          a={a}
+          open={open[a.id] ?? SHOWN.has(a.kind)}
+          page={page[a.id] ?? null}
+          toggle={() => setOpen((o) => ({ ...o, [a.id]: !(o[a.id] ?? SHOWN.has(a.kind)) }))}
+          onMax={(p) => setMax({ a, page: p })}
+        />
       ))}
+      {max && <MaxViewer key={max.a.id} target={max} onClose={() => setMax(null)} />}
     </div>
   );
 }
 
-function Item({ a, open, page, toggle }: { a: Attachment; open: boolean; page: number | null; toggle: () => void }) {
+function Item({ a, open, page, toggle, onMax }: { a: Attachment; open: boolean; page: number | null; toggle: () => void; onMax: (page: number) => void }) {
   const inline = INLINE.has(a.kind);
+  const maxable = MAX.has(a.kind);
   // text extraction runs right away on the server; descriptions come with the next agent run
   const status = a.textStatus === 'pending' ? 'Reading…' : a.describeStatus === 'pending' ? 'Description on the next agent run' : '';
   const meta = [fileSize(a.size), a.pageCount ? `${a.pageCount} ${a.pageCount === 1 ? 'page' : 'pages'}` : '', status].filter(Boolean).join(' · ');
@@ -108,7 +124,11 @@ function Item({ a, open, page, toggle }: { a: Attachment; open: boolean; page: n
           <KindIcon kind={a.kind} />
         </span>
         <span className="tx">
-          {inline ? (
+          {maxable ? (
+            <button className="tt" onClick={() => onMax(page ?? 1)} title="Open large (maximize)">
+              {a.filename}
+            </button>
+          ) : inline ? (
             <button className="tt" onClick={toggle} aria-expanded={open} title={open ? 'Hide preview' : 'Show it here'}>
               {a.filename}
             </button>
@@ -119,6 +139,11 @@ function Item({ a, open, page, toggle }: { a: Attachment; open: boolean; page: n
           )}
           <span className="tc">{meta}</span>
         </span>
+        {maxable && (
+          <button className="ib" aria-label={`Maximize ${a.filename}`} title="Maximize" onClick={() => onMax(page ?? 1)}>
+            <Icon6.maximize />
+          </button>
+        )}
         {inline && (
           <button className="ib" aria-label={open ? `Hide ${a.filename}` : `Show ${a.filename}`} title={open ? 'Hide preview' : 'Show it here'} onClick={toggle}>
             <Icon6.eye />
@@ -131,18 +156,23 @@ function Item({ a, open, page, toggle }: { a: Attachment; open: boolean; page: n
           <Icon.trash />
         </button>
       </div>
-      {open && inline && <Viewer a={a} page={page} />}
+      {open && inline && <Viewer a={a} page={page} onMax={onMax} />}
       {a.description && <p className="ns-desc">{a.description}</p>}
     </div>
   );
 }
 
-function Viewer({ a, page }: { a: Attachment; page: number | null }) {
-  if (a.kind === 'image') return <img className="ns-view img" src={a.url} alt={a.description ?? a.filename} loading="lazy" />;
+function Viewer({ a, page, onMax }: { a: Attachment; page: number | null; onMax: (page: number) => void }) {
+  if (a.kind === 'image')
+    return (
+      <button className="ns-view-hit" onClick={() => onMax(1)} title="Open large (maximize)" aria-label={`Maximize ${a.filename}`}>
+        <img className="ns-view img" src={a.url} alt={a.description ?? a.filename} loading="lazy" />
+      </button>
+    );
   if (a.kind === 'video') return <video className="ns-view" src={a.url} controls preload="metadata" />;
   if (a.kind === 'audio') return <audio className="ns-view audio" src={a.url} controls preload="metadata" />;
-  // the browser's own PDF viewer, at the page a search hit points to
-  return <iframe key={page ?? 0} className="ns-view pdf" src={`${a.url}${page ? `#page=${page}` : ''}`} title={a.filename} />;
+  // a compact preview of the first page (or the page a search hit points to)
+  return <PdfPreview a={a} page={page} onMax={onMax} />;
 }
 
 function KindIcon({ kind }: { kind: Attachment['kind'] }) {

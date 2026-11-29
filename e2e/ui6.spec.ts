@@ -104,13 +104,9 @@ test.describe('ui6', () => {
     const pdf = ns.locator('.ns-att[data-kind="pdf"]');
     await expect(pdf).toBeVisible(T);
     await expect(sheet.locator('.sh-row', { hasText: title }).locator('.sh-clip')).toContainText('2');
-    // the PDF opens inline (the browser's own viewer, served by the real server under its CSP)
-    const pdfResp = page.waitForResponse((r) => /\/api\/attachments\/[^/]+\/file/.test(r.url()) && r.request().resourceType() !== 'image', T);
-    await pdf.locator('.tt').click();
-    await expect(pdf.locator('iframe.ns-view.pdf')).toBeAttached();
-    const r = await pdfResp;
-    expect(r.status()).toBe(200);
-    expect(r.headers()['content-type']).toContain('application/pdf');
+    // UI6b: the PDF shows a compact preview (pdf.js, served by the real server under its CSP)
+    await expect(pdf.locator('.ns-pdf.drawn canvas')).toBeVisible(T);
+    await expect(pdf.locator('.ns-pdf')).toHaveAttribute('data-pages', '2', T);
     await expect(pdf.locator('.tc')).toContainText('2 pages', T); // text extracted on the server
 
     // search a word that is only on page 2 of the PDF
@@ -123,7 +119,7 @@ test.describe('ui6', () => {
     await hit.click();
     await still(page);
     await expect(ns.locator('.ns-title')).toHaveValue(title, T);
-    await expect(ns.locator('.ns-att[data-kind="pdf"] iframe')).toHaveAttribute('src', /#page=2$/, T);
+    await expect(ns.locator('.ns-att[data-kind="pdf"] .ns-pdf')).toHaveAttribute('data-page', '2', T);
 
     // remove the PDF, then Undo
     await ns.locator('.ns-att[data-kind="pdf"] button[aria-label^="Remove"]').click();

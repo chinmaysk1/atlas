@@ -19,6 +19,14 @@ import './world.css';
 type Handler<T> = (v: T) => void;
 /** Default growth radius of an area (m). */
 const GROW_R = 3400;
+/**
+ * UI6b: a blank world (no area has grown, e.g. after cli wipe-world) frames the home part of the real
+ * island (around the P1 layout's three areas), where a click raises the first area.
+ */
+const START_BOX: [number, number][] = [
+  [-3099 - GROW_R, 2579 - GROW_R],
+  [1903 + GROW_R, 4976 + GROW_R],
+];
 const easeOutBack = (t: number) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
 /** Content size: landmarks grow in gentle steps with what they hold (items -> scale), at most 2x. */
 const SIZE_STEPS: [number, number][] = [[50, 2], [30, 1.75], [16, 1.5], [9, 1.25], [6, 1.12]];
@@ -796,7 +804,7 @@ export class World {
         pts.push(new THREE.Vector3(g.x + dx * far, 0, g.z + dz * far));
       }
     }
-    if (!pts.length) pts.push(new THREE.Vector3(-1000, 0, -1000), new THREE.Vector3(1000, 0, 1000));
+    if (!pts.length) for (const [x, z] of START_BOX) pts.push(new THREE.Vector3(x, 0, z));
     if (!initial) return this.fitView(pts, portrait ? 0.62 : 0.74, this.rig.az, 0.92, 400, portrait ? { top: 0.14, bottom: 0.16 } : { top: 0.07, bottom: 0.03 });
     const az = first ? this.seawardAz(first.x, first.z) : 0;
     if (!portrait) return this.fitView(pts, 0.74, az, 0.92, 400, { top: 0.07, bottom: 0.03 });
@@ -1130,6 +1138,11 @@ export class World {
     this.down = this.downs > 1 ? null : { x: e.clientX, y: e.clientY };
   };
   private downs = 0;
+  /** UI6b: no area has grown (and none is growing): the island is all sea. */
+  get blank(): boolean {
+    for (const g of this.growth.values()) if (g.p > 0) return false;
+    return !this.growAnims.length;
+  }
   /**
    * A tap (click without a drag) tells the UI what is under it: a place, district or area (add to
    * it), open land (make something new there) or water. The UI decides what to do.
@@ -1141,7 +1154,8 @@ export class World {
     const r = this.opts.canvas.getBoundingClientRect();
     const id = this.hitTest(e.clientX, e.clientY);
     const g = this.groundAt(e.clientX, e.clientY);
-    const land = !!g && this.terrain.relAt(g.x, g.z) > 0.5;
+    // a blank world: anywhere counts; the server moves a new area to the nearest real land (under the sea) and grows it
+    const land = !!g && (this.blank || this.terrain.relAt(g.x, g.z) > 0.5);
     this.emit('tap', {
       id,
       x: e.clientX - r.left,

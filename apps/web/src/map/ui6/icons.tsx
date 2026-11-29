@@ -44,4 +44,31 @@ export const Icon6 = {
       <circle cx="8" cy="8" r="1.9" />
     </svg>
   ),
+  // UI6b: maximize viewer
+  maximize: () => (
+    <svg viewBox="0 0 16 16" {...P}>
+      <path d="M9.6 2.4h4v4M6.4 13.6h-4v-4M13.6 2.4L9.2 6.8M2.4 13.6l4.4-4.4" />
+    </svg>
+  ),
+  external: () => (
+    <svg viewBox="0 0 16 16" {...P}>
+      <path d="M9.4 2.4h4.2v4.2M13.6 2.4L7.6 8.4M11.6 9.6v3a1 1 0 0 1-1 1H3.4a1 1 0 0 1-1-1V5.4a1 1 0 0 1 1-1h3" />
+    </svg>
+  ),
+  left: () => (
+    <svg viewBox="0 0 16 16" {...P}>
+      <path d="M10 3.2L5.2 8l4.8 4.8" />
+    </svg>
+  ),
+  right: () => (
+    <svg viewBox="0 0 16 16" {...P}>
+      <path d="M6 3.2L10.8 8 6 12.8" />
+    </svg>
+  ),
+  fit: () => (
+    <svg viewBox="0 0 16 16" {...P}>
+      <rect x="2.4" y="3.2" width="11.2" height="9.6" rx="1.2" />
+      <path d="M5 8h6M5 8l1.4-1.4M5 8l1.4 1.4M11 8l-1.4-1.4M11 8l-1.4 1.4" />
+    </svg>
+  ),
 };

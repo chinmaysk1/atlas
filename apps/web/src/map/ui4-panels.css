@@ -359,32 +359,6 @@
   pointer-events: none;
 }
 /* side sheet note: rename, delete */
-.nbar .when {
-  margin-left: auto;
-}
-.ui4-nacts {
-  display: flex;
-  gap: 2px;
-  margin-left: 8px;
-}
-.ui4-nacts button {
-  all: unset;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  display: grid;
-  place-items: center;
-  color: var(--mute);
-  cursor: pointer;
-}
-.ui4-nacts button:hover {
-  background: var(--field);
-  color: var(--fg);
-}
-.ui4-nacts svg {
-  width: 14px;
-  height: 14px;
-}
 /* phone: no hover, so the sheet's More button always shows */
 .sheets.phone .sh-ib[aria-label^='More'] {
   opacity: 1;
