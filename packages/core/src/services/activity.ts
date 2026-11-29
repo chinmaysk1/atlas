@@ -2,7 +2,8 @@
 // things it changed. It refuses (409) if any of those rows changed since, so it can never clobber
 // newer edits. Only the last 20 undoable actions can be undone.
 import { desc, eq, gt, inArray, isNotNull } from 'drizzle-orm';
-import { activityLog, landmarks, links, nodes, places, sources } from '../db/schema';
+import { activityLog, attachments, landmarks, links, nodes, places, sources } from '../db/schema';
+import { attachmentOut } from './attachments';
 import type { Activity, UndoResult } from '../api/contract';
 import {
   LINK_DATES,
@@ -114,6 +115,19 @@ export function activityService(ctx: Ctx) {
             await t.tx.update(landmarks).set({ ownerId: step.ownerId }).where(eq(landmarks.id, step.id));
           } else if (step.t === 'source_owner') {
             await t.tx.update(sources).set({ nodeId: step.nodeId }).where(eq(sources.id, step.id));
+          } else if (step.t === 'attachment_state') {
+            const [cur] = await t.tx.select().from(attachments).where(eq(attachments.id, step.id));
+            if (!cur) throw conflict('undo_conflict', 'That attachment no longer exists, so this cannot be undone');
+            if (!!cur.deletedAt === step.deleted) continue;
+            const [after] = await t.tx
+              .update(attachments)
+              .set({ deletedAt: step.deleted ? t.now : null, updatedAt: t.now })
+              .where(eq(attachments.id, step.id))
+              .returning();
+            t.events.push({ type: 'attachment', op: step.deleted ? 'deleted' : 'restored', attachment: attachmentOut(after!) });
+          } else if (step.t === 'attachment_owner') {
+            const [after] = await t.tx.update(attachments).set({ nodeId: step.nodeId, updatedAt: t.now }).where(eq(attachments.id, step.id)).returning();
+            if (after) t.events.push({ type: 'attachment', op: 'updated', attachment: attachmentOut(after) });
           }
         }
 

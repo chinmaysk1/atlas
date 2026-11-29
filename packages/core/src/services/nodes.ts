@@ -2,7 +2,8 @@
 // transaction (see `transact`). The `*Tx` functions compose inside a larger transaction (sync, approve).
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
-import { assetJobs, landmarks, links, nodes, places, revisions, sources } from '../db/schema';
+import { assetJobs, attachments, landmarks, links, nodes, places, revisions, sources } from '../db/schema';
+import { attachmentCounts, attachmentOut, listAttachments, removeFiles } from './attachments';
 import { KIT, kitFor } from '../placement';
 import { AREA_GROW_R, autoSpot, fitSpot, loadMap, loadTerrain, newPlaceRadius } from './placing';
 import {
@@ -227,6 +228,7 @@ interface Patch {
   revisitAt?: string | null;
   sort?: number;
   slot?: string | null;
+  summary?: string | null;
 }
 
 async function applyPatch(
@@ -245,6 +247,10 @@ async function applyPatch(
   if (patch.revisitAt !== undefined && !same(row.revisitAt, patch.revisitAt)) set.revisitAt = asDate(patch.revisitAt);
   if (patch.sort !== undefined && patch.sort !== row.sort) set.sort = patch.sort;
   if (patch.slot !== undefined && patch.slot !== row.slot) set.slot = patch.slot;
+  if (patch.summary !== undefined && patch.summary !== row.summary) {
+    set.summary = patch.summary;
+    set.summaryAt = patch.summary === null ? null : t.now;
+  }
   if (!Object.keys(set).length) return result(t.tx, row, [row.id], null); // nothing changed: no write
 
   const [after] = await t.tx
@@ -495,6 +501,12 @@ export async function mergeNodesTx(t: TxCtx, raw: unknown): Promise<MergeResult>
       undo.push({ t: 'landmark_owner', id: lm.id, ownerId: m.id });
       await t.tx.update(landmarks).set({ ownerId: keep.id }).where(eq(landmarks.id, lm.id));
     }
+    // attachments follow
+    for (const a of await t.tx.select().from(attachments).where(eq(attachments.nodeId, m.id))) {
+      undo.push({ t: 'attachment_owner', id: a.id, nodeId: m.id });
+      const [u] = await t.tx.update(attachments).set({ nodeId: keep.id, updatedAt: t.now }).where(eq(attachments.id, a.id)).returning();
+      t.events.push({ type: 'attachment', op: 'updated', attachment: attachmentOut(u!) });
+    }
     // the merged item goes to the trash
     undo.push({ t: 'node_state', row: toJson(m) });
     const [gone] = await t.tx
@@ -548,6 +560,7 @@ export async function getNodeDetail(x: Exec, id: string, depth = 1): Promise<Nod
   const liveLinks = linkRows.filter((l) => !refs[l.src]?.deletedAt && !refs[l.dst]?.deletedAt);
   const srcRows = await x.select().from(sources).where(eq(sources.nodeId, id)).orderBy(desc(sources.at));
   const crumbs = (await crumbsFor(x, [id])).get(id) ?? [];
+  const counts = await attachmentCounts(x, children.map((c) => c.id));
   return {
     node: nodeOut(row),
     place: placeRows.find((p) => p.nodeId === id) ? placeOut(placeRows.find((p) => p.nodeId === id)!) : null,
@@ -568,6 +581,8 @@ export async function getNodeDetail(x: Exec, id: string, depth = 1): Promise<Nod
         at: s.at.toISOString(),
       }),
     ),
+    attachments: await listAttachments(x, id),
+    attachmentCounts: counts,
   };
 }
 
@@ -626,7 +641,11 @@ export function nodeService(ctx: Ctx) {
     delete: (id: string, actor = 'you') => transact(ctx, actor, (t) => deleteNodeTx(t, id)),
     restore: (id: string, actor = 'you') => transact(ctx, actor, (t) => restoreNodeTx(t, id)),
     merge: (input: unknown, actor = 'you') => transact(ctx, actor, (t) => mergeNodesTx(t, input)),
-    purge: (id: string, actor = 'you') => transact(ctx, actor, (t) => purgeNodeTx(t, id)),
+    purge: async (id: string, actor = 'you') => {
+      const r = await transact(ctx, actor, (t) => purgeNodeTx(t, id));
+      await removeFiles(ctx.dataDir, r.files);
+      return r;
+    },
     revert: (id: string, revisionId: string, actor = 'you') => transact(ctx, actor, (t) => revertNodeTx(t, id, revisionId)),
     get: (id: string, depth = 1) => getNodeDetail(ctx.db, id, depth),
     list: (q: Parameters<typeof listNodes>[1]) => listNodes(ctx.db, q),

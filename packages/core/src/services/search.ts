@@ -1,9 +1,11 @@
 // Search v1: Postgres full-text (stemmed + prefix, for typing as you go) + trigram on titles +
 // expansion through approved links. No paid embeddings.
 import { sql } from 'drizzle-orm';
-import type { Crumb, NodeKind, SearchResult } from '../api/contract';
-import { idList, isPlaceKind, snippetOf, type Ctx, type Exec } from './core';
-import { crumbsFor, placeIdOf, subtree } from './tree';
+import { searchMisses } from '../db/schema';
+import type { Crumb, NodeKind, SearchMiss, SearchResult } from '../api/contract';
+import { desc, eq } from 'drizzle-orm';
+import { idList, isPlaceKind, snippetOf, transact, type Ctx, type Exec } from './core';
+import { crumbsFor, loadNodes, placeIdOf, subtree } from './tree';
 
 type Hit = {
   id: string;
@@ -133,6 +135,7 @@ export async function searchNodes(x: Exec, query: string, opts: SearchOptions = 
       snippet: excerpt(r.body_md, words),
       status: r.status as SearchResult['status'],
       score: Math.round(score * 1000) / 1000,
+      hit: 'node' as const,
       via,
       viaTitle,
       breadcrumb: bc,
@@ -142,6 +145,126 @@ export async function searchNodes(x: Exec, query: string, opts: SearchOptions = 
   });
 }
 
+type ChunkHit = {
+  attachment_id: string;
+  node_id: string;
+  filename: string;
+  mime: string;
+  page: number | null;
+  text: string;
+  score: number;
+};
+
+/** Attachment text (chunks) and file names that match, one hit per file (its best chunk), as search results. */
+export async function searchAttachments(x: Exec, query: string, opts: SearchOptions = {}): Promise<SearchResult[]> {
+  const raw = query.trim().slice(0, 200);
+  const words = wordsOf(raw);
+  if (!words.length) return [];
+  const limit = opts.limit ?? 12;
+  const prefix = opts.any ? words.join(' | ') : words.map((w) => `${w}:*`).join(' & ');
+  const underCond = opts.under
+    ? sql`AND n.id IN (
+        WITH RECURSIVE sub AS (
+          SELECT id FROM nodes WHERE id = ${opts.under}
+          UNION ALL SELECT c.id FROM nodes c JOIN sub ON c.parent_id = sub.id)
+        SELECT id FROM sub)`
+    : sql``;
+  const kindCond = opts.types?.length ? sql`AND n.kind IN ${idList(opts.types)}` : sql``;
+  const like = `%${raw.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
+  const rows = await x.execute<ChunkHit>(sql`
+    WITH q AS (SELECT websearch_to_tsquery('english', ${raw}) AS ws, to_tsquery('english', ${prefix}) AS pq),
+    text_hits AS (
+      SELECT DISTINCT ON (c.attachment_id) c.attachment_id, c.page, c.text,
+        3 * ts_rank_cd(c.search, q.ws, 32) + 2 * ts_rank_cd(c.search, q.pq, 32) AS score
+      FROM attachment_chunks c, q
+      WHERE c.search @@ q.ws OR c.search @@ q.pq
+      ORDER BY c.attachment_id, 3 * ts_rank_cd(c.search, q.ws, 32) + 2 * ts_rank_cd(c.search, q.pq, 32) DESC, c.ordinal
+    ),
+    name_hits AS (
+      SELECT a.id AS attachment_id, NULL::int AS page, a.filename AS text,
+        GREATEST(similarity(a.filename, ${raw}), word_similarity(${raw}, a.filename), (a.filename ILIKE ${like})::int) AS score
+      FROM attachments a
+      WHERE a.filename ILIKE ${like} OR a.filename % ${raw} OR ${raw} <% a.filename
+    ),
+    best AS (
+      SELECT DISTINCT ON (attachment_id) attachment_id, page, text, score
+      FROM (SELECT * FROM text_hits UNION ALL SELECT * FROM name_hits) u
+      ORDER BY attachment_id, score DESC
+    )
+    SELECT b.attachment_id, a.node_id, a.filename, a.mime, b.page, b.text, b.score
+    FROM best b
+    JOIN attachments a ON a.id = b.attachment_id AND a.deleted_at IS NULL
+    JOIN nodes n ON n.id = a.node_id AND n.deleted_at IS NULL
+    WHERE true ${kindCond} ${underCond}
+    ORDER BY b.score DESC
+    LIMIT ${limit}`);
+  if (!rows.length) return [];
+  const nodeIds = [...new Set(rows.map((r) => r.node_id))];
+  const nodeRows = await loadNodes(x, nodeIds);
+  const byId = new Map(nodeRows.map((n) => [n.id, n]));
+  const crumbs = await crumbsFor(x, nodeIds);
+  return rows.flatMap((r) => {
+    const n = byId.get(r.node_id);
+    if (!n) return [];
+    const bc: Crumb[] = crumbs.get(n.id) ?? [];
+    return [
+      {
+        id: n.id,
+        kind: n.kind as NodeKind,
+        title: n.title,
+        snippet: excerpt(r.text, words),
+        status: n.status as SearchResult['status'],
+        // a little below a node match of the same strength: the note itself comes first
+        score: Math.round(Number(r.score) * 0.8 * 1000) / 1000,
+        via: 'text' as const,
+        viaTitle: null,
+        breadcrumb: bc,
+        placeId: placeIdOf(n, bc),
+        updatedAt: n.updatedAt.toISOString(),
+        hit: 'attachment' as const,
+        attachment: { id: r.attachment_id, filename: r.filename, mime: r.mime, page: r.page === null ? null : Number(r.page) },
+      },
+    ];
+  });
+}
+
+const MISS_MIN_CHARS = 3;
+const MISS_MERGE_MS = 30_000;
+
 export function searchService(ctx: Ctx) {
-  return { search: (q: string, o: SearchOptions = {}) => searchNodes(ctx.db, q, o) };
+  /** Notes and tasks plus, unless `attachments` is false, the text of attached files. */
+  async function search(q: string, o: SearchOptions & { attachments?: boolean } = {}, actor = 'you'): Promise<SearchResult[]> {
+    const { attachments: withFiles = true, ...opts } = o;
+    const limit = opts.limit ?? 12;
+    const nodeHits = await searchNodes(ctx.db, q, opts);
+    let results = nodeHits;
+    if (withFiles) {
+      const files = await searchAttachments(ctx.db, q, opts);
+      if (files.length) results = [...nodeHits, ...files].sort((a, b) => b.score - a.score).slice(0, limit);
+    }
+    const text = q.trim().slice(0, 200);
+    if (!results.length && text.length >= MISS_MIN_CHARS) await logMiss(text, actor).catch(() => {});
+    return results;
+  }
+
+  /** Typing "spo", "spot", "spotter" is one miss, not three: a longer query within 30 s replaces its own prefix. */
+  async function logMiss(query: string, actor: string) {
+    await transact(ctx, actor, async (t) => {
+      const [last] = await t.tx.select().from(searchMisses).where(eq(searchMisses.actor, actor)).orderBy(desc(searchMisses.at)).limit(1);
+      const recent = last ? Date.now() - last.at.getTime() : Infinity;
+      if (last && recent < MISS_MERGE_MS && query.toLowerCase().startsWith(last.query.toLowerCase())) {
+        await t.tx.update(searchMisses).set({ query, at: t.now }).where(eq(searchMisses.id, last.id));
+      } else if (!last || last.query.toLowerCase() !== query.toLowerCase() || recent > 10 * 60_000) {
+        await t.tx.insert(searchMisses).values({ query, actor, at: t.now });
+      }
+    });
+  }
+
+  return {
+    search,
+    async misses(limit = 100): Promise<SearchMiss[]> {
+      const rows = await ctx.db.select().from(searchMisses).orderBy(desc(searchMisses.at)).limit(limit);
+      return rows.map((r) => ({ id: r.id, query: r.query, actor: r.actor, at: r.at.toISOString() }));
+    },
+  };
 }

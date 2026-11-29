@@ -1,6 +1,6 @@
 // P2: the brain tables (see migrations/0002_core.sql). Re-exported from schema.ts.
 // The generated `search` tsvector column of `nodes` is not mapped: it is only used through raw SQL.
-import { bigserial, doublePrecision, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, bigserial, doublePrecision, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -16,6 +16,9 @@ export const nodes = pgTable('nodes', {
   parentId: uuid('parent_id'),
   sort: doublePrecision('sort').notNull().default(0),
   slot: text('slot'),
+  // UI6 (migration 0004): agent-written summary of what a project/area/district/place holds
+  summary: text('summary'),
+  summaryAt: ts('summary_at'),
   createdBy: text('created_by').notNull().default('you'),
   createdAt: ts('created_at').notNull().defaultNow(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
@@ -167,5 +170,43 @@ export const tokens = pgTable('tokens', {
 export const syncOps = pgTable('sync_ops', {
   opId: text('op_id').primaryKey(),
   resultJson: jsonb('result_json').notNull(),
+  at: ts('at').notNull().defaultNow(),
+});
+
+// UI6 (migration 0004). The chunks' generated `search` tsvector is not mapped (raw SQL only).
+export const attachments = pgTable('attachments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  nodeId: uuid('node_id').notNull(),
+  filename: text('filename').notNull(),
+  mime: text('mime').notNull(),
+  size: bigint('size', { mode: 'number' }).notNull(),
+  sha256: text('sha256').notNull(),
+  storagePath: text('storage_path').notNull(),
+  textStatus: text('text_status').notNull().default('none'),
+  describeStatus: text('describe_status').notNull().default('none'),
+  pageCount: integer('page_count'),
+  description: text('description'),
+  createdBy: text('created_by').notNull().default('you'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+  deletedAt: ts('deleted_at'),
+});
+
+export const attachmentChunks = pgTable(
+  'attachment_chunks',
+  {
+    attachmentId: uuid('attachment_id').notNull(),
+    ordinal: integer('ordinal').notNull(),
+    page: integer('page'),
+    source: text('source').notNull().default('text'),
+    text: text('text').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.attachmentId, t.ordinal] })],
+);
+
+export const searchMisses = pgTable('search_misses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  query: text('query').notNull(),
+  actor: text('actor').notNull(),
   at: ts('at').notNull().defaultNow(),
 });

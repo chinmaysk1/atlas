@@ -85,6 +85,8 @@ export function createEventBus(bufferSize = 500, startSeq = Date.now()): EventBu
 export interface Ctx {
   db: Db;
   bus: EventBus;
+  /** The data volume (attachment files live under `<dataDir>/files`). The server sets it; unit tests may leave it out. */
+  dataDir?: string;
 }
 
 export interface TxCtx {
@@ -122,6 +124,7 @@ export function nodeOut(r: NodeRow): Node {
     parentId: r.parentId,
     sort: r.sort,
     slot: r.slot,
+    summary: r.summary,
     createdBy: r.createdBy,
     createdAt: isoReq(r.createdAt),
     updatedAt: isoReq(r.updatedAt),
@@ -179,7 +182,7 @@ export function fromJson<T>(json: Record<string, unknown>, dateCols: string[]): 
   for (const c of dateCols) if (typeof out[c] === 'string') out[c] = new Date(out[c] as string);
   return out as T;
 }
-export const NODE_DATES = ['dueAt', 'revisitAt', 'createdAt', 'updatedAt', 'deletedAt'];
+export const NODE_DATES = ['dueAt', 'revisitAt', 'createdAt', 'updatedAt', 'deletedAt', 'summaryAt'];
 export const LINK_DATES = ['createdAt', 'updatedAt', 'deletedAt'];
 export const SOURCE_DATES = ['at'];
 
