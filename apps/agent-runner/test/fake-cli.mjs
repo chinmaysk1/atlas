@@ -29,7 +29,7 @@ const logFile = process.env.FAKE_CLI_LOG;
 let runIndex = 0;
 if (logFile) {
   runIndex = existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter(Boolean).length : 0;
-  appendFileSync(logFile, JSON.stringify({ flavour, argv, cwd, promptLength: promptText.length, prompt: promptText.slice(0, 4000) }) + '\n');
+  appendFileSync(logFile, JSON.stringify({ flavour, argv, cwd, promptLength: promptText.length, prompt: promptText.slice(0, 12000) }) + '\n');
 }
 
 function mcpTarget() {

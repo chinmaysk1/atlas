@@ -8,7 +8,8 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { PKG_DIR } from '../config';
-import type { BuildReport } from '../asset/build';
+import { DEFAULT_FOOTPRINT_M, type BuildReport } from '../asset/build';
+import { CANON, levelOf } from '../asset/check';
 import { LimitedError, prompt, type JobContext, type JobOutcome } from '../runner';
 
 interface AssetJob {
@@ -65,6 +66,9 @@ export function buildInChild(dir: string, timeoutMs = 120_000): Promise<BuildRep
   });
 }
 
+/** STYLE.md §8 has twelve items (1 = a stranger would guess the place, 2 = the signature element). */
+export const SELF_REVIEW_ITEMS = 12;
+
 /** The agent's own review of the preview (STYLE.md §8): every item answered, all yes. */
 export function readSelfReview(dir: string): { ok: boolean; problem: string } {
   const f = join(dir, 'selfcheck.json');
@@ -73,7 +77,7 @@ export function readSelfReview(dir: string): { ok: boolean; problem: string } {
     const j = JSON.parse(readFileSync(f, 'utf8')) as { items?: { n: number; ok: boolean; note?: string }[] };
     const items = j.items ?? [];
     const answered = new Set(items.map((i) => i.n));
-    for (let n = 1; n <= 10; n++) if (!answered.has(n)) return { ok: false, problem: `selfcheck.json does not answer item ${n}` };
+    for (let n = 1; n <= SELF_REVIEW_ITEMS; n++) if (!answered.has(n)) return { ok: false, problem: `selfcheck.json does not answer item ${n}` };
     const no = items.filter((i) => !i.ok);
     if (no.length) return { ok: false, problem: `self-review says no to item(s) ${no.map((i) => `${i.n}${i.note ? ` (${i.note})` : ''}`).join(', ')}` };
     return { ok: true, problem: '' };
@@ -100,7 +104,10 @@ async function attempt(ctx: JobContext, job: AssetJob, n: number, feedback: stri
   mkdirSync(dir, { recursive: true });
   const spec = job.spec ?? {};
   const name = spec.name ?? job.nodeTitle ?? 'model';
-  const footprintM = spec.footprintM ?? 32;
+  // `footprintM` is the spot's size on the map (80 place, 260 area); the model is built at the canonical
+  // size either way (the web world scales it from its bounds), so it only says what kind of spot it is.
+  const footprintM = spec.footprintM ?? DEFAULT_FOOTPRINT_M;
+  const level = levelOf(footprintM);
   let where = '';
   let notes = '';
   if (job.nodeId) {
@@ -117,14 +124,20 @@ async function attempt(ctx: JobContext, job: AssetJob, n: number, feedback: stri
   const style = join(config.worldDir, 'STYLE.md');
   if (existsSync(style)) copyFileSync(style, join(dir, 'STYLE.md'));
   copyFileSync(join(PKG_DIR, 'fixtures/ramen-kitchen/model.ts'), join(dir, 'example-model.ts'));
+  copyFileSync(join(PKG_DIR, 'fixtures/casino/model.ts'), join(dir, 'example-casino.ts'));
 
   const text = prompt('assets', {
     name,
     where: where || '(unknown)',
     notes: notes || '(none yet)',
     brief: spec.brief ?? '',
-    footprintM,
-    maxSide: footprintM * 2,
+    spot:
+      level === 'area'
+        ? 'an AREA landmark (a whole district of the map). It can be a small campus or ensemble of 2-4 buildings around one shared signature element'
+        : 'a single PLACE: one building or one small group',
+    padMin: CANON.padMin,
+    padMax: CANON.padMax,
+    maxSide: CANON.maxSide,
     worldDir: config.worldDir,
     dir,
     feedback: feedback ? `\n## Your previous attempt failed\n${feedback}\nFix these problems this time.\n` : '',

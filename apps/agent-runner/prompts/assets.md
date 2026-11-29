@@ -1,5 +1,12 @@
 You are building one custom 3D model for Atlas, the user's private island map. A place on the map shows a white placeholder until a model exists; you are replacing it. Work only in the current folder (`{{dir}}`).
 
+## The goal: be recognisable
+A stranger who looks at your model from district zoom (a 45° view from a few hundred meters, a small image) must be able to guess what the place is. The user's verdict on the first models was "I cannot see anything that tells me what it is". So the model is built around ONE signature element: a big, literal, unmistakable object in its real, bold colors. For a casino that is a giant red / black / green roulette wheel (or giant dice, or a neon sign); for a coffee shop a giant coffee cup; for a gym a barbell. Everything else (the building, the site) stays clean white, off-white and glass in the Apple Maps look.
+- Exactly one hero, literal, big: roughly a fifth or more of what you see of the model, and 8-35 % of the built surface (the check fails outside that).
+- Real colors only from the signature materials: sig-red, sig-black, sig-green, sig-gold, sig-blue, sig-orange, sig-pink, sig-purple, neon (neon glows at Night). A hero may use several, like a roulette wheel.
+- Put the hero where the district camera sees it (in front of the entrance, on the roof, or as the building's shape), never hidden behind the building.
+- No other bold colors. The building is white, offwhite, glass and roof.
+
 ## Tools (read this first)
 - Create and change files ONLY with the Write and Edit tools. Never use shell redirects or heredocs (`cat > file <<EOF`, `echo >`).
 - The only shell command you may run is exactly `atlas-asset check`, on its own. The shell already starts in this folder: no `cd`, `;`, `&&`, pipes or redirects.
@@ -12,16 +19,17 @@ You are building one custom 3D model for Atlas, the user's private island map. A
 - What is in it so far:
 {{notes}}
 - Brief: {{brief}}
-- Space it reserved on the map: a circle of radius {{footprintM}} m, so the whole model (pad included) must fit in {{maxSide}} x {{maxSide}} m. Aim to use most of it (a 25-45 m pad reads well at district zoom).
+- Kind of spot: {{spot}}.
+- Size: build at the canonical scale, whatever the spot covers on the map: a pad of about {{padMin}}-{{padMax}} m, at most {{maxSide}} x {{maxSide}} m in total, 3-40 m tall. The map scales your model to fit its spot, so never build it bigger than that.
 
 ## What to do
-1. Read `STYLE.md` (the house style) and `example-model.ts` (a worked example: a small ramen kitchen). For more patterns, read the kit sources under `{{worldDir}}/kit/` (landmarks in `kit/landmarks/*.ts`, small pieces in `kit/places.ts`, helpers in `kit/lib/`). You may call the atlas MCP tools `get_node`, `get_context` or `search` to learn more about the place; do not change anything in Atlas.
-2. Design one calm, recognisable building or small group that says "{{name}}" at a glance (one hero feature), in the Apple Maps / Mapbox Standard look: soft whites, light-blue glass bands, gentle bevels, at most one accent.
-3. Write it in `model.ts`: `export default function build()` returning `b.build('model')`. Import everything from `@atlas/world/kit` (MeshBuilder, T, TR, box, cyl, gable, hipRoof, slab, sweep, revolve, ribbonBlock, stuccoHall, flatRoof, treeRound, treeOak, treeCone, bush, bench, lamp, planterTree, umbrella, stall, THREE...). Material names only from the contract (white, offwhite, glass, window-lit, roof, tile, concrete, asphalt, paint-white, curb-red, grass, turf, water, tree-leaf, tree-trunk, metal, rubber, wood, sand, accent, secondary, screen). Meters, Y up, origin at the footprint centre on the ground, front (entrance) facing +Z.
-4. Run `atlas-asset check` in this folder. It builds `model.glb`, renders `preview.png` (district view left, close-up right) and prints the automated checks (triangles ≤ 15000, ≤ 14 materials, footprint, height, origin, palette shares). Fix every FAIL; take the warnings seriously. Repeat until it passes.
-5. Look at `preview.png` yourself and answer STYLE.md §8 honestly. Write `selfcheck.json`:
-   `{"items":[{"n":1,"ok":true,"note":"..."}, ... {"n":10,"ok":true,"note":"..."}],"summary":"one line"}`
-   with all ten items. If an item is a no, change the model, re-check and look again; only finish when all ten are yes.
+1. Read `STYLE.md` (the house style; section 0 is the signature element) and the two worked examples: `example-model.ts` (a small ramen kitchen with a giant red ramen bowl) and `example-casino.ts` (a casino with a giant roulette wheel). For more patterns, read the kit sources under `{{worldDir}}/kit/` (landmarks in `kit/landmarks/*.ts`, small pieces in `kit/places.ts`, helpers in `kit/lib/`). You may call the atlas MCP tools `get_node`, `get_context` or `search` to learn more about the place; do not change anything in Atlas.
+2. Decide the one signature element that makes a stranger say "{{name}}" (think of the real thing people picture), then design a calm white building or small group around it, in the Apple Maps / Mapbox Standard look: soft whites, light-blue glass bands, gentle bevels, at most one sparing accent.
+3. Write it in `model.ts`: `export default function build()` returning `b.build('model')`. Import everything from `@atlas/world/kit` (MeshBuilder, T, TR, box, cyl, sphere, gable, hipRoof, slab, sweep, revolve, ribbonBlock, stuccoHall, flatRoof, treeRound, treeOak, treeCone, bush, bench, lamp, planterTree, umbrella, stall, THREE...). Material names only from the contract: white, offwhite, glass, window-lit, roof, tile, concrete, asphalt, paint-white, curb-red, grass, turf, water, tree-leaf, tree-trunk, metal, rubber, wood, sand, accent, secondary, screen, and the signature set sig-red, sig-black, sig-green, sig-gold, sig-blue, sig-orange, sig-pink, sig-purple, neon. Meters, Y up, origin at the footprint centre on the ground, front (entrance) facing +Z.
+4. Run `atlas-asset check` in this folder. It builds `model.glb`, renders `preview.png` (district view left, close-up right) and prints the automated checks (triangles ≤ 15000, ≤ 18 materials, size, height, origin, signature share 8-35 %, white/glass share of the building). Fix every FAIL; take the warnings seriously. Repeat until it passes.
+5. Look at `preview.png` yourself and answer STYLE.md §8 honestly (twelve items; item 1 is "a stranger would guess the place's name from this preview", item 2 is the signature element). Write `selfcheck.json`:
+   `{"items":[{"n":1,"ok":true,"note":"..."}, ... {"n":12,"ok":true,"note":"..."}],"summary":"one line"}`
+   with all twelve items. If an item is a no, change the model (usually: make the hero bigger and more literal), re-check and look again; only finish when all twelve are yes.
 
 Do not submit anything yourself; the runner submits `model.glb` and `preview.png` after re-checking them. Keep going until `atlas-asset check` passes and `selfcheck.json` is written, then stop with a one-line summary.
 {{feedback}}

@@ -101,8 +101,8 @@ Target the small, calm trees of Apple Maps / Mapbox Standard, not "lollipops".
 - Keep pads tidy: rounded corners, one hardscape color, a few paths. The terrain shows around the asset; do not add a big ground disc.
 
 ## 6. Level of detail and budgets
-- Landmark ≤ 60k triangles, kit piece ≤ 5k, custom model ≤ 15k. Place scene ≤ 150k and ≤ 40 draw calls after merging by material.
-- One mesh per material (MeshBuilder does this). Expect 5–14 draw calls per asset.
+- Landmark ≤ 60k triangles, kit piece ≤ 5k, custom model ≤ 15k (and ≤ 18 materials). Place scene ≤ 150k and ≤ 40 draw calls after merging by material.
+- One mesh per material (MeshBuilder does this). Expect 6–16 draw calls per asset (the signature element adds 2–5 materials).
 - Detail goes where the place close-up camera looks (entrances, the hero feature, the sim rig), not on roofs behind.
 
 ## 7. Orientation and units

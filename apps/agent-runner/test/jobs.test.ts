@@ -26,7 +26,7 @@ afterAll(async () => {
 const run = (job: keyof typeof JOBS, jobs: Partial<Record<keyof typeof JOBS, JobFn>> = {}) =>
   runJob(job, { config: rig.cfg, status: rig.status, jobs: { ...JOBS, ...jobs }, log: () => {} });
 
-const allYes = { items: Array.from({ length: 10 }, (_, i) => ({ n: i + 1, ok: true, note: 'checked in preview.png' })), summary: 'calm ramen kitchen' };
+const allYes = { items: Array.from({ length: 12 }, (_, i) => ({ n: i + 1, ok: true, note: 'checked in preview.png' })), summary: 'calm ramen kitchen' };
 const RAMEN = join(PKG_DIR, 'fixtures/ramen-kitchen/model.ts');
 
 async function ramenPlaceholder() {
@@ -67,6 +67,12 @@ describe('assets', () => {
     expect(inv[0]!.argv.join(' ')).toMatch(/Bash\(atlas-asset:\*\)/);
     expect(inv[0]!.argv.slice(inv[0]!.argv.indexOf('--model'), inv[0]!.argv.indexOf('--model') + 2)).toEqual(['--model', 'opus']);
     expect(inv[0]!.prompt).toMatch(/ONLY with the Write and Edit tools/);
+    // UI4 models: recognisability first, canonical build size (the place's 80 m map radius is NOT the build size)
+    expect(inv[0]!.prompt).toMatch(/guess what the place is/);
+    expect(inv[0]!.prompt).toMatch(/sig-red, sig-black, sig-green, sig-gold/);
+    expect(inv[0]!.prompt).toMatch(/a single PLACE/);
+    expect(inv[0]!.prompt).toMatch(/at most 64 x 64 m/);
+    expect(inv[0]!.prompt).not.toMatch(/160 x 160|\{\{/);
     expect(rig.status.read().jobs.assets?.model).toBe('high:opus');
     expect(existsSync(join(inv[0]!.cwd, 'STYLE.md'))).toBe(true);
     // activity names the runner token
@@ -87,7 +93,7 @@ describe('assets', () => {
     expect(r.message).toMatch(/gave up on Kitchen \(placeholder stays\)/);
     const inv = rig.invocations();
     expect(inv).toHaveLength(2);
-    expect(inv[1]!.prompt).toMatch(/Your previous attempt failed[\s\S]*larger than the 160 m/); // a place reserves 80 m (UI4 level footprint)
+    expect(inv[1]!.prompt).toMatch(/Your previous attempt failed[\s\S]*larger than the 64 m build limit/); // canonical build size, whatever the spot reserves on the map (UI4)
     const [job] = await sql`SELECT status, attempts, error FROM asset_jobs`;
     expect(job).toMatchObject({ status: 'failed', attempts: 2 });
     expect((await rig.svc.world.get()).places.find((p) => p.id === kitchen)?.placeholder).toBe(true);
