@@ -1,16 +1,29 @@
-// Automated part of the STYLE.md self-check (§6 budgets, §1 palette, §7 orientation and scale, CONTRACT
-// material names). The judgement items (does it read as Apple/Mapbox 3D, is it calm) are the agent's own
-// review of the preview, recorded in selfcheck.json.
-import { MAT_NAMES } from '@atlas/world/kit';
+// Automated part of the STYLE.md self-check (§0 signature element, §6 budgets, §1 palette, §7 orientation
+// and scale, CONTRACT material names). The judgement items (does a stranger guess the place, does it read as
+// Apple/Mapbox 3D, is it calm) are the agent's own review of the preview, recorded in selfcheck.json.
+import { MAT_NAMES, SIGNATURE_NAMES } from '@atlas/world/kit';
 import type { GlbData } from './glb';
 import { boundsOf } from './render';
 
-export const BUDGET = { tris: 15_000, drawCalls: 14, maxHeight: 40, minHeight: 3 };
+export const BUDGET = { tris: 15_000, drawCalls: 18, maxHeight: 40, minHeight: 3 };
+
+/**
+ * Custom models are built at one canonical scale whatever the place covers on the map: the web world scales
+ * every model to its level's footprint from the model's bounds (UI4). `footprintM` on a job (80 place, 260
+ * area) only says which kind of spot it is, never how big to build.
+ */
+export const CANON = { maxSide: 64, padMin: 40, padMax: 60, areaFootprintM: 150 };
+/** An area landmark may be a small campus or ensemble; a place is one building or one small group. */
+export const levelOf = (footprintM?: number | null): 'place' | 'area' => (footprintM != null && footprintM >= CANON.areaFootprintM ? 'area' : 'place');
+
+/** The signature element (STYLE.md §0): share of the built surface, required and capped. */
+export const SIGNATURE = { min: 0.08, warnBelow: 0.12, max: 0.35 };
 
 const GROUND = new Set(['concrete', 'asphalt', 'paint-white', 'grass', 'turf', 'water', 'sand']);
 const PLANT = new Set(['tree-leaf', 'tree-trunk']);
 const NEUTRAL = new Set(['white', 'offwhite', 'glass', 'window-lit', 'roof', 'tile']);
 const LOUD = new Set(['accent', 'secondary', 'curb-red']);
+const SIG = new Set<string>(SIGNATURE_NAMES);
 
 export interface CheckStats {
   tris: number;
@@ -22,8 +35,11 @@ export interface CheckStats {
   minY: number;
   /** Share of surface area per material (0..1). */
   area: Record<string, number>;
+  /** White/offwhite/glass/roof share of the built surface without the signature element. */
   neutralShare: number;
   loudShare: number;
+  /** Signature materials (sig-*, neon) as a share of the built surface (not ground, not plants). */
+  signatureShare: number;
   litShare: number | null;
   insideOutShare: number;
 }
@@ -38,8 +54,8 @@ export interface CheckResult {
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
-/** `footprintM` is the radius the place reserved on the map (placeholder: 32 m). */
-export function checkModel(glb: GlbData, opts: { footprintM: number }): CheckResult {
+/** `footprintM` is the job's map radius (80 place, 260 area); it only picks the kind of spot (see CANON). */
+export function checkModel(glb: GlbData, opts: { footprintM?: number | null } = {}): CheckResult {
   const failures: string[] = [];
   const warnings: string[] = [];
   const allowed = new Set<string>(MAT_NAMES);
@@ -67,9 +83,11 @@ export function checkModel(glb: GlbData, opts: { footprintM: number }): CheckRes
   const share: Record<string, number> = {};
   for (const [k, v] of Object.entries(area)) share[k] = total ? v / total : 0;
   const sum = (set: Set<string>) => Object.entries(share).reduce((s, [k, v]) => s + (set.has(k) ? v : 0), 0);
-  const ground = sum(GROUND), plant = sum(PLANT), neutral = sum(NEUTRAL), loud = sum(LOUD);
+  const ground = sum(GROUND), plant = sum(PLANT), neutral = sum(NEUTRAL), loud = sum(LOUD), sig = sum(SIG);
   const built = 1 - ground - plant;
-  const neutralShare = built > 0 ? neutral / built : 0;
+  const signatureShare = built > 0 ? sig / built : 0;
+  // the neutral rule counts the signature element separately, so a strong hero never pushes the building out
+  const neutralShare = built - sig > 0 ? neutral / (built - sig) : 0;
   const loudShare = 1 - ground > 0 ? loud / (1 - ground) : 0;
   const glazing = (share['glass'] ?? 0) + (share['window-lit'] ?? 0);
   const litShare = glazing > 0 ? (share['window-lit'] ?? 0) / glazing : null;
@@ -90,6 +108,7 @@ export function checkModel(glb: GlbData, opts: { footprintM: number }): CheckRes
     area: Object.fromEntries(Object.entries(share).sort(([, x], [, y]) => y - x).map(([k, v]) => [k, Math.round(v * 1000) / 1000])),
     neutralShare: Math.round(neutralShare * 1000) / 1000,
     loudShare: Math.round(loudShare * 1000) / 1000,
+    signatureShare: Math.round(signatureShare * 1000) / 1000,
     litShare: litShare === null ? null : Math.round(litShare * 1000) / 1000,
     insideOutShare: Math.round(insideOutShare * 1000) / 1000,
   };
@@ -99,18 +118,30 @@ export function checkModel(glb: GlbData, opts: { footprintM: number }): CheckRes
   if (tris > BUDGET.tris) failures.push(`${tris} triangles; a custom model is at most ${BUDGET.tris} (STYLE.md §6)`);
   if (drawCalls > BUDGET.drawCalls) failures.push(`${drawCalls} draw calls (materials); expect at most ${BUDGET.drawCalls} (STYLE.md §6)`);
   // §7 scale and origin
-  const maxSide = 2 * opts.footprintM;
-  if (Math.max(w, d) > maxSide) failures.push(`footprint ${r1(w)} x ${r1(d)} m is larger than the ${maxSide} m the place reserved`);
-  else if (Math.max(w, d) < 0.35 * maxSide) warnings.push(`footprint ${r1(w)} x ${r1(d)} m is small for its ${maxSide} m spot; it may read as tiny at district zoom`);
+  const level = levelOf(opts.footprintM);
+  const maxSide = CANON.maxSide;
+  if (Math.max(w, d) > maxSide) failures.push(`footprint ${r1(w)} x ${r1(d)} m is larger than the ${maxSide} m build limit; build at the canonical size (pad ${CANON.padMin}-${CANON.padMax} m, at most ${maxSide} m a side): the map scales the model to its spot (STYLE.md §7)`);
+  else if (level === 'area' && Math.max(w, d) < 0.55 * maxSide) warnings.push(`footprint ${r1(w)} x ${r1(d)} m is small for an area landmark; make it a small campus or ensemble of ${CANON.padMin}-${CANON.padMax} m around the hero`);
+  else if (level === 'place' && Math.max(w, d) < 0.3 * maxSide) warnings.push(`footprint ${r1(w)} x ${r1(d)} m is small; use a pad of ${CANON.padMin}-${CANON.padMax} m so it reads at district zoom`);
   if (h > BUDGET.maxHeight) failures.push(`height ${r1(h)} m; keep a custom model under ${BUDGET.maxHeight} m`);
   if (h < BUDGET.minHeight) failures.push(`height ${r1(h)} m; it would not read at district zoom (at least ${BUDGET.minHeight} m)`);
   const off = 0.15 * Math.max(w, d, 1);
   if (Math.abs(cx) > off || Math.abs(cz) > off) failures.push(`origin is not at the footprint centre (centre at x ${r1(cx)}, z ${r1(cz)}) (STYLE.md §7)`);
   if (b.min[1] < -0.25 || b.min[1] > 0.6) failures.push(`lowest point is at y ${r1(b.min[1])}; the model must sit on the ground (y = 0)`);
-  // §1 palette
-  if (built > 0.05 && neutralShare < 0.7) failures.push(`only ${pct(neutralShare)} of the built surface is white/offwhite/glass/roof; aim for 80% (STYLE.md §1)`);
-  else if (built > 0.05 && neutralShare < 0.8) warnings.push(`${pct(neutralShare)} of the built surface is white/offwhite/glass/roof; STYLE.md asks for 80%`);
-  if (loudShare > 0.08) failures.push(`${pct(loudShare)} of the surface is accent/secondary/curb-red; use one accent, sparingly (STYLE.md §1)`);
+  // §0 signature element: required, and not allowed to take over
+  const sigNames = stats.materials.filter((m) => SIG.has(m));
+  if (built > 0.02 && signatureShare < SIGNATURE.min) {
+    failures.push(
+      sigNames.length
+        ? `no signature element: signature colors (${sigNames.join(', ')}) are only ${pct(signatureShare)} of the built surface; the hero must be at least ${pct(SIGNATURE.min)}, roughly a fifth of the visible bulk. Make it much bigger (STYLE.md §0)`
+        : `no signature element: the model has no sig-* or neon material. Add ONE big literal hero (e.g. a roulette wheel for a casino) in signature colors, at least ${pct(SIGNATURE.min)} of the built surface (STYLE.md §0)`,
+    );
+  } else if (built > 0.02 && signatureShare < SIGNATURE.warnBelow) warnings.push(`the signature element is only ${pct(signatureShare)} of the built surface; it should be roughly a fifth of the visible bulk, bigger reads better at district zoom`);
+  if (signatureShare > SIGNATURE.max) failures.push(`signature colors are ${pct(signatureShare)} of the built surface; at most ${pct(SIGNATURE.max)}: the building stays white/offwhite/glass and only the one hero is bold (STYLE.md §0)`);
+  // §1 palette (the signature element is counted separately)
+  if (built - sig > 0.05 && neutralShare < 0.7) failures.push(`only ${pct(neutralShare)} of the building (without the signature element) is white/offwhite/glass/roof; aim for 80% (STYLE.md §1)`);
+  else if (built - sig > 0.05 && neutralShare < 0.8) warnings.push(`${pct(neutralShare)} of the building (without the signature element) is white/offwhite/glass/roof; STYLE.md asks for 80%`);
+  if (loudShare > 0.08) failures.push(`${pct(loudShare)} of the surface is accent/secondary/curb-red; use at most one sparing accent; the bold colors belong to the signature element (STYLE.md §1)`);
   // §3 glass, §7 faces
   if (litShare === null) warnings.push('no glazing at all; most buildings read better with glass bands (STYLE.md §3)');
   else if (litShare < 0.05 || litShare > 0.5) warnings.push(`window-lit is ${pct(litShare)} of the glazing; STYLE.md suggests 15-25% (lit bays at Night)`);

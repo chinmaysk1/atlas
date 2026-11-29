@@ -5,7 +5,7 @@ import { buildModel, formatReport } from './build';
 
 const [cmd = 'check', dirArg = '.', ...rest] = process.argv.slice(2);
 if (cmd !== 'check') {
-  console.error('usage: atlas-asset check [dir] [--footprint <radius m>]');
+  console.error('usage: atlas-asset check [dir] [--footprint <map radius m: 80 place, 260 area>]');
   process.exit(2);
 }
 const fi = rest.indexOf('--footprint');
