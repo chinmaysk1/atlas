@@ -29,6 +29,7 @@ export const linkKind = z.enum(LINK_KINDS);
 export const linkState = z.enum(['approved', 'suggested', 'dismissed']);
 export const suggestionState = z.enum(['pending', 'approved', 'dismissed']);
 export const paletteId = z.enum(['day', 'golden', 'dusk', 'night']);
+/** UI6b: the side-sheet mode is gone; always 'cards' (in-map sheets). Kept so old clients still parse. */
 export const placeView = z.enum(['cards', 'sheet']);
 /** UI4: the site's look (UI only), separate from the island style (the 3D world's colors). */
 export const uiTheme = z.enum(['light', 'dark', 'system']);
@@ -461,6 +462,7 @@ export const settingsPatch = z.object({
   palette: paletteId.optional(),
   primary: hexColor.optional(),
   secondary: hexColor.optional(),
+  /** UI6b: accepted and ignored (the side-sheet mode was removed). */
   placeView: placeView.optional(),
   theme: uiTheme.optional(),
   islandStyle: islandStyleId.optional(),

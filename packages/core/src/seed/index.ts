@@ -96,13 +96,23 @@ export interface SeedResult {
   fixtures: boolean;
 }
 
-/** Seeds an empty database. Does nothing if any node exists. */
-export async function seedDatabase(db: Db, opts: { fixtures?: boolean } = {}): Promise<SeedResult> {
+/** Marks the world as seeded (settings.world_seeded, migration 0006): the seed never runs again. */
+export async function markWorldSeeded(x: Pick<Db, 'execute'>): Promise<void> {
+  await x.execute(sql`INSERT INTO settings (id, world_seeded) VALUES (1, true) ON CONFLICT (id) DO UPDATE SET world_seeded = true`);
+}
+
+/**
+ * Seeds a fresh database once: only while settings.world_seeded is false AND no node exists, then sets
+ * the flag, so a wiped world stays blank after a restart. `again` (tests only) ignores the flag.
+ */
+export async function seedDatabase(db: Db, opts: { fixtures?: boolean; again?: boolean } = {}): Promise<SeedResult> {
   const fixtures = !!opts.fixtures;
   return db.transaction(async (tx): Promise<SeedResult> => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(7266002)`);
-    const [{ n } = { n: 0 }] = await tx.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM nodes`);
-    if (Number(n) > 0) return { seeded: false, fixtures };
+    const [{ n, done } = { n: 0, done: false }] = await tx.execute<{ n: number; done: boolean | null }>(
+      sql`SELECT (SELECT count(*)::int FROM nodes) AS n, (SELECT world_seeded FROM settings WHERE id = 1) AS done`,
+    );
+    if (Number(n) > 0 || (done && !opts.again)) return { seeded: false, fixtures };
 
     const now = Date.now();
     const all = [...AREAS, ...(fixtures ? [...FIXTURE_PLACES, ...FIXTURE_ITEMS] : [])];
@@ -198,6 +208,7 @@ export async function seedDatabase(db: Db, opts: { fixtures?: boolean } = {}): P
         { actor: 'Claude', action: 'create', summary: 'added 2 notes to “Atlas”', whereText: 'Projects › Tech district', at: new Date(now - 3600_000) },
       ]);
     }
+    await markWorldSeeded(tx);
     return { seeded: true, fixtures };
   });
 }

@@ -2,9 +2,11 @@
 //   node_modules/.bin/tsx src/cli.ts create-token --name runner --scope propose
 //   node_modules/.bin/tsx src/cli.ts list-tokens
 //   node_modules/.bin/tsx src/cli.ts revoke-token <name|id>
+//   node_modules/.bin/tsx src/cli.ts wipe-world [--yes]   (dry run without --yes)
 // The secret is printed once on stdout (nothing else goes to stdout, so it can be captured with $(...)).
 import { createServices, migrate, tokenScope } from '@atlas/core';
 import { createDb } from './db';
+import { planWipe, wipeWorld, type WipePlan } from './wipe';
 
 export interface CliIo {
   out: (s: string) => void;
@@ -14,7 +16,19 @@ export interface CliIo {
 const USAGE = `usage:
   create-token --name <name> [--scope propose|full|import]   prints the secret once (default scope: propose)
   list-tokens
-  revoke-token <name|id>`;
+  revoke-token <name|id>
+  wipe-world [--yes]   deletes ALL world data (nodes, files, suggestions, activity...); keeps users,
+                       tokens and settings. Without --yes: a dry run that only prints what would go.`;
+
+const mb = (b: number) => `${(b / 1048576).toFixed(1)} MB`;
+
+function printPlan(io: CliIo, plan: WipePlan, verb: string) {
+  for (const [t, n] of Object.entries(plan.rows)) io.out(`  ${t.padEnd(18)} ${n} rows`);
+  for (const [d, f] of Object.entries(plan.files)) io.out(`  ${`<data>/${d}`.padEnd(18)} ${f.count} files, ${mb(f.bytes)}`);
+  const rows = Object.values(plan.rows).reduce((a, b) => a + b, 0);
+  const files = Object.values(plan.files).reduce((a, f) => a + f.count, 0);
+  io.out(`${verb} ${rows} rows and ${files} files. Kept: users, sessions, auth_throttle, tokens, settings.`);
+}
 
 function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(`--${name}`);
@@ -24,7 +38,7 @@ function flag(args: string[], name: string): string | undefined {
 }
 
 /** Runs one command. Returns the exit code. */
-export async function runCli(args: string[], databaseUrl: string, io: CliIo): Promise<number> {
+export async function runCli(args: string[], databaseUrl: string, io: CliIo, opts: { dataDir?: string } = {}): Promise<number> {
   const [cmd, ...rest] = args;
   if (!cmd || cmd === 'help' || cmd === '--help') {
     io.err(USAGE);
@@ -60,6 +74,19 @@ export async function runCli(args: string[], databaseUrl: string, io: CliIo): Pr
       }
       await svc.tokens.revoke(live[0]!.id);
       io.err(`revoked "${live[0]!.name}"`);
+      return 0;
+    }
+    if (cmd === 'wipe-world') {
+      const dataDir = opts.dataDir ?? process.env.DATA_DIR ?? '/data';
+      if (!rest.includes('--yes')) {
+        io.out(`Dry run (nothing deleted). wipe-world --yes would delete, data dir ${dataDir}:`);
+        printPlan(io, await planWipe(sql, dataDir), 'Would delete');
+        return 0;
+      }
+      const plan = await wipeWorld(sql, dataDir);
+      io.out(`Wiped the world, data dir ${dataDir}:`);
+      printPlan(io, plan, 'Deleted');
+      io.out('The island stays blank after a restart (the seed never runs again). Restart the server now.');
       return 0;
     }
     io.err(USAGE);

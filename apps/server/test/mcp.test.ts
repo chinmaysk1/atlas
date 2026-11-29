@@ -43,7 +43,7 @@ async function makeRig(): Promise<Rig> {
   await migrate(sql);
   await sql`TRUNCATE users, sessions, auth_throttle, tokens CASCADE`;
   await sql`TRUNCATE nodes, links, places, landmarks, suggestions, revisions, activity, sources, sync_ops, assets, asset_jobs RESTART IDENTITY CASCADE`;
-  await seedDatabase(db, { fixtures: true });
+  await seedDatabase(db, { fixtures: true, again: true });
   const dataDir = mkdtempSync(join(tmpdir(), 'atlas-mcp-'));
   dirs.push(dataDir);
   const setupCode = new SetupCode(dataDir);

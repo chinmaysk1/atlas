@@ -8,7 +8,7 @@ function out(r: typeof appSettings.$inferSelect): Settings {
     palette: r.palette as Settings['palette'],
     primary: r.primaryColor,
     secondary: r.secondaryColor,
-    placeView: r.placeView as Settings['placeView'],
+    placeView: 'cards', // UI6b: the side-sheet mode was removed
     theme: r.theme as Settings['theme'],
     islandStyle: r.islandStyle,
     islandCustom: (r.islandCustom as Settings['islandCustom']) ?? null,
@@ -38,7 +38,6 @@ export function settingsService(ctx: Ctx) {
             ...(patch.palette ? { palette: patch.palette } : {}),
             ...(patch.primary ? { primaryColor: patch.primary.toLowerCase() } : {}),
             ...(patch.secondary ? { secondaryColor: patch.secondary.toLowerCase() } : {}),
-            ...(patch.placeView ? { placeView: patch.placeView } : {}),
             ...(patch.theme ? { theme: patch.theme } : {}),
             ...(patch.islandStyle ? { islandStyle: patch.islandStyle } : {}),
             ...(patch.islandCustom !== undefined ? { islandCustom: patch.islandCustom ? lower(patch.islandCustom) : null } : {}),
