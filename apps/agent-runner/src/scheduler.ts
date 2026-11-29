@@ -30,6 +30,8 @@ export function isDue(job: JobName, s: Status, now: Date, cfg: RunnerConfig): bo
       return since >= cfg.schedule.canvasEveryHours * 60 * MIN || retry;
     case 'links':
       return last < lastSlot(now, cfg.schedule.linksAt).getTime() || retry;
+    case 'describe':
+      return since >= cfg.schedule.describeEveryMin * MIN;
   }
 }
 

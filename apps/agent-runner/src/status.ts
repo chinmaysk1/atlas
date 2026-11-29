@@ -37,6 +37,8 @@ export interface Status {
   jobs: Partial<Record<JobName, JobStatus>>;
   /** Canvas refs already handed to an agent (so a skipped announcement is not sent again). */
   canvasSeen: string[];
+  /** describe: runs that ended without a usable result, per attachment id (two strikes and it is marked failed). */
+  describeTries: Record<string, number>;
 }
 
 export const emptyJob = (): JobStatus => ({
@@ -58,6 +60,7 @@ const empty = (limit: number): Status => ({
   backoff: {},
   jobs: {},
   canvasSeen: [],
+  describeTries: {},
 });
 
 export class StatusStore {
