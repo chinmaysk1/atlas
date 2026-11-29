@@ -98,7 +98,7 @@ The server CSP now also allows `blob:` in `media-src`, `frame-src 'self' blob:` 
 Branch `ui6-web` in `~/atlas-ui6-web` (from `main` at 6a1b71d). Brief: `docs/UI6-BRIEF.md` section A + Rules. This section sits at the END of the file so merges of `ui6-api` (which edits the part above) don't conflict.
 
 ## Resume point
-Steps 1, 2 (shell), 3 and 5 committed. `ui6-api` merged at its contract commit (52b742d). Next: discoverability pass (label ⋯ icon, grips, Shortcuts row, tooltips, the action table), then attachments in the note sheet + attachment search hits, then e2e + full suite.
+All of section A built and committed; `ui6-api` merged up to b2d86fc. Next: full suite on the integrated branch (lint, typecheck, unit, GPU e2e desktop + firefox, gate), production-build shots + webm into `docs/private/ui6/`, final notes.
 
 ## How to run
 - Build: `pnpm --filter @atlas/web build`. Stack: `ATLAS_E2E_PORT=4196 ATLAS_E2E_PG_PORT=54396 ATLAS_E2E_DATA=$LOCALAPPDATA/Temp/atlas-ui6w-shots pnpm exec tsx e2e/start-stack.ts`.
@@ -123,4 +123,38 @@ Steps 1, 2 (shell), 3 and 5 committed. `ui6-api` merged at its contract commit (
   - Place menu (`map/ui6/actions.ts` `placeMenuItems` / `placeMenuAt`): Add note or task, Rename, Move, Connect to…, Delete. Used by the sheet header ⋯, the right-click menu and (next) the label ⋯ icon.
 - **3. Move whole landmarks.** Engine (`World.ts`): press-and-drag now works on a landmark model (drags its area/district), an area/district label (any zoom) and a district's sheet name, besides places. The drag carries the whole subtree (`subtreeOf`) and keeps the grab offset; the live preview moves models, labels, arcs, the hillside letter and the grown land (`shiftExtras`). An area may be dropped on real land still under the sea (its land grows there); everything else needs dry land. `moveEntity` now moves an entity's land, letter and label anchor too, so undo/redo and other clients follow through the normal live-places path. Move mode (⋯ > Move, click where) works for areas/districts too, also from the island view. A toast "Moved X with everything in it" offers Undo (Ctrl+Z works as before).
   - Server (small, in this tree because the UI6-api brief doesn't cover it): `packages/core/src/services/groupMove.ts` `shiftGroup` moves every place under an area/district, their landmarks and label anchors by the same offset after `moveNodeTx` fits the root (addresses untouched); the fit ignores the moved group itself; a district with no free full-size spot still lands where dropped if it's dry land (`placing.ts` `dryLand`). New undo step `landmark_state` (`writes.ts`, `activity.ts`), so Activity > Undo puts landmarks back too. Test: `apps/server/test/api.test.ts` "UI6: moving a whole landmark". Agents: unchanged (MCP `move_node` still only proposes unless the user asked).
-- **5. Phone sheets vs settings button**: the sheet placement treats the phone's settings and zoom buttons as obstacles (`hudRects`), so no sheet (or note sheet) sits under them.
+- **5. Phone sheets vs settings button**: the sheet placement treats the phone's settings, undo and zoom buttons as obstacles (`hudRects`), so no sheet (or note sheet) sits under them. A note sheet that fits on no side is clamped on screen above those buttons (phone max height `100dvh - 200px`).
+- **2b. Attachments** (`map/ui6/Attachments.tsx`, store block "UI6-web: attachments"): list in the note sheet with inline viewers (image open by default; PDF in the browser's viewer via an iframe at `#page=N`; `<video>`/`<audio>` with controls; other files download), "+ Attach" (hidden `<input type=file multiple>`: phones offer camera/photos/files there), drop files anywhere on the note sheet ("Drop to attach" overlay), upload progress bars (XHR progress from the client), limits checked before sending (25 MB, video 200 MB) with a plain error row, duplicates ("already attached here") as a toast, remove with an Undo toast (+ Ctrl+Z; attach is undoable too), "Reading…" while the server extracts text, "Description on the next agent run" while a describe job waits, the description under the file once there. Rows in the district sheet show a paperclip with the count (`attachCounts` from `GET /nodes/:id`). Live: SSE `attachment` events update lists and counts.
+  - Search: attachment hits show the file name, "page N", the matching text and "In “note” · breadcrumb"; picking one flies to the place and opens the note sheet scrolled to that file, the PDF at that page.
+- **4. Discoverability**: label ⋯ button (hover; phone: after the first tap on a label), one place menu for ⋯ and right-click, visible Undo/Redo buttons (bottom left, labels say what they undo), Settings > Shortcuts, shortcut hints in tooltips (rows: "Click to open · drag to link · F2 rename · Del delete"; labels: "Click to go there · drag to move · ⋯ for options"; Undo/Redo; ✕ "(Esc)"), Move in the ⋯ menus on phone too (move mode works with taps).
+
+## Discoverability: every action -> what reveals it
+Nothing below is right-click-only or shortcut-only (e2e `ui6.spec.ts` "every ⋯ menu..." checks the menus and that right-click menus hold nothing extra).
+
+| Action | Visible way | Also |
+|---|---|---|
+| Open a note/task | click its row in the district sheet; click its pin in the place scene; search result | Enter on a focused row |
+| Close the note sheet | ✕ (desktop) / back arrow (phone) | Esc |
+| Rename a note/task | click its title in the note sheet; row pencil (hover); note ⋯ > Rename | F2 on a focused row |
+| Edit a note's body | click the text (pencil shown) in the note sheet | |
+| Mark a task done | row checkbox; status pill in the note sheet | |
+| Due date | date field in the note sheet (✕ clears) | |
+| Delete a note/task | row trash (hover); note ⋯ > Delete | Del on a focused row |
+| Move a note/task to another place | note ⋯ > Move to… (picker) | |
+| Link two things | note sheet "Connect…" (picker); place ⋯ > Connect to…; drag a row (grip on hover, hint while dragging) | |
+| Remove a link | ✕ on the link chip in the note sheet | |
+| History / restore a version | note sheet "History" > Show; note ⋯ > History | |
+| Attach files | "Attach" in the note sheet (phone: camera/photos) | drop files on the note sheet |
+| View / download / remove a file | file name or eye (view), download arrow, trash | |
+| Add a note/task to a place | sheet "+ Add"; place ⋯ > Add note or task; click the place on the map | |
+| New place / area | click open land (district / island zoom) | |
+| Rename a place/district/area | label ⋯, sheet ⋯ > Rename | right-click (same menu) |
+| Delete a place/district/area | label ⋯, sheet ⋯ > Delete (asks once) | right-click |
+| Move a place | drag its model, label or sheet name (grab cursor, hint while dragging); sheet move icon; ⋯ > Move (then click/tap the spot) | |
+| Move a whole area/district | drag its landmark, label or sheet name; ⋯ > Move | |
+| Undo / redo | Undo/Redo buttons (bottom left); Undo on toasts | Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z |
+| Zoom | + / − buttons | wheel, Ctrl+wheel, pinch |
+| Reset north | compass button | |
+| Cancel a drag / move / menu | ✕ in the hint or menu | Esc, right-click |
+| See all shortcuts | Settings > Shortcuts | |
+
