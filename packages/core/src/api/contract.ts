@@ -278,10 +278,20 @@ export const importStatus = z.object({
 });
 export type ImportStatus = z.infer<typeof importStatus>;
 
+const importLevel = importText(300).transform((s) => s.trim().replace(/\s+/g, ' ')).refine(Boolean);
+/** Where an imported item goes: area → district (a theme category) → place (its project). Missing levels are made on approval. */
+export const importHome = z.object({ area: importLevel, district: importLevel.optional(), place: importLevel.optional() }).strict();
+export type ImportHome = z.infer<typeof importHome>;
 export const importCandidate = z.object({
   excerptId: importId,
-  kind: z.enum(['project', 'task', 'decision']),
-  parentId: uuid.nullable(),
+  /**
+   * Only big things: a project (becomes a place; body = short status + next step), the user's own to-do
+   * (task) or a someday idea, each in its project's place. Never decisions or implementation chatter.
+   */
+  kind: z.enum(['project', 'task', 'idea']),
+  /** An existing parent (a place for items; a district for projects). Null or absent: use `home`. */
+  parentId: uuid.nullable().optional(),
+  home: importHome.optional(),
   title: importText(300).transform((s) => s.trim()).refine(Boolean),
   bodyMd: importText(2000),
   reason: importText(500).transform((s) => s.trim()).refine(Boolean),
@@ -366,10 +376,14 @@ export const createNodeInput = z.object({
       kit: z.string().max(64).nullish(),
       high: z.boolean().optional(),
       /**
-       * Only with kind 'area': the item goes in a district of that name inside the area (area "Academics"
-       * + district "Cal Poly"). Either level is reused when it exists; approving makes what is missing.
+       * Only with kind 'area': a home PATH. The item goes in a district of that name inside the area (area
+       * "Academics" + district "Cal Poly") and, with `place`, in the place of that name inside it (the most
+       * specific category, e.g. "CSC 4553 Operating Systems"). Every level is reused when it exists (same
+       * normalized title); approving makes what is missing, once. Notes, tasks and decisions belong in a place.
        */
       district: title.optional(),
+      /** Only with kind 'area': the place (title) the item goes in, inside `district` (or the area itself). */
+      place: title.optional(),
     })
     .optional(),
   /** P5: source refs stored with the new item (agents' Canvas and chat-import proposals). */

@@ -220,4 +220,41 @@ test.describe('ui4 panels', () => {
     const t1 = await page.evaluate(() => { const t = (window as unknown as Win).__atlas.rig.target; return { x: t.x, z: t.z }; });
     expect(Math.hypot(t1.x - t0.x, t1.z - t0.z)).toBeGreaterThan(200);
   });
+
+  test('LEVELS: a suggestion with a home path names the new place; approving makes it; Settings says chat memories', async ({ page }) => {
+    await openMap(page);
+    // a class place nobody has yet (unique per run: the projects share one stack)
+    const place = `CSC ${4000 + (Date.now() % 1000)} Operating Systems`;
+    const title = `Quiz ${Date.now()}`;
+    const res = await page.evaluate(async ({ place, title }) => {
+      const me = await (await fetch('/api/me')).json();
+      const tok = await (await fetch('/api/tokens', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': me.csrfToken }, body: JSON.stringify({ name: `e2e levels ${Date.now()}`, scope: 'propose' }) })).json();
+      const r = await fetch('/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${tok.secret}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'propose', arguments: { op: { op: 'create_node', node: { kind: 'task', title, home: { kind: 'area', title: 'Academics', district: 'Cal Poly', place } } }, reason: 'New on Canvas' } } }),
+      });
+      return r.text();
+    }, { place, title });
+    expect(res).toContain('proposed');
+    await page.reload();
+    await expect(page.locator('.map[data-ready="1"]')).toBeAttached({ timeout: 120_000 });
+    await page.locator('.tray > .sq').click();
+    const row = page.locator('.tray .sg', { hasText: title });
+    await expect(row).toContainText(`Add a task “${title}” to “${place}” (new place in Academics → Cal Poly)`);
+    await row.locator('button', { hasText: 'Approve' }).click();
+    await expect(page.locator('.sh-row.ui4-pulse', { hasText: title })).toBeVisible(T);
+    await expect.poll(() => idOf(page, place), T).not.toBeNull();
+    await page.locator('.tray .ui4-x').click();
+    // Settings > Import uses the user's words
+    await page.locator('.settings > .sq').click();
+    await expect(page.locator('section[aria-label="Import"]')).toContainText(/\d+ chat memor(y|ies) received · \d+ waiting · \d+ suggested/);
+    await page.locator('.settings > .sq').click();
+    // leave the stack as it was: the new place (and its task) go to the trash
+    const id = await idOf(page, place);
+    await page.evaluate(async (id) => {
+      const me = await (await fetch('/api/me')).json();
+      await fetch(`/api/nodes/${id}`, { method: 'DELETE', headers: { 'x-csrf-token': me.csrfToken } });
+    }, id);
+  });
 });

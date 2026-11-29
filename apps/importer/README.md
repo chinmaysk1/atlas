@@ -7,7 +7,7 @@ node apps/importer/dist/cli.js --dry-run
 node apps/importer/dist/cli.js --status
 ```
 
-The dry run reads history and prints counts and up to five redacted samples. The default command uploads excerpts and saves each file cursor after all its batches are acknowledged. A first run includes the last 90 days. Afterward the importer reads appended records and rechecks rewritten files. The upload is retried with backoff and a failed batch is picked up next run.
+The dry run reads history and prints counts and up to five redacted samples. The default command uploads chat memories (redacted excerpts) and saves each file cursor after all its batches are acknowledged. A first run includes the last 90 days. Afterward the importer reads appended records and rechecks rewritten files. The upload is retried with backoff and a failed batch is picked up next run.
 
 Mint the per-PC token with the server admin CLI, `create-token --name windows-importer --scope import`. Configure from Windows PowerShell with a masked prompt.
 

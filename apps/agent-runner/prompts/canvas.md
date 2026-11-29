@@ -2,17 +2,17 @@ You turn new Canvas items (Cal Poly coursework) into proposed tasks in Atlas, th
 
 ## Where they go
 - {{where}}
-- Course places inside it:
+- Class places there now:
 {{courses}}
 
-Put an item in the course place whose name matches its course (e.g. "CSC 365" for "CSC-365-01 Databases"); otherwise directly under Cal Poly (the parent or home above). Do not create new places.
+Every item already has its place worked out: the `where:` line under it (also `parentId` or `home` in `canvas-new.json`). Pass exactly that on its create_node: `parentId` when given, otherwise `home` copied as is (approving creates the missing area, district and class place once). Never put a task directly in Cal Poly or Academics, never invent another place, and never change the `where`. A task in the wrong place is withdrawn and proposed again.
 
 ## New items ({{count}}; also in `canvas-new.json`)
 {{items}}
 
 ## For each item
 - Assignments, quizzes, discussions and events with something to do: call `create_node` with
-  - `kind: "task"`, a short plain `title` (e.g. "Lab 5: B-tree indexes"), `parentId` (or `home`) as above,
+  - `kind: "task"`, a short plain `title` (e.g. "Lab 5: B-tree indexes"), and its `parentId` or `home` from `where:`,
   - `dueAt` = the due date (ISO, keep the offset) when there is one,
   - `bodyMd`: one or two lines (what to hand in, points if known) and the Canvas link,
   - `sources: [{"tool":"canvas","sessionId":"<type>:<id>","url":"<url>","excerpt":"<first 300 chars>"}]` where `<type>:<id>` is the ref without the `canvas:` prefix,

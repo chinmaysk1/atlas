@@ -1,46 +1,73 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { type ImportCandidate, type ImportClaimResult, type ImportExcerpt, type ImportStatus } from '../api/contract';
+import { planImportHomes, type PlannedImport } from '../api/importHomes';
 import { importExcerpts, nodes, sources, suggestions } from '../db/schema';
-import { conflict, transact, type Ctx, type Exec } from './core';
-import { findImportHome, proposeSuggestionTx } from './suggestions';
+import { conflict, transact, type Ctx, type Exec, type TxCtx } from './core';
+import { proposeSuggestionTx } from './suggestions';
 import type { TokenPrincipal } from './tokens';
 
 const LEASE_MS = 45 * 60_000;
 const DEDUPE_LOCK = 7_266_006;
 const CLEAR_LEASE = { claimId: null, claimedBy: null, claimUntil: null };
-const IMPORT_HOME = 'Projects';
 const TARGET_KINDS = ['area', 'district', 'place', 'project'];
 const normalize = (text: string) => text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const normalizedSql = (value: SQL) => sql`lower(btrim(regexp_replace(normalize(${value}, NFKC), '[[:space:]]+', ' ', 'g')))`;
 
-async function duplicate(x: Exec, candidate: ImportCandidate, excerpt: ImportExcerpt, seedHome: boolean) {
-  const { kind, title, parentId } = candidate;
+/** Is this planned suggestion already in Atlas (a live node, or an earlier suggestion in any state)? */
+async function duplicate(x: Exec, plan: PlannedImport, excerpt: ImportExcerpt) {
+  const { candidate: { title }, kind, parentId, home } = plan;
   const sourceRef = `${excerpt.tool}:${excerpt.sessionId}`;
+  const isPlace = kind === 'place';
   const sameTitle = (value: SQL) => sql`${normalizedSql(value)} = ${normalizedSql(sql`${title}::text`)}`;
   const [existing] = await x.select({ id: nodes.id }).from(nodes).where(and(
-    kind === 'project' ? inArray(nodes.kind, ['project', 'place']) : eq(nodes.kind, kind),
+    isPlace ? inArray(nodes.kind, ['project', 'place']) : eq(nodes.kind, kind),
+    isNull(nodes.deletedAt),
     sameTitle(sql`${nodes.title}`),
-    kind === 'project' ? undefined : or(
+    isPlace ? undefined : or(
       parentId ? eq(nodes.parentId, parentId) : undefined,
       sql`EXISTS (SELECT 1 FROM ${sources} WHERE ${sources.nodeId} = ${nodes.id}
         AND ${sources.tool} = ${excerpt.tool} AND ${sources.sessionId} = ${excerpt.sessionId})`,
     ),
   )).limit(1);
   if (existing) return true;
-  const proposedKind = sql`${suggestions.opJson}->'node'->>'kind'`;
+  const node = (path: string) => sql.raw(`(${suggestions.opJson.name}->'node'${path})`);
+  const proposedKind = node(`->>'kind'`);
+  const level = (path: string, value: string | undefined) =>
+    sql`${normalizedSql(sql`coalesce(${node(`->'home'->>'${path}'`)}, '')`)} = ${normalizedSql(sql`${value ?? ''}::text`)}`;
   const [previous] = await x.select({ id: suggestions.id }).from(suggestions).where(and(
     sql`${suggestions.opJson}->>'op' = 'create_node'`,
-    kind === 'project' ? inArray(proposedKind, ['project', 'place']) : sql`${proposedKind} = ${kind}`,
-    sameTitle(sql`${suggestions.opJson}->'node'->>'title'`),
-    kind === 'project' ? undefined : or(
-      parentId ? sql`${suggestions.opJson}->'node'->>'parentId' = ${parentId}` : undefined,
-      seedHome ? sql`${suggestions.opJson}->'node'->'home'->>'kind' = 'area'
-        AND ${suggestions.opJson}->'node'->'home'->>'title' = ${IMPORT_HOME}` : undefined,
+    isPlace ? inArray(proposedKind, ['project', 'place']) : sql`${proposedKind} = ${kind}`,
+    sameTitle(node(`->>'title'`)),
+    isPlace ? undefined : or(
+      parentId ? sql`${node(`->>'parentId'`)} = ${parentId}` : undefined,
+      home ? and(sql`${node(`->'home'->>'kind'`)} = 'area'`, level('title', home.title), level('district', home.district), level('place', home.place)) : undefined,
       eq(suggestions.sourceRef, sourceRef),
     ),
   )).limit(1);
   return !!previous;
+}
+
+/** A project place's new status (body), once per chat session and only when the text changed. */
+async function proposeStatusUpdate(t: TxCtx, placeId: string, candidate: ImportCandidate, excerpt: ImportExcerpt) {
+  const bodyMd = candidate.bodyMd.trim();
+  if (!bodyMd) return false;
+  const [place] = await t.tx.select({ title: nodes.title, bodyMd: nodes.bodyMd }).from(nodes).where(eq(nodes.id, placeId));
+  if (!place || place.bodyMd.trim() === bodyMd) return false;
+  const sourceRef = `${excerpt.tool}:${excerpt.sessionId}`;
+  const [earlier] = await t.tx.select({ id: suggestions.id }).from(suggestions).where(and(
+    sql`${suggestions.opJson}->>'op' = 'update_node'`, sql`${suggestions.opJson}->>'id' = ${placeId}`,
+    or(eq(suggestions.sourceRef, sourceRef), sql`${suggestions.opJson}->'patch'->>'bodyMd' = ${bodyMd}`),
+  )).limit(1);
+  if (earlier) return false;
+  await proposeSuggestionTx(t, {
+    op: { op: 'update_node', id: placeId, patch: { bodyMd } },
+    title: `Update the status of “${place.title}”`,
+    reason: candidate.reason,
+    sourceRef,
+    importExcerptId: excerpt.id,
+  });
+  return true;
 }
 
 function excerptOut(row: typeof importExcerpts.$inferSelect): ImportExcerpt {
@@ -91,7 +118,7 @@ export function importService(ctx: Ctx) {
           .from(nodes)
           .where(and(isNull(nodes.deletedAt), inArray(nodes.kind, TARGET_KINDS)))
           .orderBy(sql`CASE WHEN ${match} THEN 0 WHEN ${nodes.kind} = 'area' THEN 1
-            WHEN ${nodes.kind} = 'district' THEN 2 ELSE 3 END`, asc(nodes.title), asc(nodes.id)).limit(120);
+            WHEN ${nodes.kind} = 'district' THEN 2 ELSE 3 END`, asc(nodes.title), asc(nodes.id)).limit(300);
         return { claimId, excerpts: rows.map(excerptOut), targets };
       });
     },
@@ -106,24 +133,22 @@ export function importService(ctx: Ctx) {
         // Different runner claims can suggest the same thing at once. Serialize the duplicate check and insert.
         await t.tx.execute(sql`SELECT pg_advisory_xact_lock(${DEDUPE_LOCK})`);
         let proposed = 0;
-        for (const candidate of candidates) {
-          const excerpt = excerpts.get(candidate.excerptId);
-          if (!excerpt) continue;
-          let parentId = candidate.parentId;
-          let seedHome = true;
-          if (parentId) {
-            const [parent] = await t.tx.select({ kind: nodes.kind, title: nodes.title }).from(nodes)
-              .where(and(eq(nodes.id, parentId), isNull(nodes.deletedAt)));
-            if (!parent || !TARGET_KINDS.includes(parent.kind)) continue;
-            seedHome = parent.kind === 'area' && normalize(parent.title) === normalize(IMPORT_HOME);
-          } else {
-            parentId = (await findImportHome(t.tx, IMPORT_HOME))?.id ?? null;
+        const tree = await t.tx.select({ id: nodes.id, kind: nodes.kind, title: nodes.title, parentId: nodes.parentId }).from(nodes)
+          .where(and(isNull(nodes.deletedAt), inArray(nodes.kind, TARGET_KINDS))).orderBy(asc(nodes.createdAt), asc(nodes.id)).limit(5000);
+        const usable = candidates.filter((c) => excerpts.has(c.excerptId));
+        for (const plan of planImportHomes(usable, tree, (id) => excerpts.get(id)?.project ?? '')) {
+          const { candidate } = plan;
+          const excerpt = excerpts.get(candidate.excerptId)!;
+          if (plan.existingId) {
+            // the project is already a place: suggest a status update of it, never a second place
+            if (await proposeStatusUpdate(t, plan.existingId, candidate, excerpt)) proposed++;
+            continue;
           }
-          if (await duplicate(t.tx, { ...candidate, parentId }, excerpt, seedHome)) continue;
+          if (await duplicate(t.tx, plan, excerpt)) continue;
           await proposeSuggestionTx(t, {
             op: { op: 'create_node', node: {
-              kind: candidate.kind, title: candidate.title, bodyMd: candidate.bodyMd, parentId,
-              ...(parentId ? {} : { home: { kind: 'area', title: IMPORT_HOME } }),
+              kind: plan.kind, title: candidate.title, bodyMd: candidate.bodyMd,
+              ...(plan.parentId ? { parentId: plan.parentId } : { home: plan.home! }),
               sources: [{ tool: excerpt.tool, sessionId: excerpt.sessionId, at: excerpt.at, excerpt: excerpt.text.slice(0, 300) }],
             } },
             reason: candidate.reason,

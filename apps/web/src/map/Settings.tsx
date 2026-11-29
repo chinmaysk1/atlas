@@ -191,7 +191,7 @@ function ImportRow({ open }: { open: boolean }) {
           : 'Loading import status…'}</span>
       </div>
       {status && !failed && <div className="pp-account">
-        <span className="t">{status.received} received · {status.pending} pending · {status.proposed} proposed</span>
+        <span className="t">{status.received} {status.received === 1 ? 'chat memory' : 'chat memories'} received · {status.pending} waiting · {status.proposed} suggested</span>
       </div>}
     </section>
   );

@@ -8,7 +8,7 @@ import { Icon } from './icons';
 const SCOPE_INFO: Record<TokenScope, string> = {
   full: 'Full: the agent can read and change everything, and its changes apply right away.',
   propose: 'Propose: the agent can read everything, but its changes wait in your Suggestions for approval.',
-  import: 'Import: the Windows importer can upload chat excerpts.',
+  import: 'Import: the Windows importer can upload chat memories.',
 };
 const scopeName = (s: TokenScope) => ({ full: 'Full', propose: 'Propose', import: 'Import' })[s];
 

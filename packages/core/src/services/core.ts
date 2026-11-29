@@ -31,6 +31,7 @@ export class AtlasError extends Error {
 export const notFound = (what = 'Not found') => new AtlasError('not_found', 404, what);
 export const badRequest = (code: string, message: string) => new AtlasError(code, 400, message);
 export const conflict = (code: string, message: string) => new AtlasError(code, 409, message);
+export const forbidden = (message: string) => new AtlasError('forbidden', 403, message);
 
 /* ------------------------------------------------------------------ event bus */
 

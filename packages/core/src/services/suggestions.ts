@@ -4,8 +4,8 @@ import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { nodes, suggestions } from '../db/schema';
 import { suggestionOp, type Suggestion, type SuggestionList, type SuggestionResult } from '../api/contract';
-import { KIND_LABEL, conflict, isPlaceKind, notFound, parseInput, quote, transact, type Ctx, type Exec, type TxCtx } from './core';
-import { createNodeTx } from './nodes';
+import { KIND_LABEL, conflict, forbidden, isPlaceKind, notFound, parseInput, quote, transact, type Ctx, type Exec, type TxCtx } from './core';
+import { findLevel, lookupHomePath, resolveHomePathTx, updateNodeTx, type PathLevel } from './nodes';
 import { applyOpTx } from './ops';
 import { refsFor } from './tree';
 import { recordActivity } from './writes';
@@ -49,13 +49,29 @@ async function focusOf(t: TxCtx, op: SuggestionOp, ids: string[]): Promise<{ pla
   return null;
 }
 
+/** “ (new place in Academics → Cal Poly)” when approving will create levels of the home path; '' when all exist. */
+function newLevels(levels: PathLevel[]): string {
+  const miss = levels.findIndex((l) => !l.id);
+  if (miss < 0) return '';
+  const last = levels.length - 1;
+  if (last === 0) return ' (new area)';
+  const path = levels.slice(0, last).map((l, i) => (i === miss ? `new ${l.kind} ${l.title}` : l.title)).join(' → ');
+  return ` (new ${levels[last]!.kind} in ${path})`;
+}
+
 async function describeOp(x: Exec, op: SuggestionOp): Promise<string> {
   const refs = await refsFor(x, touchedIds(op));
   const t = (id: string) => quote(refs[id]?.title ?? 'an item');
   switch (op.op) {
-    case 'create_node':
-      return `Add ${KIND_LABEL[op.node.kind] ?? 'an item'} ${quote(op.node.title)}${op.node.home
-        ? ` to ${quote(op.node.home.district ?? op.node.home.title)}` : op.node.parentId ? ` to ${t(op.node.parentId)}` : ''}`;
+    case 'create_node': {
+      const h = op.node.home;
+      const what = `Add ${KIND_LABEL[op.node.kind] ?? 'an item'} ${quote(op.node.title)}`;
+      if (h?.kind === 'area') {
+        const levels = await lookupHomePath(x, { title: h.title, district: h.district, place: isPlaceKind(op.node.kind) ? undefined : h.place });
+        return `${what} to ${quote(levels.at(-1)!.title)}${newLevels(levels)}`;
+      }
+      return `${what}${h ? ` to ${quote(h.title)}` : op.node.parentId ? ` to ${t(op.node.parentId)}` : ''}`;
+    }
     case 'update_node':
       return `Edit ${t(op.id)}`;
     case 'move_node':
@@ -140,21 +156,22 @@ export async function findImportHome(x: Exec, title: string) {
   return home;
 }
 
-/** The district of that name in the area (live, by normalized title), oldest first. */
-async function findDistrict(x: Exec, areaId: string, title: string) {
-  const [d] = await x.select({ id: nodes.id }).from(nodes).where(and(
-    eq(nodes.kind, 'district'), eq(nodes.parentId, areaId), isNull(nodes.deletedAt), sql`lower(btrim(${nodes.title})) = lower(btrim(${title}::text))`,
-  )).orderBy(asc(nodes.createdAt), asc(nodes.id)).limit(1);
-  return d;
+async function finish(t: TxCtx, id: string, r: { activityId: string | null; focus: SuggestionResult['focus'] }): Promise<SuggestionResult> {
+  const [u] = await t.tx
+    .update(suggestions)
+    .set({ state: 'approved', resolvedAt: t.now })
+    .where(eq(suggestions.id, id))
+    .returning();
+  const s = await out(t.tx, u!);
+  t.events.push({ type: 'suggestion', op: 'approved', suggestion: s });
+  return { suggestion: s, activityId: r.activityId, focus: r.focus };
 }
 
-/** Area → district homes (Canvas on a blank island): reuse what exists, make what is missing, under one lock. */
-async function resolveDistrictHome(t: TxCtx, home: { title: string; district: string }): Promise<string> {
-  await t.tx.execute(sql`SELECT pg_advisory_xact_lock(7266007)`);
-  let areaId = (await findImportHome(t.tx, home.title))?.id;
-  areaId ??= (await createNodeTx(t, { kind: 'area', title: home.title })).node.id;
-  const d = await findDistrict(t.tx, areaId, home.district);
-  return d?.id ?? (await createNodeTx(t, { kind: 'district', title: home.district, parentId: areaId })).node.id;
+/** The place already exists (an earlier approval made it for an item): keep it, and give it the text if it has none. */
+async function reusePlace(t: TxCtx, placeId: string, bodyMd: string | undefined) {
+  const [row] = await t.tx.select({ bodyMd: nodes.bodyMd }).from(nodes).where(eq(nodes.id, placeId));
+  const activityId = bodyMd?.trim() && !row?.bodyMd.trim() ? (await updateNodeTx(t, placeId, { bodyMd })).activityId : null;
+  return { activityId, focus: { placeId, itemId: null } };
 }
 
 export function suggestionService(ctx: Ctx) {
@@ -171,24 +188,33 @@ export function suggestionService(ctx: Ctx) {
       transact(ctx, actor, async (t) => {
         const row = await pending(t, id);
         let op = row.opJson as SuggestionOp;
-        if (op.op === 'create_node' && op.node.home?.kind === 'area' && op.node.home.district) {
-          op = { ...op, node: { ...op.node, home: undefined, parentId: await resolveDistrictHome(t, { title: op.node.home.title, district: op.node.home.district }) } };
-        } else if (row.importExcerptId && op.op === 'create_node' && op.node.home?.kind === 'area') {
+        const home = op.op === 'create_node' ? op.node.home : undefined;
+        if (op.op === 'create_node' && op.node.kind === 'place' && home?.kind === 'area') {
+          // a new place (an imported project) with a home path: reuse area → district, and a place of the same name in it
+          const parentId = await resolveHomePathTx(t, { title: home.title, district: home.district });
+          const same = await findLevel(t.tx, 'place', parentId, op.node.title);
+          if (same) return finish(t, id, await reusePlace(t, same.id, op.node.bodyMd));
+          op = { ...op, node: { ...op.node, home: undefined, parentId } };
+        } else if (row.importExcerptId && op.op === 'create_node' && home?.kind === 'area' && !home.district && !home.place) {
           // Several proposals can seed the same area. The first approval creates it and the others reuse it.
           await t.tx.execute(sql`SELECT pg_advisory_xact_lock(7266007)`);
-          const home = await findImportHome(t.tx, op.node.home.title);
-          if (home) op = { ...op, node: { ...op.node, home: undefined, parentId: home.id } };
+          const area = await findImportHome(t.tx, home.title);
+          if (area) op = { ...op, node: { ...op.node, home: undefined, parentId: area.id } };
         }
+        // (a home path with a district or place is resolved, with reuse, inside createNodeTx)
         const { activityId, ids } = await applyOpTx(t, op);
-        const focus = await focusOf(t, op, ids);
-        const [u] = await t.tx
-          .update(suggestions)
-          .set({ state: 'approved', resolvedAt: t.now })
-          .where(eq(suggestions.id, id))
-          .returning();
-        const s = await out(t.tx, u!);
-        t.events.push({ type: 'suggestion', op: 'approved', suggestion: s });
-        return { suggestion: s, activityId, focus };
+        return finish(t, id, { activityId, focus: await focusOf(t, op, ids) });
+      }),
+
+    /** An agent takes back its own pending suggestion (e.g. the Canvas job repairing a wrong home). Deletes it. */
+    withdraw: (id: string, actor: string): Promise<{ ok: true }> =>
+      transact(ctx, actor, async (t) => {
+        const row = await pending(t, id);
+        if (row.createdBy !== actor) throw forbidden('Only the agent that proposed it can withdraw a suggestion');
+        const s = { ...(await out(t.tx, row)), state: 'dismissed' as const, resolvedAt: t.now.toISOString() };
+        await t.tx.delete(suggestions).where(eq(suggestions.id, id));
+        t.events.push({ type: 'suggestion', op: 'dismissed', suggestion: s });
+        return { ok: true as const };
       }),
 
     dismiss: (id: string, actor = 'you'): Promise<SuggestionResult> =>

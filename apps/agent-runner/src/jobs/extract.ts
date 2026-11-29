@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import {
-  IMPORT_BATCH_LIMIT, importCandidates, importExcerpt, routes, type ImportCandidate, type ImportClaimResult, type ImportExcerpt,
+  IMPORT_BATCH_LIMIT, compactTree, importCandidates, importExcerpt, planImportHomes, routes,
+  type ImportCandidate, type ImportClaimResult, type ImportExcerpt, type TreeNode,
 } from '@atlas/core/api';
 import { prompt, type JobContext, type JobOutcome } from '../runner';
 
@@ -70,7 +71,9 @@ async function extractCandidates(ctx: JobContext, excerpts: ImportExcerpt[], tar
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, 'run-'));
   try {
-    writeFileSync(join(dir, 'excerpts.json'), JSON.stringify({ groups, targets, previous }, null, 2) + '\n');
+    // the island's area › district › place tree, compact, so homes reuse what exists
+    const tree = compactTree(targets).split('\n').filter(Boolean);
+    writeFileSync(join(dir, 'excerpts.json'), JSON.stringify({ groups, tree, targets, previous }, null, 2) + '\n');
     const result = await ctx.invoke({
       prompt: prompt('extract', { sessions: refs.length, count: excerpts.length }),
       cwd: dir,
@@ -98,27 +101,37 @@ async function extractCandidates(ctx: JobContext, excerpts: ImportExcerpt[], tar
   }
 }
 
-async function postInboxSuggestions(ctx: JobContext, excerpts: ImportExcerpt[], candidates: ImportCandidate[], previous: SourceMatch[]) {
+async function postInboxSuggestions(ctx: JobContext, excerpts: ImportExcerpt[], candidates: ImportCandidate[], previous: SourceMatch[], tree: TreeNode[]) {
   const byId = new Map(excerpts.map((excerpt) => [excerpt.id, excerpt]));
   const seen = new Set<string>();
   let proposed = 0;
-  for (const { excerptId, kind, title, parentId, bodyMd, reason } of candidates) {
-    const excerpt = byId.get(excerptId);
-    if (!excerpt || !parentId) continue;
+  const usable = candidates.filter((c) => byId.has(c.excerptId));
+  for (const { candidate, kind, parentId, home, existingId } of planImportHomes(usable, tree, (id) => byId.get(id)?.project ?? '')) {
+    const { excerptId, title, bodyMd, reason } = candidate;
+    const excerpt = byId.get(excerptId)!;
     const ref = sourceRef(excerpt);
+    if (existingId) {
+      // the project is already a place: a status update, once per chat session
+      if (!bodyMd.trim() || seen.has(`update:${existingId}`)
+        || previous.find((m) => m.ref === ref)?.suggestions.some((s) => s.title === `Edit “${tree.find((n) => n.id === existingId)?.title}”`)) continue;
+      await ctx.atlas.call('propose', { op: { op: 'update_node', id: existingId, patch: { bodyMd: bodyMd.trim() } }, reason, source: ref });
+      seen.add(`update:${existingId}`);
+      proposed++;
+      continue;
+    }
     const name = normalize(title);
-    const key = JSON.stringify([kind, kind === 'project' ? null : parentId, name]);
+    const key = JSON.stringify([kind, kind === 'place' ? null : parentId ?? [home?.title, home?.district, home?.place].map((x) => normalize(x ?? '')), name]);
     if (seen.has(key)) continue;
     const match = previous.find((m) => m.ref === ref);
     if (match?.nodes.some((n) => normalize(n.title) === name)
       || match?.suggestions.some((s) => normalize(s.title.split('“')[1]?.split('”')[0] ?? s.title) === name)) continue;
     const { results } = await ctx.atlas.call<{ results: { title: string }[] }>('search', {
-      query: title.slice(0, 200), types: kind === 'project' ? ['project', 'place'] : [kind],
-      ...(kind === 'project' ? {} : { under: parentId }),
+      query: title.slice(0, 200), types: kind === 'place' ? ['project', 'place'] : [kind],
+      ...(kind === 'place' || !parentId ? {} : { under: parentId }),
     });
     if (results.some((item) => normalize(item.title) === name)) continue;
     await ctx.atlas.call('propose', {
-      op: { op: 'create_node', node: { kind, title, parentId, bodyMd, sources: [{
+      op: { op: 'create_node', node: { kind, title, ...(parentId ? { parentId } : { home }), bodyMd, sources: [{
         tool: excerpt.tool, sessionId: excerpt.sessionId, at: excerpt.at, excerpt: excerpt.text.slice(0, 300),
       }] } }, reason, source: ref,
     });
@@ -128,8 +141,21 @@ async function postInboxSuggestions(ctx: JobContext, excerpts: ImportExcerpt[], 
   return proposed;
 }
 
+/** Every area, district and place (get_world lists places only for the ids it is given). */
+async function islandTree(ctx: JobContext): Promise<TreeNode[]> {
+  type P = { id: string; kind: string; name: string; parentId: string | null };
+  const { places: top } = await ctx.atlas.call<{ places: P[] }>('get_world');
+  const all = new Map(top.map((p) => [p.id, p]));
+  const ids = top.map((p) => p.id);
+  for (let i = 0; i < ids.length; i += 50) {
+    const { places } = await ctx.atlas.call<{ places: P[] }>('get_world', { ids: ids.slice(i, i + 50) });
+    for (const p of places) all.set(p.id, p);
+  }
+  return [...all.values()].map(({ id, kind, name, parentId }) => ({ id, kind, title: name, parentId }));
+}
+
 function outcome(excerpts: number, sessions: number, proposed: number): JobOutcome {
-  return { result: 'ok', message: `${excerpts} excerpts from ${sessions} sessions → ${proposed} proposals` };
+  return { result: 'ok', message: `${excerpts} chat memories from ${sessions} sessions → ${proposed} proposals` };
 }
 
 async function extractInbox(ctx: JobContext): Promise<JobOutcome> {
@@ -140,10 +166,9 @@ async function extractInbox(ctx: JobContext): Promise<JobOutcome> {
       continue;
     }
     const excerpts = rows.slice(0, IMPORT_BATCH_LIMIT);
-    const { places } = await ctx.atlas.call<{ places: (Omit<Target, 'title'> & { name: string })[] }>('get_world');
-    const targets: Target[] = places.map(({ id, kind, name, parentId }) => ({ id, kind, title: name, parentId }));
+    const targets: Target[] = await islandTree(ctx);
     const { candidates, sessions, previous } = await extractCandidates(ctx, excerpts, targets);
-    const proposed = await postInboxSuggestions(ctx, excerpts, candidates, previous);
+    const proposed = await postInboxSuggestions(ctx, excerpts, candidates, previous, targets);
     if (rows.length > excerpts.length) {
       const temp = `${file}.${randomUUID()}.tmp`;
       writeFileSync(temp, JSON.stringify({ excerpts: rows.slice(excerpts.length) }));

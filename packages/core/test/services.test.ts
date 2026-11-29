@@ -530,7 +530,7 @@ describe('suggestion homes with a district (Canvas on a blank island)', () => {
     h = await fresh({ seed: false });
     const a = await propose('Lab 1');
     const b = await propose('Lab 2');
-    expect(a.title).toBe('Add a task “Lab 1” to “Cal Poly”');
+    expect(a.title).toBe('Add a task “Lab 1” to “Cal Poly” (new district in new area Academics)');
     expect(await count('nodes')).toBe(0);
     await h.svc.suggestions.approve(a.id);
     await h.svc.suggestions.approve(b.id);
@@ -565,6 +565,83 @@ describe('suggestion homes with a district (Canvas on a blank island)', () => {
     expect((await h.svc.nodes.list({ parentId: calpoly })).nodes.some((n) => n.title === 'Lab 4')).toBe(true);
     const plain = await h.svc.nodes.create({ kind: 'note', title: 'Hello home', home: { kind: 'area', title: 'Brand new area' } }, 'you');
     expect(plain.node.parentId).toBeTruthy();
+  });
+});
+
+describe('home paths: area → district → place (LEVELS)', () => {
+  type Home = { kind: 'area'; title: string; district?: string; place?: string };
+  const path = (place: string, district = 'Cal Poly', title = 'Academics'): Home => ({ kind: 'area', title, district, place });
+  const propose = (title: string, home: Home, kind: 'task' | 'note' | 'place' = 'task') =>
+    h.svc.suggestions.propose({ op: { op: 'create_node', node: { kind, title, home } }, reason: 'test', sourceRef: 'canvas:assignment:' + title }, 'runner');
+  const rows = async (kind: string) => await sql`SELECT id, title, parent_id FROM nodes WHERE kind = ${kind} AND deleted_at IS NULL ORDER BY created_at, title`;
+
+  it('on a blank island creates area, district and place once; two items with the same path share one place', async () => {
+    h = await fresh({ seed: false });
+    const a = await propose('Quiz 4', path('CSC 4553 Operating Systems'));
+    const b = await propose('Lab 2', path(' csc 4553  operating systems ', ' CAL POLY ', 'academics'));
+    expect(a.title).toBe('Add a task “Quiz 4” to “CSC 4553 Operating Systems” (new place in new area Academics → Cal Poly)');
+    expect(await count('nodes')).toBe(0);
+    const ra = await h.svc.suggestions.approve(a.id);
+    await h.svc.suggestions.approve(b.id);
+    const [area] = await rows('area');
+    const [district] = await rows('district');
+    const places = await rows('place');
+    expect([await rows('area'), await rows('district'), places].map((r) => r.length)).toEqual([1, 1, 1]);
+    expect(district).toMatchObject({ title: 'Cal Poly', parent_id: area!.id });
+    expect(places[0]).toMatchObject({ title: 'CSC 4553 Operating Systems', parent_id: district!.id });
+    expect((await rows('task')).map((t) => t.parent_id)).toEqual([places[0]!.id, places[0]!.id]);
+    expect(ra.focus).toEqual({ placeId: places[0]!.id, itemId: expect.any(String) });
+    // the new place is on the map like any created place
+    expect((await h.svc.world.get()).places.find((p) => p.id === places[0]!.id)).toBeTruthy();
+  });
+
+  it('reuses each existing level and labels only what is new', async () => {
+    // seeded: Academics → Cal Poly → CSC 365
+    const before = await count('nodes');
+    const all = await propose('HW 1', path('csc 365'));
+    expect(all.title).toBe('Add a task “HW 1” to “csc 365”');
+    const newPlace = await propose('Quiz 4', path('CSC 4553'));
+    expect(newPlace.title).toBe('Add a task “Quiz 4” to “CSC 4553” (new place in Academics → Cal Poly)');
+    const newDistrict = await propose('Essay', path('ENGL 134', 'Cuesta'));
+    expect(newDistrict.title).toBe('Add a task “Essay” to “ENGL 134” (new place in Academics → new district Cuesta)');
+    await h.svc.suggestions.approve(all.id);
+    expect(await count('nodes')).toBe(before + 1);
+    expect((await h.svc.nodes.list({ parentId: csc })).nodes.some((n) => n.title === 'HW 1')).toBe(true);
+    await h.svc.suggestions.approve(newPlace.id);
+    expect(await count('nodes')).toBe(before + 3);
+    const place = (await h.svc.nodes.list({ parentId: calpoly })).nodes.find((n) => n.title === 'CSC 4553')!;
+    expect((await h.svc.nodes.list({ parentId: place.id })).nodes.map((n) => n.title)).toEqual(['Quiz 4']);
+    await h.svc.suggestions.approve(newDistrict.id);
+    expect((await rows('area')).filter((a) => a.title === 'Academics')).toHaveLength(1);
+    expect(await count('nodes')).toBe(before + 6);
+  });
+
+  it('a proposed project place reuses the place an item already made (and gets its text)', async () => {
+    h = await fresh({ seed: false });
+    const task = await propose('Ship v1', { kind: 'area', title: 'Projects', district: 'Software', place: 'Atlas' });
+    const project = await h.svc.suggestions.propose({ op: { op: 'create_node', node: { kind: 'place', title: 'atlas', bodyMd: 'Second brain', home: { kind: 'area', title: 'Projects', district: 'Software' } } }, reason: 'test' }, 'runner');
+    expect(project.title).toBe('Add a place “atlas” to “Software” (new district in new area Projects)');
+    await h.svc.suggestions.approve(task.id);
+    const r = await h.svc.suggestions.approve(project.id);
+    const places = await rows('place');
+    expect(places).toHaveLength(1);
+    expect(r.focus).toEqual({ placeId: places[0]!.id, itemId: null });
+    expect((await h.svc.nodes.get(places[0]!.id)).node.bodyMd).toBe('Second brain');
+    // the other order: the project first, then its task lands inside it
+    const p2 = await h.svc.suggestions.propose({ op: { op: 'create_node', node: { kind: 'place', title: 'Spotter', home: { kind: 'area', title: 'Projects', district: 'Software' } } }, reason: 'test' }, 'runner');
+    const t2 = await propose('Record callouts', { kind: 'area', title: 'Projects', district: 'Software', place: 'Spotter' });
+    await h.svc.suggestions.approve(p2.id);
+    await h.svc.suggestions.approve(t2.id);
+    const spot = (await rows('place')).find((p) => p.title === 'Spotter')!;
+    expect((await rows('task')).find((t) => t.title === 'Record callouts')!.parent_id).toBe(spot.id);
+    expect(await rows('district')).toHaveLength(1);
+  });
+
+  it('an agent can withdraw only its own pending suggestion', async () => {
+    const s = await propose('Oops', path('CSC 365'));
+    await expect(h.svc.suggestions.withdraw(s.id, 'someone else')).rejects.toThrow(/Only the agent/);
+    await h.svc.suggestions.withdraw(s.id, 'runner');
+    expect((await h.svc.suggestions.list('pending')).suggestions.some((x) => x.id === s.id)).toBe(false);
   });
 });
 

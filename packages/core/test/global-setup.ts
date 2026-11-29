@@ -14,6 +14,7 @@ export default async function setup() {
     user: 'atlas',
     password: 'atlas',
     port,
+    initdbFlags: ['--locale=C', '--encoding=UTF8'],
     persistent: false,
     onLog: () => {},
     onError: () => {},

@@ -207,13 +207,85 @@ describe('import API', () => {
     expect(queue.suggestions).toHaveLength(2);
     const svc = createServices(db);
     await Promise.all(queue.suggestions.map(({ id }) => svc.suggestions.approve(id)));
+    // LEVELS: projects are places in a district (General when none was named) inside the Projects area
     const [area] = await sql`SELECT id, title FROM nodes WHERE kind = 'area'`;
     expect(area).toMatchObject({ title: 'Projects' });
-    expect(await sql`SELECT title, parent_id FROM nodes WHERE kind = 'project' ORDER BY title`).toEqual([
-      { title: 'Workshop calendar', parent_id: area!.id },
-      { title: 'Workshop map', parent_id: area!.id },
+    const districts = await sql`SELECT id, title, parent_id FROM nodes WHERE kind = 'district'`;
+    expect(districts).toEqual([{ id: expect.any(String), title: 'General', parent_id: area!.id }]);
+    expect(await sql`SELECT title, parent_id FROM nodes WHERE kind = 'place' ORDER BY title`).toEqual([
+      { title: 'Workshop calendar', parent_id: districts[0]!.id },
+      { title: 'Workshop map', parent_id: districts[0]!.id },
     ]);
     expect(await sql`SELECT id FROM nodes WHERE kind = 'area'`).toHaveLength(1);
+  });
+
+  it('a project and its tasks share one home path; approving lands them together, and the dedupe keeps working with paths', async () => {
+    await sql`TRUNCATE nodes, suggestions CASCADE`;
+    await sql`DELETE FROM import_excerpts`;
+    const importer = await rig.client.createToken({ name: 'path importer', scope: 'import' });
+    const runner = await rig.client.createToken({ name: 'path worker', scope: 'propose' });
+    const row = { ...excerpt(7), project: 'atlas' };
+    await bearerPost('/api/import', importer.secret, { excerpts: [row] });
+    const ack = async (candidates: unknown[]) => {
+      const claim = routes.importClaim.res.parse(await (await bearerPost('/api/import/claim', runner.secret, {})).json());
+      return (await (await bearerPost('/api/import/ack', runner.secret, { claimId: claim.claimId, candidates })).json()) as { proposed: number };
+    };
+    const base = { excerptId: row.id, bodyMd: 'From the chat', reason: 'Agreed in the chat' };
+    const candidates = [
+      { ...base, kind: 'task', title: 'Ship the levels', home: { area: 'Projects', place: 'Trail Map' } }, // district taken from the project
+      { ...base, kind: 'project', title: 'Trail Map', home: { area: 'Projects', district: 'Software' } },
+      { ...base, kind: 'idea', title: 'Try one place per class', home: { area: 'Projects', district: 'Software', place: 'trail map' } },
+      { ...base, kind: 'idea', title: 'Loose idea' }, // no place named: the chat's project folder is its place
+      { ...base, kind: 'task', title: 'SHIP THE LEVELS', home: { area: 'Projects', district: 'Software', place: 'Trail Map' } }, // same item twice
+    ];
+    expect(await ack(candidates)).toEqual({ proposed: 4 });
+    const queue = (await createServices(db).suggestions.list('pending')).suggestions;
+    const find = (title: string) => queue.find((s) => s.op.op === 'create_node' && s.op.node.title === title)!;
+    const homeOf = (title: string) => (find(title).op as { node: { home: unknown } }).node.home;
+    expect(homeOf('Trail Map')).toEqual({ kind: 'area', title: 'Projects', district: 'Software' });
+    expect(homeOf('Ship the levels')).toEqual({ kind: 'area', title: 'Projects', district: 'Software', place: 'Trail Map' });
+    expect(homeOf('Try one place per class')).toEqual({ kind: 'area', title: 'Projects', district: 'Software', place: 'Trail Map' });
+    expect(homeOf('Loose idea')).toEqual({ kind: 'area', title: 'Projects', district: 'General', place: 'atlas' });
+    expect(find('Ship the levels').title).toBe('Add a task “Ship the levels” to “Trail Map” (new place in new area Projects → Software)');
+    const svc = createServices(db);
+    for (const s of queue) await svc.suggestions.approve(s.id);
+    expect(await sql`SELECT title FROM nodes WHERE kind = 'area'`).toEqual([{ title: 'Projects' }]);
+    expect((await sql`SELECT title FROM nodes WHERE kind = 'district' ORDER BY title`).map((r) => r.title)).toEqual(['General', 'Software']);
+    const places = await sql`SELECT id, title FROM nodes WHERE kind = 'place' ORDER BY lower(title)`;
+    expect(places.map((p) => p.title)).toEqual(['atlas', 'Trail Map']);
+    const trail = places.find((p) => p.title === 'Trail Map')!.id;
+    expect((await sql`SELECT title FROM nodes WHERE parent_id = ${trail} ORDER BY title`).map((r) => r.title)).toEqual(['Ship the levels', 'Try one place per class']);
+    // the same chat again: everything is already there, nothing new
+    const again = { ...excerpt(8, 'Back to the trail map plans'), project: 'atlas', sessionId: row.sessionId };
+    await bearerPost('/api/import', importer.secret, { excerpts: [again] });
+    expect(await ack(candidates.map((c) => ({ ...c, excerptId: again.id })))).toEqual({ proposed: 0 });
+    // decisions are never accepted from chats
+    const third = { ...excerpt(9, 'A decision chat'), project: 'atlas' };
+    await bearerPost('/api/import', importer.secret, { excerpts: [third] });
+    const claim = routes.importClaim.res.parse(await (await bearerPost('/api/import/claim', runner.secret, {})).json());
+    const bad = await bearerPost('/api/import/ack', runner.secret, { claimId: claim.claimId, candidates: [{ ...base, excerptId: third.id, kind: 'decision', title: 'Use X', parentId: null }] });
+    expect(bad.status).toBe(400);
+  });
+
+  it('an existing project gets a status update suggestion, not a second place (once per chat)', async () => {
+    await sql`TRUNCATE nodes, suggestions CASCADE`;
+    const importer = await rig.client.createToken({ name: 'status importer', scope: 'import' });
+    const runner = await rig.client.createToken({ name: 'status worker', scope: 'propose' });
+    const svc = createServices(db);
+    const area = await svc.nodes.create({ kind: 'area', title: 'Projects', place: { x: 0, z: 0 } }, 'you');
+    const district = await svc.nodes.create({ kind: 'district', title: 'Software', parentId: area.node.id }, 'you');
+    const spot = await svc.nodes.create({ kind: 'place', title: 'Spotter', parentId: district.node.id, bodyMd: 'old' }, 'you');
+    const row = { ...excerpt(10, 'Spotter status chat'), project: 'spotter' };
+    await bearerPost('/api/import', importer.secret, { excerpts: [row] });
+    const claim = routes.importClaim.res.parse(await (await bearerPost('/api/import/claim', runner.secret, {})).json());
+    const c = { excerptId: row.id, kind: 'project', title: 'spotter', bodyMd: 'Status: v0.3 sent. Next: test three-wide.', reason: 'Chat', home: { area: 'Projects', district: 'Racing' } };
+    expect(await (await bearerPost('/api/import/ack', runner.secret, { claimId: claim.claimId, candidates: [c, c] })).json()).toEqual({ proposed: 1 });
+    const s = (await svc.suggestions.list('pending')).suggestions.find((x) => x.op.op === 'update_node')!;
+    expect(s.title).toBe('Update the status of “Spotter”');
+    expect(s.op).toEqual({ op: 'update_node', id: spot.node.id, patch: { bodyMd: 'Status: v0.3 sent. Next: test three-wide.' } });
+    await svc.suggestions.approve(s.id);
+    expect((await svc.nodes.get(spot.node.id)).node.bodyMd).toMatch(/v0.3 sent/);
+    expect(await sql`SELECT id FROM nodes WHERE kind = 'place'`).toHaveLength(1);
   });
 });
 

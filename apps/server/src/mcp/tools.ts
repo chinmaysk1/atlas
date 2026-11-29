@@ -23,6 +23,7 @@ import {
 } from '@atlas/core';
 
 const uuid = z.string().uuid();
+const LEAF_KINDS = new Set(['note', 'task', 'decision', 'idea', 'someday']);
 const where = (c: Crumb[]) => (c.length ? c.map((x) => x.title).join(' › ') : null);
 
 const GUIDE = `Atlas is the user's private second brain: an island map whose places hold notes, tasks and decisions.
@@ -30,6 +31,7 @@ Rules for agents:
 - Do what the user asked for directly (create_node, update_node, set_status, link, move_node...).
 - Anything you discovered on your own (a link you noticed, a merge, a cleanup, a task you think is missing) goes through propose, never as a direct write.
 - Search or get_context before you write, cite node ids when you answer, and prefer update_node over creating duplicates.
+- Levels: areas hold districts (categories), districts hold places (the most specific category: a class, a project). A note, task or idea always goes in a PLACE, never loose in an area or district. Do not propose decisions or implementation notes (those live in the codebase's own docs); propose only big things: projects (a place, body = short status + next step), the user's own to-dos, someday ideas. If the right place (or district/area) does not exist yet, give create_node/propose a home path instead of parentId: home: {kind:"area", title:"Academics", district:"Cal Poly", place:"CSC 4553 Operating Systems"}. Approving creates only the missing levels, once, and reuses existing ones by name.
 - Deletes are soft (restore_node undoes them). purge_node is permanent and needs the user's explicit say-so.
 Keep your context small:
 - search first, then read summaries (get_context starts with the node's summary), then read only what you need. Every reply is capped at about 4k tokens.
@@ -98,9 +100,32 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
       note: 'Saved as a suggestion for the user to approve in the tray. Nothing changed yet.',
     });
 
+  /**
+   * Proposals follow the levels rule: a note/task/idea (or any leaf item) goes in a place, never loose in an area or
+   * district (a home path must name its place). Returns why not, or null.
+   */
+  async function misplaced(op: SuggestionOp): Promise<string | null> {
+    if (op.op !== 'create_node' || !LEAF_KINDS.has(op.node.kind)) return null;
+    const fix = 'Pass parentId of a place, or home: {kind:"area", title, district, place} (missing levels are created on approval).';
+    const h = op.node.home;
+    if (h) return h.kind === 'area' && !h.place ? `misplaced: a ${op.node.kind} goes in a place, so a home path needs place (the most specific category). ${fix}` : null;
+    if (!op.node.parentId) return null;
+    const parent = await svc.nodes.get(op.node.parentId, 0).catch(() => null);
+    const k = parent?.node.kind;
+    return k === 'area' || k === 'district'
+      ? `misplaced: a ${op.node.kind} goes in a place, not directly in the ${k} “${parent!.node.title}”. ${fix}`
+      : null;
+  }
+  async function propose(op: SuggestionOp, reason: string, sourceRef: string | null) {
+    const why = await misplaced(op);
+    if (why) throw new AtlasError('misplaced', 400, why.replace(/^misplaced: /, ''));
+    return svc.suggestions.propose({ op, reason, sourceRef }, actor);
+  }
+
   /** A write: applied for `full` tokens, saved as a suggestion for `propose` tokens. */
   async function write(op: SuggestionOp, extra: { reason?: string; source?: string }, direct: () => Promise<unknown>) {
     if (proposeOnly) {
+      if (op.op === 'create_node') return proposed(await propose(op, extra.reason?.trim() || `Proposed by ${actor}`, extra.source ?? null));
       const s = await svc.suggestions.propose(
         { op, reason: extra.reason?.trim() || `Proposed by ${actor}`, sourceRef: extra.source ?? null },
         actor,
@@ -429,7 +454,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
 
   def(
     'create_node',
-    'Create a note, task, project, idea, decision or someday item (kind) under a parent (parentId; required except for areas). Use this for what the user asked you to add; propose anything you found on your own.',
+    'Create a note, task, project, idea, decision or someday item (kind) under a parent (parentId; required except for areas). Notes, tasks and ideas go in a PLACE (the most specific category: a class, a project), never directly in an area or district. When the place does not exist yet, pass home instead of parentId: {kind:"area", title:"<area>", district:"<district>", place:"<place>"}; missing levels are made (once, reusing existing ones by name). Use this for what the user asked you to add; propose anything you found on your own.',
     { ...createNodeInput.shape, ...reasonArgs },
     async ({ reason, source, ...node }) =>
       write({ op: 'create_node', node }, { reason, source }, async () => mutation(await svc.nodes.create(node, actor))),
@@ -556,8 +581,11 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
     async ({ ops }) => {
       if (proposeOnly) {
         const made = [];
-        for (const op of ops)
-          made.push(await svc.suggestions.propose({ op, reason: `Proposed by ${actor} (batch of ${ops.length})` }, actor));
+        for (const op of ops) {
+          const why = await misplaced(op);
+          if (why) return fail(`${why} (op ${made.length + 1}; nothing after it was proposed)`);
+        }
+        for (const op of ops) made.push(await propose(op, `Proposed by ${actor} (batch of ${ops.length})`, null));
         return ok({
           proposed: true,
           suggestionIds: made.map((s) => s.id),
@@ -572,10 +600,16 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
 
   def(
     'propose',
-    'Suggest a change for the user to approve in the tray. Use this for everything you found on your own (links, merges, new tasks, moves, cleanups). op is one of create_node, update_node, move_node, link, unlink, merge, delete_node, restore_node; reason is shown to the user.',
+    'Suggest a change for the user to approve in the tray. Use this for everything you found on your own (links, merges, new tasks, moves, cleanups). op is one of create_node, update_node, move_node, link, unlink, merge, delete_node, restore_node; reason is shown to the user. Propose only big things (projects, the user’s own to-dos, someday ideas; never decisions or implementation notes). A proposed note/task/idea must land in a PLACE (the most specific category), never loose in an area or district: give op.node.parentId of a place, or op.node.home = {kind:"area", title, district, place} when levels are missing (approving makes them once, reusing existing ones by name). A new project is a place: kind "place" with home {kind:"area", title:"Projects", district:"<theme, e.g. Software>"}; for an existing project propose update_node of its place (status + next step) instead of a duplicate.',
     { op: suggestionOp, reason: z.string().trim().min(1).max(500), source: z.string().max(300).optional() },
-    async ({ op, reason, source }) =>
-      proposed(await svc.suggestions.propose({ op, reason, sourceRef: source ?? null }, actor)),
+    async ({ op, reason, source }) => proposed(await propose(op, reason, source ?? null)),
+  );
+
+  def(
+    'withdraw_suggestion',
+    'Take back a pending suggestion that you (this token) proposed, e.g. one put in the wrong place. It is removed from the tray. Any scope; only your own pending suggestions.',
+    { id: uuid },
+    async ({ id }) => ok(await svc.suggestions.withdraw(id, actor)),
   );
 
   def(

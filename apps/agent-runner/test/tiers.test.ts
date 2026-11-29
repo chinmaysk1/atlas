@@ -7,7 +7,8 @@ describe('tiers', () => {
   it('base rules per job', () => {
     expect(baseTier('assets', 0)).toBe('high');
     expect(baseTier('extract', 5)).toBe('medium');
-    expect(baseTier('extract', 20)).toBe('high');
+    expect(baseTier('extract', 20)).toBe('medium');
+    expect(baseTier('extract', 40)).toBe('medium');
     expect(baseTier('links', 3)).toBe('light');
     expect(baseTier('links', 4)).toBe('medium');
     expect(baseTier('links', 24)).toBe('medium');
@@ -19,6 +20,8 @@ describe('tiers', () => {
     expect(pickTier('canvas', 2, 'error')).toBe('medium');
     expect(pickTier('links', 10, 'error')).toBe('high');
     expect(pickTier('assets', 0, 'error')).toBe('high');
+    // extract stays on Sonnet (medium), even after an error
+    expect(pickTier('extract', 40, 'error')).toBe('medium');
     for (const r of ['ok', 'idle', 'limited', 'skipped', null] as const) expect(pickTier('canvas', 2, r)).toBe('light');
   });
   it('env: defaults, per-tier aliases and the global override', () => {

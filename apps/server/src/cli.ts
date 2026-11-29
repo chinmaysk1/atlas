@@ -3,9 +3,11 @@
 //   node_modules/.bin/tsx src/cli.ts list-tokens
 //   node_modules/.bin/tsx src/cli.ts revoke-token <name|id>
 //   node_modules/.bin/tsx src/cli.ts wipe-world [--yes]   (dry run without --yes)
+//   node_modules/.bin/tsx src/cli.ts requeue-pending [--yes]   (dry run without --yes)
 // The secret is printed once on stdout (nothing else goes to stdout, so it can be captured with $(...)).
 import { createServices, migrate, tokenScope } from '@atlas/core';
 import { createDb } from './db';
+import { planRequeue, requeuePending, type RequeuePlan } from './requeue';
 import { planWipe, wipeWorld, type WipePlan } from './wipe';
 
 export interface CliIo {
@@ -18,7 +20,10 @@ const USAGE = `usage:
   list-tokens
   revoke-token <name|id>
   wipe-world [--yes]   deletes ALL world data (nodes, files, suggestions, activity...); keeps users,
-                       tokens and settings. Without --yes: a dry run that only prints what would go.`;
+                       tokens and settings. Without --yes: a dry run that only prints what would go.
+  requeue-pending [--yes]   deletes PENDING import and Canvas suggestions (never approved or dismissed ones),
+                       re-queues the chat memories they came from, and prints the removed Canvas refs
+                       (canvas:<type>:<id>) to drop from the runner's canvasSeen. Without --yes: a dry run.`;
 
 const mb = (b: number) => `${(b / 1048576).toFixed(1)} MB`;
 
@@ -28,6 +33,13 @@ function printPlan(io: CliIo, plan: WipePlan, verb: string) {
   const rows = Object.values(plan.rows).reduce((a, b) => a + b, 0);
   const files = Object.values(plan.files).reduce((a, f) => a + f.count, 0);
   io.out(`${verb} ${rows} rows and ${files} files. Kept: users, sessions, auth_throttle, tokens, settings.`);
+}
+
+function printRequeue(io: CliIo, p: RequeuePlan, done: boolean) {
+  for (const s of p.suggestions) io.out(`  ${s.id}  ${(s.sourceRef ?? '-').padEnd(30)} ${s.title}`);
+  io.out(`${done ? 'Deleted' : 'Would delete'} ${p.suggestions.length} pending suggestions; ${done ? 're-queued' : 'would re-queue'} ${p.excerpts} chat memories.`);
+  io.out(`Canvas refs ${done ? 'removed' : 'that would be removed'} (${p.canvasRefs.length}; drop them from the runner's canvasSeen):`);
+  for (const r of p.canvasRefs) io.out(`  ${r}`);
 }
 
 function flag(args: string[], name: string): string | undefined {
@@ -87,6 +99,16 @@ export async function runCli(args: string[], databaseUrl: string, io: CliIo, opt
       io.out(`Wiped the world, data dir ${dataDir}:`);
       printPlan(io, plan, 'Deleted');
       io.out('The island stays blank after a restart (the seed never runs again). Restart the server now.');
+      return 0;
+    }
+    if (cmd === 'requeue-pending') {
+      if (!rest.includes('--yes')) {
+        io.out('Dry run (nothing deleted). requeue-pending --yes would:');
+        printRequeue(io, await planRequeue(sql), false);
+        return 0;
+      }
+      printRequeue(io, await requeuePending(sql), true);
+      io.out('The extract job picks the chat memories up on its next run; restart the runner after editing canvasSeen.');
       return 0;
     }
     io.err(USAGE);

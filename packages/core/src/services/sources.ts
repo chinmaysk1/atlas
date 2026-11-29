@@ -9,7 +9,8 @@ import type { Ctx } from './core';
 export interface SourceMatch {
   ref: string;
   nodes: { id: string; title: string; deleted: boolean }[];
-  suggestions: { id: string; title: string; state: string }[];
+  /** For proposed creates, where the item would go (`parentId` or a `home` path) and who proposed it. */
+  suggestions: { id: string; title: string; state: string; by?: string; parentId?: string | null; home?: unknown }[];
 }
 
 export function splitRef(ref: string): { tool: string; sessionId: string } | null {
@@ -44,7 +45,7 @@ export function sourceService(ctx: Ctx) {
             sql`${suggestions.opJson} @> ${JSON.stringify({ node: { sources: [{ tool: v.p.tool, sessionId: v.p.sessionId }] } })}::jsonb`,
           );
         const rows = await ctx.db
-          .select({ id: suggestions.id, title: suggestions.title, state: suggestions.state, sourceRef: suggestions.sourceRef, op: suggestions.opJson })
+          .select({ id: suggestions.id, title: suggestions.title, state: suggestions.state, sourceRef: suggestions.sourceRef, op: suggestions.opJson, by: suggestions.createdBy })
           .from(suggestions)
           .where(or(...conds));
         for (const r of rows) {
@@ -52,7 +53,9 @@ export function sourceService(ctx: Ctx) {
           if (r.sourceRef && out.has(r.sourceRef)) hits.add(r.sourceRef);
           const srcs = (r.op as { node?: { sources?: { tool: string; sessionId?: string | null }[] } }).node?.sources ?? [];
           for (const s of srcs) if (out.has(`${s.tool}:${s.sessionId}`)) hits.add(`${s.tool}:${s.sessionId}`);
-          for (const h of hits) out.get(h)!.suggestions.push({ id: r.id, title: r.title, state: r.state });
+          const node = (r.op as { op?: string; node?: { parentId?: string | null; home?: unknown } }).op === 'create_node' ? (r.op as { node: { parentId?: string | null; home?: unknown } }).node : null;
+          const where = node ? { parentId: node.parentId ?? null, ...(node.home ? { home: node.home } : {}) } : {};
+          for (const h of hits) out.get(h)!.suggestions.push({ id: r.id, title: r.title, state: r.state, by: r.by, ...where });
         }
       }
       return [...out.values()];

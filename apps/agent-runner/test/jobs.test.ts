@@ -153,7 +153,8 @@ describe('canvas', () => {
         args: {
           kind: 'task',
           title: '${item.title}',
-          parentId: '${file.calPolyId}',
+          parentId: '${item.parentId}',
+          home: '${item.home}',
           dueAt: '${item.due}',
           bodyMd: '${item.url}',
           sources: [{ tool: 'canvas', sessionId: '${item.type}:${item.id}', url: '${item.url}', excerpt: '${item.excerpt}' }],
@@ -164,14 +165,16 @@ describe('canvas', () => {
     ],
   };
 
-  it('proposes new assignments under Cal Poly with their Canvas id in sources, and never twice', async () => {
+  it('proposes new assignments in their class place (matched by course code) with their Canvas id in sources, and never twice', async () => {
     rig.script(proposeAll);
     const r = await run('canvas', { canvas: job });
     expect(r).toEqual({ result: 'ok', message: '2 of 2 new Canvas items proposed' });
     const pending = (await rig.svc.suggestions.list('pending')).suggestions.filter((s) => s.createdBy === 'runner');
     expect(pending).toHaveLength(2);
     const op = pending.find((s) => s.sourceRef === 'canvas:assignment:9001')!.op as { node: { parentId: string; sources: { sessionId: string }[] } };
-    expect(op.node.parentId).toBe(id('calpoly'));
+    // CSC-365-01 → the seeded CSC 365 place; UI/UX → the seeded UI/UX course place (never loose in Cal Poly)
+    expect(op.node.parentId).toBe(id('csc365'));
+    expect((pending.find((s) => s.sourceRef === 'canvas:quiz:9002')!.op as { node: { parentId: string } }).node.parentId).toBe(id('uiux'));
     expect(op.node.sources[0]!.sessionId).toBe('assignment:9001');
     // the prompt told the agent where things go and gave it the course places
     expect(rig.invocations()[0]!.prompt).toMatch(/CSC 365/);
@@ -192,35 +195,57 @@ describe('canvas', () => {
     expect(rig.invocations()).toHaveLength(1);
   }, 120_000);
 
-  it('on a blank island (no Cal Poly) proposes with an Academics → Cal Poly home; approving makes it once', async () => {
+  it('on a blank island: two courses → two class places under Academics → Cal Poly, each item in its own class, levels made once', async () => {
     await sql`TRUNCATE nodes, suggestions CASCADE`;
-    const home = { kind: 'area', title: 'Academics', district: 'Cal Poly' };
-    rig.script({
-      steps: [
-        {
-          tool: 'create_node',
-          forEach: 'canvas-new.json:items',
-          args: { kind: 'task', title: '${item.title}', home, sources: [{ tool: 'canvas', sessionId: '${item.type}:${item.id}' }], source: '${item.ref}', reason: 'New on Canvas: ${item.course}' },
-        },
-      ],
-    });
-    const r = await run('canvas', { canvas: job });
-    expect(r).toEqual({ result: 'ok', message: '2 of 2 new Canvas items proposed' });
+    const four: CanvasItem[] = [
+      { ...items[0]!, ref: 'canvas:assignment:1', id: '1', title: 'Lab 1: Threads', course: 'CSC-4553-01 Operating Systems (2268)', courseId: 1 },
+      { ...items[0]!, ref: 'canvas:quiz:2', type: 'quiz', id: '2', title: 'Quiz 4', course: 'CSC-4553-01 Operating Systems (2268)', courseId: 1 },
+      { ...items[0]!, ref: 'canvas:assignment:3', id: '3', title: 'Community audit', course: 'CSC 4184 Online Communities', courseId: 2 },
+      { ...items[0]!, ref: 'canvas:assignment:4', id: '4', title: 'Reading 2', course: 'CSC 4184 Online Communities', courseId: 2 },
+    ];
+    const blank = canvasJob({ canvas: () => ({ upcoming: async () => four }) });
+    rig.script(proposeAll);
+    const r = await run('canvas', { canvas: blank });
+    expect(r).toEqual({ result: 'ok', message: '4 of 4 new Canvas items proposed' });
     expect(rig.invocations()[0]!.prompt).toContain('no Cal Poly district yet');
-    expect(rig.invocations()[0]!.prompt).toContain('Academics');
+    expect(rig.invocations()[0]!.prompt).toContain('"place":"CSC 4553 Operating Systems"');
     const pending = (await rig.svc.suggestions.list('pending')).suggestions;
-    expect(pending).toHaveLength(2);
-    expect(pending.every((x) => (x.op as { node: { home: unknown } }).node.home && true)).toBe(true);
+    expect(pending).toHaveLength(4);
+    expect(pending.find((x) => x.sourceRef === 'canvas:quiz:2')!.title).toBe('Add a task “Quiz 4” to “CSC 4553 Operating Systems” (new place in new area Academics → Cal Poly)');
     // never twice, even with the runner's own memory gone
     rig.status.update((st) => {
       st.canvasSeen = [];
     });
-    expect((await run('canvas', { canvas: job })).result).toBe('idle');
+    expect((await run('canvas', { canvas: blank })).result).toBe('idle');
     for (const x of pending) await rig.svc.suggestions.approve(x.id);
     expect(await sql`SELECT title FROM nodes WHERE kind = 'area'`).toEqual([{ title: 'Academics' }]);
     const d = await sql`SELECT id, title FROM nodes WHERE kind = 'district'`;
     expect(d).toEqual([expect.objectContaining({ title: 'Cal Poly' })]);
-    expect(await sql`SELECT id FROM nodes WHERE kind = 'task' AND parent_id = ${d[0]!.id}`).toHaveLength(2);
+    const places = await sql`SELECT id, title, parent_id FROM nodes WHERE kind = 'place' ORDER BY title`;
+    expect(places.map((p) => [p.title, p.parent_id])).toEqual([['CSC 4184 Online Communities', d[0]!.id], ['CSC 4553 Operating Systems', d[0]!.id]]);
+    const kids = async (pid: string) => (await sql`SELECT title FROM nodes WHERE kind = 'task' AND parent_id = ${pid} ORDER BY title`).map((t) => t.title);
+    expect(await kids(places[0]!.id)).toEqual(['Community audit', 'Reading 2']);
+    expect(await kids(places[1]!.id)).toEqual(['Lab 1: Threads', 'Quiz 4']);
+    expect(await sql`SELECT id FROM nodes WHERE kind = 'task' AND parent_id = ${d[0]!.id}`).toHaveLength(0);
+
+    // a later run reuses the class place that now exists (by course code) as the parent
+    const later = canvasJob({ canvas: () => ({ upcoming: async () => [{ ...four[0]!, ref: 'canvas:assignment:5', id: '5', title: 'Lab 2', course: 'CSC 4553 Operating Systems' }] }) });
+    expect((await run('canvas', { canvas: later })).message).toBe('1 of 1 new Canvas items proposed');
+    const lab2 = (await rig.svc.suggestions.list('pending')).suggestions.find((x) => x.sourceRef === 'canvas:assignment:5')!;
+    expect((lab2.op as { node: { parentId: string } }).node.parentId).toBe(places[1]!.id);
+  }, 120_000);
+
+  it('a task the CLI put in the wrong place is withdrawn and proposed again in its class', async () => {
+    rig.script({ steps: [{ ...proposeAll.steps[0]!, args: { ...proposeAll.steps[0]!.args, parentId: id('atlas'), home: undefined } }] });
+    const r = await run('canvas', { canvas: job });
+    expect(r).toEqual({ result: 'ok', message: '2 of 2 new Canvas items proposed; 2 moved to the right class' });
+    const pending = (await rig.svc.suggestions.list('pending')).suggestions.filter((s) => s.createdBy === 'runner');
+    expect(pending).toHaveLength(2);
+    expect(pending.map((s) => [s.sourceRef, (s.op as { node: { parentId: string } }).node.parentId]).sort()).toEqual([
+      ['canvas:assignment:9001', id('csc365')],
+      ['canvas:quiz:9002', id('uiux')],
+    ]);
+    expect((pending[0]!.op as { node: { sources: unknown[] } }).node.sources).toHaveLength(1);
   }, 120_000);
 
   it('a Canvas session that expired is an error, with no CLI run', async () => {
@@ -250,7 +275,7 @@ describe('extract', () => {
     excerptId, kind, title, parentId: id('spotter'), bodyMd: 'Agreed in the chat.', reason: 'Next step from the session',
   });
   const proposals = [
-    candidate(hash('019a-spotter-voice#12'), 'decision', 'Use pre-recorded Spotter clips'),
+    candidate(hash('019a-spotter-voice#12'), 'idea', 'Try pre-recorded Spotter clips'),
     candidate(hash('5c1e-callouts#4'), 'task', 'Record the left/right callouts'),
   ];
   const script = (candidates: ImportCandidate[]) => rig.script({
@@ -263,9 +288,10 @@ describe('extract', () => {
     copyFileSync(join(PKG_DIR, 'fixtures/imports/excerpts.json'), join(rig.cfg.importsDir, '2026-11-28T09-00.json'));
     script(proposals);
     const r = await run('extract');
-    expect(r).toEqual({ result: 'ok', message: '4 excerpts from 2 sessions → 2 proposals' });
+    expect(r).toEqual({ result: 'ok', message: '4 chat memories from 2 sessions → 2 proposals' });
     expect(readdirSync(join(rig.cfg.importsDir, 'done'))).toEqual(['2026-11-28T09-00.json']);
-    expect(rig.invocations()[0]!.prompt).toMatch(/4 excerpts from 2 sessions/);
+    expect(rig.invocations()[0]!.prompt).toMatch(/4 chat memories from 2 sessions/);
+    expect(rig.invocations()[0]!.prompt).not.toMatch(/decision`/);
     const m = await rig.svc.sources.find(['codex:019a-spotter-voice', 'claude:5c1e-callouts']);
     expect(m.map((x) => x.suggestions.length)).toEqual([1, 1]);
     expect((await run('extract')).result).toBe('idle');
@@ -299,15 +325,20 @@ describe('extract', () => {
     const suggest = (excerptId: string) => [
       candidate(excerptId, 'project', 'Make a workshop map'),
       candidate(excerptId, 'task', 'Sketch the entry'),
-      candidate(excerptId, 'decision', 'Use a printed legend'),
+      candidate(excerptId, 'idea', 'Try a printed legend'),
       candidate(excerptId, 'task', ' EXISTING workshop TASK '),
       candidate(excerptId, 'project', 'Spotter'),
-      candidate(excerptId, 'decision', 'USE A PRINTED LEGEND'),
+      candidate(excerptId, 'idea', 'TRY A PRINTED LEGEND'),
     ];
     script(suggest(excerpt.id));
-    expect((await run('extract')).message).toMatch(/→ 3 proposals/);
-    const created = (await rig.svc.suggestions.list('pending')).suggestions.filter((row) => row.sourceRef === 'codex:workshop-session');
+    // 3 new items, plus a status update of the existing Spotter place (never a second Spotter)
+    expect((await run('extract')).message).toMatch(/→ 4 proposals/);
+    const all = (await rig.svc.suggestions.list('pending')).suggestions.filter((row) => row.sourceRef === 'codex:workshop-session');
+    expect(all.find((row) => row.op.op === 'update_node')).toMatchObject({ title: 'Update the status of “Spotter”', op: { id: id('spotter') } });
+    const created = all.filter((row) => row.op.op === 'create_node');
     expect(created).toHaveLength(3);
+    // the new project is a place in Spotter's district (a place cannot hold a place)
+    expect(created.find((row) => row.op.op === 'create_node' && row.op.node.title === 'Make a workshop map')!.op).toMatchObject({ node: { kind: 'place', parentId: id('tech') } });
     for (const suggestion of created) {
       expect(suggestion.op).toMatchObject({
         op: 'create_node', node: { sources: [{ tool: 'codex', sessionId: excerpt.sessionId, at: excerpt.at, excerpt: excerpt.text }] },
@@ -316,7 +347,7 @@ describe('extract', () => {
     expect(await rig.svc.search.search('Sketch the entry', { types: ['task'] }))
       .not.toContainEqual(expect.objectContaining({ title: 'Sketch the entry' }));
     const task = created.find((s) => s.op.op === 'create_node' && s.op.node.kind === 'task')!;
-    const decision = created.find((s) => s.op.op === 'create_node' && s.op.node.kind === 'decision')!;
+    const decision = created.find((s) => s.op.op === 'create_node' && s.op.node.kind === 'idea')!;
     const approval = await rig.svc.suggestions.approve(task.id);
     expect((await rig.svc.nodes.get(approval.focus!.itemId!)).sources).toMatchObject([{ tool: excerpt.tool, at: excerpt.at }]);
     await rig.svc.suggestions.dismiss(decision.id);
@@ -327,8 +358,36 @@ describe('extract', () => {
     expect(await upload([later])).toEqual({ accepted: 1, duplicates: 0 });
     script(suggest(later.id));
     expect((await run('extract')).message).toMatch(/→ 0 proposals/);
-    expect(await rig.svc.imports.status()).toMatchObject({ received: 2, pending: 0, proposed: 3 });
+    expect(await rig.svc.imports.status()).toMatchObject({ received: 2, pending: 0, proposed: 4 });
     expect(readdirSync(join(rig.cfg.workDir, 'extract'))).toEqual([]);
+  }, 120_000);
+});
+
+describe('extract: levels', () => {
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  it('a project and its tasks proposed together share one home path, and approving lands them in one place', async () => {
+    mkdirSync(rig.cfg.importsDir, { recursive: true });
+    copyFileSync(join(PKG_DIR, 'fixtures/imports/excerpts.json'), join(rig.cfg.importsDir, '2026-11-29T09-00.json'));
+    const e = hash('5c1e-callouts#4');
+    const base = { excerptId: e, bodyMd: 'Status: idea stage. Next: sketch the trails.', reason: 'From the chat' };
+    rig.script({ steps: [{ isolated: true }, { write: 'proposals.json', json: [
+      { ...base, kind: 'task', title: 'Buy a trail map', home: { area: 'Projects', place: 'trail map' } },
+      { ...base, kind: 'project', title: 'Trail Map', home: { area: 'Projects', district: 'Outdoors' } },
+      { ...base, kind: 'idea', title: 'Print a poster version', home: { area: 'Projects', district: 'Outdoors', place: 'Trail Map' } },
+    ] }] });
+    expect((await run('extract')).message).toMatch(/→ 3 proposals/);
+    // the model saw the island tree
+    expect(rig.invocations()[0]!.prompt).toMatch(/chat memories/);
+    const queue = (await rig.svc.suggestions.list('pending')).suggestions.filter((x) => x.sourceRef === 'claude:5c1e-callouts');
+    const node = (t: string) => (queue.find((x) => x.op.op === 'create_node' && x.op.node.title === t)!.op as { node: { kind: string; home: unknown } }).node;
+    expect(node('Trail Map')).toMatchObject({ kind: 'place', home: { kind: 'area', title: 'Projects', district: 'Outdoors' } });
+    expect(node('Buy a trail map').home).toEqual({ kind: 'area', title: 'Projects', district: 'Outdoors', place: 'Trail Map' });
+    expect(node('Print a poster version').home).toEqual({ kind: 'area', title: 'Projects', district: 'Outdoors', place: 'Trail Map' });
+    for (const x of queue) await rig.svc.suggestions.approve(x.id);
+    const places = await sql`SELECT id FROM nodes WHERE kind = 'place' AND title = 'Trail Map'`;
+    expect(places).toHaveLength(1);
+    expect((await sql`SELECT title FROM nodes WHERE parent_id = ${places[0]!.id} ORDER BY title`).map((r) => r.title)).toEqual(['Buy a trail map', 'Print a poster version']);
+    expect(await sql`SELECT id FROM nodes WHERE kind = 'area' AND title = 'Projects'`).toHaveLength(1);
   }, 120_000);
 });
 

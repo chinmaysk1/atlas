@@ -131,7 +131,7 @@ const INIT = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVe
 const EXPECTED_TOOLS = [
   'search', 'get_node', 'get_context', 'list_tasks', 'get_links', 'get_activity', 'list_suggestions', 'get_world', 'get_style_guide',
   'create_node', 'update_node', 'move_node', 'set_status', 'link', 'unlink', 'merge_nodes', 'delete_node', 'restore_node', 'purge_node',
-  'bulk_apply', 'propose', 'resolve_suggestion',
+  'bulk_apply', 'propose', 'resolve_suggestion', 'withdraw_suggestion',
   'list_asset_jobs', 'claim_asset_job', 'submit_asset', 'fail_asset_job', 'release_asset_job', 'find_sources',
   'read_attachment', 'list_summary_candidates', 'set_summary', 'list_describe_jobs', 'submit_description', 'fail_describe',
 ];
@@ -475,12 +475,22 @@ describe('P5: sources and job release', () => {
     const node = {
       kind: 'task',
       title: 'Lab 5',
-      parentId: id('calpoly'),
+      parentId: id('csc365'),
       sources: [{ tool: 'canvas', sessionId: 'assignment:501', url: 'https://canvas.example/a/501', excerpt: 'Lab 5 due Fri' }],
     };
     const p = await call(mcp, 'create_node', { ...node, reason: 'New on Canvas' });
     expect(p.data.proposed).toBe(true);
-    await call(mcp, 'propose', { op: { op: 'create_node', node: { kind: 'note', title: 'Quiz moved', parentId: id('calpoly') } }, reason: 'x', source: 'canvas:announcement:9' });
+    // LEVELS: a proposed note/task never lands loose in a district or area, and a home path must name its place
+    const loose = await call(mcp, 'propose', { op: { op: 'create_node', node: { kind: 'note', title: 'Quiz moved', parentId: id('calpoly') } }, reason: 'x', source: 'canvas:announcement:9' });
+    expect(loose.text).toMatch(/misplaced: .*goes in a place, not directly in the district “Cal Poly”/);
+    expect((await call(mcp, 'create_node', { kind: 'task', title: 'Loose', home: { kind: 'area', title: 'Academics', district: 'Cal Poly' } })).text).toMatch(/needs place/);
+    expect((await call(mcp, 'bulk_apply', { ops: [{ op: 'create_node', node: { kind: 'task', title: 'Loose 2', parentId: id('academics') } }] })).text).toMatch(/misplaced/);
+    const pathed = await call(mcp, 'propose', { op: { op: 'create_node', node: { kind: 'note', title: 'Quiz moved', home: { kind: 'area', title: 'Academics', district: 'Cal Poly', place: 'CSC 4553 Operating Systems' } } }, reason: 'x', source: 'canvas:announcement:9' });
+    expect(pathed.data.title).toBe('Add a note “Quiz moved” to “CSC 4553 Operating Systems” (new place in Academics → Cal Poly)');
+    // an agent can take back its own pending suggestion
+    const extra = await call(mcp, 'propose', { op: { op: 'create_node', node: { kind: 'task', title: 'Withdraw me', parentId: id('csc365') } }, reason: 'x' });
+    expect((await call(mcp, 'withdraw_suggestion', { id: extra.data.suggestionId })).data).toEqual({ ok: true });
+    expect((await call(mcp, 'withdraw_suggestion', { id: extra.data.suggestionId })).text).toMatch(/not_found/);
     let m = (await call(mcp, 'find_sources', { refs: ['canvas:assignment:501', 'canvas:announcement:9', 'canvas:assignment:777', 'bad'] })).data.matches;
     expect(m.map((x: Json) => [x.ref, x.suggestions.length, x.nodes.length])).toEqual([
       ['canvas:assignment:501', 1, 0],

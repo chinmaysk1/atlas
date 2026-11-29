@@ -124,4 +124,48 @@ describe('server cli', () => {
       await sql`UPDATE settings SET theme = 'system', island_style = 'auto'`;
     }
   });
+
+  it('requeue-pending: dry run by default; --yes deletes only pending import/Canvas suggestions, re-queues their chat memories, prints Canvas refs', async () => {
+    await migrate(sql);
+    await sql`TRUNCATE nodes, suggestions, import_excerpts RESTART IDENTITY CASCADE`;
+    const svc = createServices(db);
+    const h = (n: number) => n.toString(16).padStart(64, '0');
+    // two chat memories of one session (processed), one of another session (processed, untouched)
+    for (const [n, session] of [[1, 's1'], [2, 's1'], [3, 's2']] as const)
+      await sql`INSERT INTO import_excerpts (id, tool, session_id, at, project, role, text, text_hash, processed_at, claim_id)
+        VALUES (${h(n)}, 'codex', ${session}, now(), 'p', 'user', ${'text ' + n}, ${'hash' + n}, now(), gen_random_uuid())`;
+    const area = await svc.nodes.create({ kind: 'area', title: 'Projects', place: { x: 0, z: 0 } }, 'you');
+    const insert = async (title: string, state: string, sourceRef: string | null, importExcerptId: string | null, by = 'runner') =>
+      (await sql`INSERT INTO suggestions (op_json, title, source_ref, import_excerpt_id, created_by, state)
+        VALUES (${JSON.stringify({ op: "create_node", node: { kind: "task", title, parentId: area.node.id } })}::jsonb, ${title}, ${sourceRef}, ${importExcerptId}, ${by}, ${state}) RETURNING id`)[0]!.id as string;
+    const keep = [
+      await insert('approved import', 'approved', 'codex:s1', h(1)),
+      await insert('dismissed canvas', 'dismissed', 'canvas:assignment:1', null),
+      await insert('user made', 'pending', null, null, 'you'),
+      await insert('a link idea', 'pending', 'session-x', null, 'Claude'),
+    ];
+    const gone = [
+      await insert('pending import', 'pending', 'codex:s1', h(2)),
+      await insert('pending canvas A', 'pending', 'canvas:assignment:41', null),
+      await insert('pending canvas B', 'pending', 'canvas:quiz:42', null),
+    ];
+    const dry = io();
+    expect(await runCli(['requeue-pending'], url, dry.io)).toBe(0);
+    const text = dry.out.join('\n');
+    expect(text).toMatch(/Dry run/);
+    expect(text).toMatch(/Would delete 3 pending suggestions; would re-queue 2 chat memories/);
+    expect(text).toMatch(/canvas:assignment:41/);
+    expect((await sql`SELECT count(*)::int AS n FROM suggestions`)[0]!.n).toBe(7);
+
+    const go = io();
+    expect(await runCli(['requeue-pending', '--yes'], url, go.io)).toBe(0);
+    expect(go.out.join('\n')).toMatch(/Deleted 3 pending suggestions; re-queued 2 chat memories/);
+    expect(go.out.filter((l) => /^\s+canvas:/.test(l)).map((l) => l.trim())).toEqual(['canvas:assignment:41', 'canvas:quiz:42']);
+    const left = (await sql`SELECT id FROM suggestions`).map((r) => r.id);
+    expect(left.sort()).toEqual([...keep].sort());
+    for (const id of gone) expect(left).not.toContain(id);
+    const ex = await sql`SELECT id, processed_at, claim_id FROM import_excerpts ORDER BY id`;
+    expect(ex.map((r) => [r.processed_at === null, r.claim_id === null])).toEqual([[true, true], [true, true], [false, false]]);
+    expect(await svc.imports.status()).toMatchObject({ pending: 2 });
+  });
 });

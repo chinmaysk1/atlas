@@ -2,7 +2,7 @@
 // environment (RUNNER_MODEL_LIGHT/MEDIUM/HIGH, default haiku/sonnet/opus; aliases track the latest models).
 // RUNNER_CLAUDE_MODEL, when set, overrides every tier. The rules live here, in one place:
 //   assets  high always (3D design)
-//   extract medium; high for a big batch (>= 20 excerpts, e.g. the first backfill)
+//   extract medium (Sonnet) always, even for a big batch or after an error (the user's call)
 //   links   medium; light for <= 3 changed items; high for >= 25
 //   canvas  light; medium for > 8 new items to place
 //   describe light (Haiku reads a picture fine); medium for > 10 files in one run
@@ -22,7 +22,7 @@ export function baseTier(job: JobName, size = 0): Tier {
     case 'assets':
       return 'high';
     case 'extract':
-      return size >= 20 ? 'high' : 'medium';
+      return 'medium';
     case 'links':
       return size >= 25 ? 'high' : size <= 3 ? 'light' : 'medium';
     case 'canvas':
@@ -43,5 +43,6 @@ export function pickSummaryTier(size: number, previous: JobResult | null | undef
 export function pickTier(job: JobName, size: number, previous: JobResult | null | undefined): Tier {
   const t = baseTier(job, size);
   if (previous !== 'error') return t;
-  return TIERS[Math.min(TIERS.indexOf(t) + 1, TIERS.length - 1)]!;
+  const max = job === 'extract' ? TIERS.indexOf('medium') : TIERS.length - 1;
+  return TIERS[Math.min(TIERS.indexOf(t) + 1, max)]!;
 }

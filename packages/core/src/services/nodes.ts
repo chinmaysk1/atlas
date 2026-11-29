@@ -1,7 +1,7 @@
 // Node writes and reads. Each write: validate -> write -> revision -> activity(+undo) -> events, in one
 // transaction (see `transact`). The `*Tx` functions compose inside a larger transaction (sync, approve).
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { assetJobs, attachments, landmarks, links, nodes, places, revisions, sources } from '../db/schema';
 import { attachmentCounts, attachmentOut, listAttachments, removeFiles } from './attachments';
 import { KIT, kitFor } from '../placement';
@@ -96,18 +96,78 @@ async function uniqueAddress(x: Exec, wanted: string): Promise<string> {
   }
 }
 
+/* ------------------------------------------------------------------ home paths (area → district → place) */
+
+/** Titles match after trimming, collapsing whitespace and lower-casing (the wanted title is NFKC-normalized in JS too). */
+export const normalizedTitleSql = (value: SQL) => sql`lower(btrim(regexp_replace(${value}, '[[:space:]]+', ' ', 'g')))`;
+export const normalizeTitle = (text: string) => text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** The live area/district/place of that (normalized) title under `parentId` (null: a top-level area), oldest first. */
+export async function findLevel(x: Exec, kind: 'area' | 'district' | 'place', parentId: string | null, title: string) {
+  const [row] = await x.select({ id: nodes.id, title: nodes.title }).from(nodes).where(and(
+    eq(nodes.kind, kind), parentId ? eq(nodes.parentId, parentId) : isNull(nodes.parentId), isNull(nodes.deletedAt),
+    sql`${normalizedTitleSql(sql`${nodes.title}`)} = ${normalizeTitle(title)}::text`,
+  )).orderBy(nodes.createdAt, nodes.id).limit(1);
+  return row;
+}
+
+export interface HomePath {
+  title: string;
+  district?: string;
+  place?: string;
+}
+
+export type PathLevel = { kind: 'area' | 'district' | 'place'; title: string; id: string | null };
+
+/** Which levels of a home path exist right now (ids), top-down; a missing level makes every deeper one missing too. */
+export async function lookupHomePath(x: Exec, home: HomePath): Promise<PathLevel[]> {
+  const want: { kind: PathLevel['kind']; title: string }[] = [{ kind: 'area', title: home.title }];
+  if (home.district) want.push({ kind: 'district', title: home.district });
+  if (home.place) want.push({ kind: 'place', title: home.place });
+  const out: PathLevel[] = [];
+  let parent: string | null = null;
+  let missing = false;
+  for (const w of want) {
+    const hit: { id: string } | undefined = missing ? undefined : await findLevel(x, w.kind, parent, w.title);
+    if (!hit) missing = true;
+    out.push({ ...w, id: hit?.id ?? null });
+    parent = hit?.id ?? null;
+  }
+  return out;
+}
+
+export const HOME_LOCK = 7266007;
+
+/**
+ * Area → district → place: reuse each level by normalized title, create what is missing (new places get
+ * auto-placed in their parent like any created place), under one advisory lock so two approvals for the
+ * same path never make a level twice. Returns the deepest level's id.
+ */
+export async function resolveHomePathTx(t: TxCtx, home: HomePath): Promise<string> {
+  await t.tx.execute(sql`SELECT pg_advisory_xact_lock(${HOME_LOCK})`);
+  let id = (await findLevel(t.tx, 'area', null, home.title))?.id;
+  id ??= (await createNodeTx(t, { kind: 'area', title: home.title.trim() })).node.id;
+  for (const [kind, title] of [['district', home.district], ['place', home.place]] as const) {
+    if (!title) continue;
+    const hit = await findLevel(t.tx, kind, id, title);
+    id = hit?.id ?? (await createNodeTx(t, { kind, title: title.trim(), parentId: id })).node.id;
+  }
+  return id;
+}
+
 /* ------------------------------------------------------------------ create */
 
 export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResult> {
   const input = parseInput(createNodeInput, raw);
-  if (input.home && !isPlaceKind(input.kind)) {
+  if (input.home?.kind === 'area' && (input.home.district || input.home.place)) {
+    // a home path (area → district → place): reuse what exists, make what is missing, then the item in the deepest level
+    const h = input.home;
+    input.parentId = await resolveHomePathTx(t, { title: h.title, district: h.district, place: isPlaceKind(input.kind) ? undefined : h.place });
+  } else if (input.home && !isPlaceKind(input.kind)) {
     // a new home first (same transaction), then the item in it
     const h = input.home;
     const made = await createNodeTx(t, { kind: h.kind, title: h.title, parentId: h.kind === 'area' ? null : h.parentId, place: { ...(h.kit ? { kit: h.kit } : {}), high: h.high } });
     input.parentId = made.node.id;
-    if (h.kind === 'area' && h.district) {
-      input.parentId = (await createNodeTx(t, { kind: 'district', title: h.district, parentId: made.node.id })).node.id;
-    }
   }
   const parent = await checkParent(t.tx, input.kind, input.parentId);
   const id = input.id ?? randomUUID();

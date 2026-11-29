@@ -18,6 +18,7 @@ const pg = new EmbeddedPostgres({
   user: 'atlas',
   password: 'atlas',
   port: pgPort,
+  initdbFlags: ['--locale=C', '--encoding=UTF8'],
   persistent: false,
   onLog: () => {},
   onError: () => {},

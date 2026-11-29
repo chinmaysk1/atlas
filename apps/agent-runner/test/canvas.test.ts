@@ -64,3 +64,20 @@ describe('canvas client', () => {
     await expect(new Canvas(BASE, 'c=1', f).upcoming(new Date(), 14, 7)).rejects.toThrow(/session expired/);
   });
 });
+
+describe('canvas class places', () => {
+  it('names a class place from the course: code + short name, without sections or term codes', async () => {
+    const { coursePlaceTitle, courseCode, matchCoursePlace } = await import('../src/jobs/canvas');
+    expect(coursePlaceTitle('CSC-4553-01 Operating Systems (2268)')).toBe('CSC 4553 Operating Systems');
+    expect(coursePlaceTitle('CSC 4184 Online Communities')).toBe('CSC 4184 Online Communities');
+    expect(coursePlaceTitle('csc365')).toBe('CSC 365');
+    expect(coursePlaceTitle('UI/UX')).toBe('UI/UX');
+    expect(coursePlaceTitle(null)).toBe('Other coursework');
+    expect(courseCode('CSC-365-01')).toBe('CSC 365');
+    const places = [{ id: 'a', name: 'CSC 365' }, { id: 'b', name: 'UI/UX course' }, { id: 'c', name: 'CSC 4553 Operating Systems' }];
+    expect(matchCoursePlace('CSC-365-01 Databases', places)?.id).toBe('a');
+    expect(matchCoursePlace('UI/UX', places)?.id).toBe('b');
+    expect(matchCoursePlace('CSC 4553', places)?.id).toBe('c');
+    expect(matchCoursePlace('CSC 4184 Online Communities', places)).toBeUndefined();
+  });
+});
