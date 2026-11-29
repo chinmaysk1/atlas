@@ -70,6 +70,9 @@ describe('canvas class places', () => {
     const { coursePlaceTitle, courseCode, matchCoursePlace } = await import('../src/jobs/canvas');
     expect(coursePlaceTitle('CSC-4553-01 Operating Systems (2268)')).toBe('CSC 4553 Operating Systems');
     expect(coursePlaceTitle('CSC 4184 Online Communities')).toBe('CSC 4184 Online Communities');
+    // the real Cal Poly Canvas format: section "S01" + term code after the course code
+    expect(coursePlaceTitle('CSC-4553-S01-2268 - Introduction to Operating Systems')).toBe('CSC 4553 Introduction to Operating Systems');
+    expect(courseCode('CSC-4553-S01-2268 - Introduction to Operating Systems')).toBe('CSC 4553');
     expect(coursePlaceTitle('csc365')).toBe('CSC 365');
     expect(coursePlaceTitle('UI/UX')).toBe('UI/UX');
     expect(coursePlaceTitle(null)).toBe('Other coursework');

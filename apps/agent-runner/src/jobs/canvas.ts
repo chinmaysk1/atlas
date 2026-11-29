@@ -50,7 +50,7 @@ export function coursePlaceTitle(course: string | null | undefined): string {
   const m = CODE.exec(raw);
   let rest = m ? raw.slice(0, m.index) + ' ' + raw.slice(m.index + m[0].length) : raw;
   rest = rest
-    .replace(/^\s*[-_]\s*\d{1,3}\b/, ' ') // section right after the code: "-01"
+    .replace(/^(?:\s*[-_]\s*[A-Za-z]?\d{1,4}\b)+/, ' ') // section/term right after the code: "-01", "-S01-2268" (Cal Poly)
     .replace(/\((?:[^)]*\d[^)]*)\)|\[[^\]]*\]/g, ' ') // "(01)", "(Fall 2026)", "[2268]"
     .replace(/\b(?:fall|winter|spring|summer)\s*'?\d{2,4}\b/gi, ' ')
     .replace(/\b(?:sec(?:tion)?\.?\s*)?\d{1,4}\b/gi, (x) => (/[a-z]/i.test(x) || x.length >= 2 ? ' ' : x))
