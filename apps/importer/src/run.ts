@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { historyFiles, scanFile, type Cursor, type Excerpt } from './history.js';
+import { win32 } from 'node:path';
+import { historyFiles, scanFile, sessionHead, type Cursor, type Excerpt } from './history.js';
+import { repoFolder, type FolderFs, type SessionRecord } from './sessions.js';
 
 const BACKFILL_MS = 90 * 24 * 60 * 60 * 1000;
 const REQUEST_BYTES = 256 * 1024;
@@ -17,6 +19,8 @@ export interface RunStats {
   byTool: { codex: number; claude: number };
   accepted: number;
   duplicates: number;
+  /** LOCATIONS: session folders sent (dry run: waiting to be sent). */
+  sessions: number;
   errors: number;
   result: 'ok' | 'error';
 }
@@ -25,8 +29,12 @@ interface State {
   version: 1;
   backfillFrom: number;
   cursors: Record<string, Cursor>;
+  /** LOCATIONS: `tool:sessionId` -> the folder last sent, so each session's folder is sent once (again if it changes). */
+  sessionsSent?: Record<string, string>;
   lastRun?: RunStats;
 }
+
+const SESSION_BATCH = 200;
 
 export async function atomicJson(path: string, value: unknown) {
   const temp = `${path}.${randomUUID()}.tmp`;
@@ -113,6 +121,42 @@ async function upload(credentials: Credentials, excerpts: Excerpt[], send: typeo
   throw new UploadError('Atlas is unavailable. Import will resume on the next run.');
 }
 
+/** LOCATIONS: POST the session folders (import scope). Retries like the excerpt upload. */
+async function uploadSessions(credentials: Credentials, sessions: SessionRecord[], send: typeof fetch): Promise<void> {
+  const body = JSON.stringify({ sessions });
+  if (Buffer.byteLength(body) > REQUEST_BYTES) {
+    const mid = Math.floor(sessions.length / 2);
+    if (!mid) throw new UploadError('A session record exceeds the request limit.');
+    await uploadSessions(credentials, sessions.slice(0, mid), send);
+    await uploadSessions(credentials, sessions.slice(mid), send);
+    return;
+  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await send(new URL('/api/import/sessions', credentials.server), {
+        method: 'POST',
+        body,
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${credentials.token}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.ok) {
+        const r = await response.json() as { stored?: number };
+        if (Number.isSafeInteger(r?.stored)) return;
+        throw new UploadError('Atlas returned an invalid session receipt.');
+      }
+      await response.body?.cancel();
+      if (response.status < 500 && ![408, 429].includes(response.status)) {
+        throw new UploadError(`Atlas rejected the session folders (HTTP ${response.status}).`);
+      }
+    } catch (error) {
+      if (error instanceof UploadError) throw error;
+    }
+    if (attempt < 2) await sleep(500 * 2 ** attempt);
+  }
+  throw new UploadError('Atlas is unavailable. Session folders will be sent on the next run.');
+}
+
 export async function withRunLock<T>(dir: string, run: () => Promise<T>): Promise<T> {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, 'run.lock');
@@ -135,13 +179,16 @@ export async function runImport(opts: {
   now?: number;
   credentials?: Credentials;
   send?: typeof fetch;
+  /** Tests: the folder checks behind the worktree mapping. */
+  fs?: FolderFs;
 }) {
   const now = opts.now ?? Date.now();
   const state = await loadState(opts.dir, now);
   const stats: RunStats = {
     at: new Date(now).toISOString(), files: 0, excerpts: 0, byTool: { codex: 0, claude: 0 },
-    accepted: 0, duplicates: 0, errors: 0, result: 'ok',
+    accepted: 0, duplicates: 0, sessions: 0, errors: 0, result: 'ok',
   };
+  const sessions = new Map<string, SessionRecord>();
   const samples: Excerpt[] = [];
   let message: string | undefined;
   const save = async () => {
@@ -163,6 +210,18 @@ export async function runImport(opts: {
           stats.accepted += result.accepted;
           stats.duplicates += result.duplicates;
         });
+        // LOCATIONS: sessions imported before the cursor kept the folder: read it from the file's start, once
+        // ('' = looked, none). Only for files inside the import window.
+        if (cursor.cwd === undefined && cursor.mtime >= state.backfillFrom) {
+          const head = await sessionHead(file);
+          cursor.sessionId ??= head.sessionId;
+          cursor.cwd = head.cwd ?? '';
+        }
+        if (cursor.sessionId && cursor.cwd && cursor.mtime >= state.backfillFrom) {
+          const cwd = repoFolder(cursor.cwd, opts.home, opts.fs);
+          const project = win32.basename(cwd).slice(0, 200);
+          sessions.set(`${file.tool}:${cursor.sessionId}`, { tool: file.tool, sessionId: cursor.sessionId, cwd, ...(project ? { project } : {}) });
+        }
         const previous = state.cursors[file.path];
         state.cursors[file.path] = cursor;
         if (JSON.stringify(previous) !== JSON.stringify(cursor)) await save();
@@ -175,6 +234,24 @@ export async function runImport(opts: {
   } catch (error) {
     stats.errors++;
     message = error instanceof UploadError ? error.message : 'Could not enumerate chat history.';
+  }
+  // LOCATIONS: every session's folder, sent once (and again when it changes), separately from the excerpts
+  const sent = (state.sessionsSent ??= {});
+  const waiting = [...sessions.entries()].filter(([key, s]) => sent[key] !== s.cwd);
+  if (!opts.credentials) stats.sessions = waiting.length;
+  else if (!message) {
+    try {
+      for (let i = 0; i < waiting.length; i += SESSION_BATCH) {
+        const part = waiting.slice(i, i + SESSION_BATCH);
+        await uploadSessions(opts.credentials, part.map(([, s]) => s), opts.send ?? fetch);
+        for (const [key, s] of part) sent[key] = s.cwd;
+        stats.sessions += part.length;
+        await save();
+      }
+    } catch (error) {
+      stats.errors++;
+      message = error instanceof UploadError ? error.message : 'Could not send the session folders.';
+    }
   }
   stats.result = stats.errors ? 'error' : 'ok';
   await save();

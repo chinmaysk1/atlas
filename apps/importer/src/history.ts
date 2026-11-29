@@ -24,6 +24,8 @@ export interface Cursor {
   guard: string;
   sessionId?: string;
   project?: string;
+  /** LOCATIONS: the session's working folder, as the tool recorded it. */
+  cwd?: string;
 }
 
 export interface HistoryFile { tool: Tool; path: string }
@@ -58,6 +60,8 @@ const projectName = (cwd: unknown) => typeof cwd === 'string'
   ? cleanText(cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? '').slice(0, 200)
   : '';
 const session = (id: unknown) => typeof id === 'string' && /^[\w-]{1,128}$/.test(id) ? id : undefined;
+// eslint-disable-next-line no-control-regex
+const folder = (cwd: unknown) => typeof cwd === 'string' && cwd.length <= 400 && !/[\u0000-\u001f]/.test(cwd) ? cwd : undefined;
 
 type Json = Record<string, unknown>;
 const object = (value: unknown): Json => value && typeof value === 'object' ? value as Json : {};
@@ -74,12 +78,19 @@ function message(line: string, tool: Tool, cursor: Cursor) {
     if (row.type === 'session_meta') {
       cursor.sessionId = session(p.id) ?? session(p.session_id);
       cursor.project = projectName(p.cwd);
+      cursor.cwd = folder(p.cwd) ?? cursor.cwd;
     }
-    if (row.type === 'turn_context' && typeof p.cwd === 'string') cursor.project = projectName(p.cwd);
+    if (row.type === 'turn_context' && typeof p.cwd === 'string') {
+      cursor.project = projectName(p.cwd);
+      cursor.cwd = folder(p.cwd) ?? cursor.cwd;
+    }
     if (row.type !== 'response_item' || p.type !== 'message' || !cursor.sessionId) return;
     return { role: p.role, content: p.content, at: row.timestamp, block: p.role === 'user' ? 'input_text' : 'output_text' };
   }
   if (row.type !== 'user' && row.type !== 'assistant') return;
+  // the folder is on every record, even the ones skipped below
+  if (typeof row.cwd === 'string') cursor.cwd = folder(row.cwd) ?? cursor.cwd;
+  if (!cursor.sessionId && session(row.sessionId)) cursor.sessionId = session(row.sessionId);
   const p = object(row.message);
   if (p.role !== row.type || row.isMeta || row.isSidechain || row.isCompactSummary || row.isVisibleInTranscriptOnly || row.isSynthetic || row.toolUseResult !== undefined) return;
   cursor.sessionId = session(row.sessionId);
@@ -165,6 +176,31 @@ export async function scanFile(
     }
     cursor.guard = await fileGuard(file, cursor.offset, stat.size);
     return cursor;
+  } finally {
+    await file.close();
+  }
+}
+
+const HEAD_BYTES = 512 * 1024;
+
+/**
+ * LOCATIONS: a session's id and working folder from the start of its history file (for sessions imported
+ * before the importer kept the folder in its cursor). Reads at most 512 KB.
+ */
+export async function sessionHead(source: HistoryFile): Promise<{ sessionId?: string; cwd?: string }> {
+  const file = await open(source.path, 'r');
+  try {
+    const buffer = Buffer.alloc(HEAD_BYTES);
+    const { bytesRead } = await file.read(buffer, 0, HEAD_BYTES, 0);
+    const lines = buffer.subarray(0, bytesRead).toString('utf8').split('\n');
+    if (bytesRead === HEAD_BYTES) lines.pop(); // a cut-off last line
+    const cursor: Cursor = { offset: 0, inode: '', size: 0, mtime: 0, guard: '' };
+    for (const line of lines) {
+      if (line.length > MAX_LINE_BYTES) continue;
+      message(line, source.tool, cursor);
+      if (cursor.sessionId && cursor.cwd) break;
+    }
+    return { sessionId: cursor.sessionId, cwd: cursor.cwd };
   } finally {
     await file.close();
   }

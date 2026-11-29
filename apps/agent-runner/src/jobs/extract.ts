@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { basename, dirname, join } from 'node:path';
 import {
   IMPORT_BATCH_LIMIT, compactTree, importCandidates, importExcerpt, planImportHomes, routes,
-  type ImportCandidate, type ImportClaimResult, type ImportExcerpt, type TreeNode,
+  type ImportCandidate, type ImportClaimResult, type ImportExcerpt, type ImportSessionFolder, type TreeNode,
 } from '@atlas/core/api';
 import { prompt, type JobContext, type JobOutcome } from '../runner';
 
@@ -54,13 +54,15 @@ async function request(ctx: JobContext, route: typeof routes.importClaim | typeo
   return res.json() as Promise<unknown>;
 }
 
-async function extractCandidates(ctx: JobContext, excerpts: ImportExcerpt[], targets: Target[]) {
+async function extractCandidates(ctx: JobContext, excerpts: ImportExcerpt[], targets: Target[], sessions: ImportSessionFolder[] = []) {
   ctx.ensureCli();
-  const grouped = new Map<string, { project: string; ref: string; excerpts: ImportExcerpt[] }>();
+  // LOCATIONS: each session's project folder (null: the home or a tool folder, so the chat is classified by content)
+  const folders = new Map(sessions.map((s) => [`${s.tool}:${s.sessionId}`, s.folder]));
+  const grouped = new Map<string, { project: string; folder?: string | null; ref: string; excerpts: ImportExcerpt[] }>();
   for (const excerpt of excerpts) {
     const ref = sourceRef(excerpt);
     const key = JSON.stringify([excerpt.project, ref]);
-    if (!grouped.has(key)) grouped.set(key, { project: excerpt.project, ref, excerpts: [] });
+    if (!grouped.has(key)) grouped.set(key, { project: excerpt.project, ...(folders.has(ref) ? { folder: folders.get(ref) ?? null } : {}), ref, excerpts: [] });
     grouped.get(key)!.excerpts.push(excerpt);
   }
   const groups = [...grouped.values()];
@@ -183,12 +185,12 @@ async function extractInbox(ctx: JobContext): Promise<JobOutcome> {
 
 export async function extractJob(ctx: JobContext): Promise<JobOutcome> {
   const { importClaim, importAck, importRelease } = routes;
-  const { claimId, excerpts, targets } = importClaim.res.parse(await request(ctx, importClaim, {}));
+  const { claimId, excerpts, targets, sessions: folders } = importClaim.res.parse(await request(ctx, importClaim, {}));
   if (!claimId) return extractInbox(ctx);
 
   let acknowledged = false;
   try {
-    const { candidates, sessions } = await extractCandidates(ctx, excerpts, targets);
+    const { candidates, sessions } = await extractCandidates(ctx, excerpts, targets, folders);
     const { proposed } = importAck.res.parse(await request(ctx, importAck, { claimId, candidates }));
     acknowledged = true;
     return outcome(excerpts.length, sessions, proposed);

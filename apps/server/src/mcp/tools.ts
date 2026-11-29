@@ -33,7 +33,7 @@ const where = (c: Crumb[]) => (c.length ? c.map((x) => x.title).join(' › ') : 
 const locationArg = z.object({
   id: uuid.optional().describe('Keep this existing location (when replacing the list)'),
   kind: locationKind.optional().describe('folder | file | url (guessed from the value when left out)'),
-  value: z.string().max(2010).describe('A drive path like C:\Users\me\Music\track1 (no network paths), or an https:// link'),
+  value: z.string().max(2010).describe('A drive path like C:\\Users\\me\\Music\\track1 (no network paths), or an https:// link'),
   label: z.string().max(120).nullish().describe('Short name shown instead of the last path segment'),
 });
 const locationView = (l: Location) => ({ id: l.id, kind: l.kind, value: l.value, ...(l.label ? { label: l.label } : {}) });
@@ -47,7 +47,7 @@ Rules for agents:
 - Search or get_context before you write, cite node ids when you answer, and prefer update_node over creating duplicates.
 - Levels: areas hold districts (categories), districts hold places (the most specific category: a class, a project). A note, task or idea always goes in a PLACE, never loose in an area or district. Do not propose decisions or implementation notes (those live in the codebase's own docs); propose only big things: projects (a place, body = short status + next step), the user's own to-dos, someday ideas. If the right place (or district/area) does not exist yet, give create_node/propose a home path instead of parentId: home: {kind:"area", title:"Academics", district:"Cal Poly", place:"CSC 4553 Operating Systems"}. Approving creates only the missing levels, once, and reuses existing ones by name.
 - Deletes are soft (restore_node undoes them). purge_node is permanent and needs the user's explicit say-so.
-- Locations: any item can carry folders/files on the user's Windows PC (C:\...) or links (https). get_node and get_context return them (and the nearest parent’s when the item has none): that is where to start working (open that folder/repo, read its docs). Set them with update_node (addLocations, or locations = the full list) when the user asks; when you found a folder on your own, propose it (propose with an update_node op). Decisions and design notes stay in the project's own docs, not on the map.
+- Locations: any item can carry folders/files on the user's Windows PC (C:\\...) or links (https). get_node and get_context return them (and the nearest parent’s when the item has none): that is where to start working (open that folder/repo, read its docs). Set them with update_node (addLocations, or locations = the full list) when the user asks; when you found a folder on your own, propose it (propose with an update_node op). Decisions and design notes stay in the project's own docs, not on the map.
 Keep your context small:
 - search first, then read summaries (get_context starts with the node's summary), then read only what you need. Every reply is capped at about 4k tokens.
 - Long note bodies come back cut (about 2k characters) with truncated: true and a "more" offset: call get_node again with offset only if you really need the rest.
@@ -481,7 +481,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
 
   def(
     'update_node',
-    'Edit an item: title, bodyMd (full replacement text), status, priority 0-3, dueAt, revisitAt, locations. Only the fields you pass change; the old text is kept as a revision. Locations (where it lives: kind folder|file on the user’s Windows PC as a drive path like C:\Users\me\Music\track1, or url https://...; optional short label): addLocations appends (duplicates skipped); locations replaces the whole list (keep an entry by passing its id; [] clears). Set them when the user asks; propose them when you found the folder yourself.',
+    'Edit an item: title, bodyMd (full replacement text), status, priority 0-3, dueAt, revisitAt, locations. Only the fields you pass change; the old text is kept as a revision. Locations (where it lives: kind folder|file on the user’s Windows PC as a drive path like C:\\Users\\me\\Music\\track1, or url https://...; optional short label): addLocations appends (duplicates skipped); locations replaces the whole list (keep an entry by passing its id; [] clears). Set them when the user asks; propose them when you found the folder yourself.',
     {
       id: uuid,
       title: z.string().trim().min(1).max(300).optional(),

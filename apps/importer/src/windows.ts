@@ -64,6 +64,59 @@ export async function installTask(dir: string, entry: string) {
   });
 }
 
+/* ------------------------------------------------------------------ LOCATIONS: atlas-open: links */
+
+const LINK_KEY = 'HKCU:\\Software\\Classes\\atlas-open';
+const vbsString = (s: string) => '"' + s.replaceAll('"', '""') + '"';
+
+/**
+ * The hidden launcher Windows runs for an atlas-open: link. It hands the URL to open-link.js in an
+ * environment variable (never on a command line, so nothing in the URL is re-parsed or %expanded%) and
+ * runs it with window style 0 (no console flash).
+ */
+export function linkLauncher(node: string, entry: string): string {
+  const command = `"${node}" "${entry}"`;
+  return [
+    'If WScript.Arguments.Count <> 1 Then WScript.Quit 2',
+    'u = WScript.Arguments(0)',
+    'If Len(u) = 0 Or Len(u) > 4000 Then WScript.Quit 2',
+    'Set sh = CreateObject("WScript.Shell")',
+    'Set env = sh.Environment("Process")',
+    'env.Item("ATLAS_OPEN_URL") = u',
+    `WScript.Quit sh.Run(${vbsString(command)}, 0, False)`,
+    '',
+  ].join('\r\n');
+}
+
+/** Registers the per-user atlas-open: URL protocol (HKCU, no admin) with the hidden launcher. */
+export async function installLinks(dir: string, entry: string) {
+  if (process.platform !== 'win32') throw new Error('This command requires Windows.');
+  await mkdir(dir, { recursive: true });
+  const launcher = join(dir, 'open-link.vbs');
+  await writeFile(launcher, '\ufeff' + linkLauncher(process.execPath, entry), { encoding: 'utf16le' });
+  const wscript = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'wscript.exe');
+  powershell(`
+    $k = $env:ATLAS_LINK_KEY
+    New-Item -Path $k -Force | Out-Null
+    Set-ItemProperty -LiteralPath $k -Name '(default)' -Value 'URL:Atlas: show in File Explorer'
+    New-ItemProperty -LiteralPath $k -Name 'URL Protocol' -Value '' -PropertyType String -Force | Out-Null
+    New-Item -Path "$k\\shell\\open\\command" -Force | Out-Null
+    Set-ItemProperty -LiteralPath "$k\\shell\\open\\command" -Name '(default)' -Value $env:ATLAS_LINK_COMMAND
+  `, {
+    ATLAS_LINK_KEY: LINK_KEY,
+    ATLAS_LINK_COMMAND: `"${wscript}" //B //Nologo "${launcher}" "%1"`,
+  });
+}
+
+export async function uninstallLinks(dir: string) {
+  powershell(`
+    if (Test-Path -LiteralPath $env:ATLAS_LINK_KEY) { Remove-Item -LiteralPath $env:ATLAS_LINK_KEY -Recurse -Force }
+  `, { ATLAS_LINK_KEY: LINK_KEY });
+  await unlink(join(dir, 'open-link.vbs')).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+}
+
 export async function uninstallTask(dir: string) {
   powershell(`
     if (Get-ScheduledTask -TaskName $env:ATLAS_IMPORTER_TASK -ErrorAction SilentlyContinue) {

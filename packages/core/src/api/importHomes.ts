@@ -115,3 +115,43 @@ export function planImportHomes(candidates: ImportCandidate[], tree: TreeNode[],
   }
   return out;
 }
+
+/* ------------------------------------------------------------------ LOCATIONS: chat session folders */
+
+const TOOL_SEGMENTS = new Set(['appdata', 'temp', 'tmp', 'scratchpad', 'node_modules', 'windows', 'program files', 'program files (x86)', 'programdata', 'onedrive']);
+
+/**
+ * The project folder a chat ran in, or null when the folder says nothing about the project: the home folder
+ * (`C:\Users\me`), a drive root, tool and config folders (`.lavish`, `.claude`, `.codex`, any dot folder),
+ * AppData/Temp/scratchpads and system folders. Worktrees under `.claude\worktrees\x` map to their repo.
+ * The importer already maps real git worktrees (a `.git` file) to the main repo folder before sending.
+ */
+export function projectFolder(cwd: string | null | undefined): string | null {
+  if (!cwd) return null;
+  let v = cwd.trim().replace(/\//g, '\\');
+  if (!/^[A-Za-z]:\\/.test(v)) return null;
+  v = v.replace(/\\+$/, '');
+  const parts = v.split('\\').filter(Boolean);
+  // <repo>\.claude\worktrees\<name> (or .codex) is the repo
+  const wt = parts.findIndex((p, i) => (p.toLowerCase() === '.claude' || p.toLowerCase() === '.codex') && parts[i + 1]?.toLowerCase() === 'worktrees');
+  const kept = wt > 0 ? parts.slice(0, wt) : parts;
+  if (kept.length < 2) return null; // a drive root
+  const lower = kept.map((p) => p.toLowerCase());
+  // the home folder itself
+  if (lower[1] === 'users' && kept.length <= 3) return null;
+  if (lower.some((p) => p.startsWith('.') || TOOL_SEGMENTS.has(p))) return null;
+  const drive = kept[0]!.toUpperCase();
+  return `${drive}\\${kept.slice(1).join('\\')}`;
+}
+
+/** The last segment of a project folder (the repo name). */
+export const folderName = (folder: string) => folder.split('\\').filter(Boolean).at(-1) ?? folder;
+
+/** A chat's project NAME (from an older importer, without the folder) that is clearly not a project. */
+export function toolProjectName(name: string): boolean {
+  const n = name.trim().toLowerCase();
+  return !n || n.startsWith('.') || TOOL_SEGMENTS.has(n) || /^[0-9a-f-]{36}$/.test(n);
+}
+
+/** Loose name match for "is this project the one in that folder" (Beyond-the-Backtest ~ beyond the backtest). */
+export const looseName = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');

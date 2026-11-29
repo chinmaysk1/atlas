@@ -62,6 +62,11 @@ export function importRoutes(api: Hono<Env>, guards: Guards, svc: Services, db: 
     const { excerpts } = upload.body.parse(await boundedJson(c));
     return c.json(await svc.imports.ingest(excerpts));
   }));
+  const sessions = routes.importSessions;
+  api.post(sessions.path, bearer('import', async (c) => {
+    const body = sessions.body.parse(await boundedJson(c));
+    return c.json(await svc.imports.ingestSessions(body.sessions));
+  }));
   const claim = routes.importClaim;
   api.post(claim.path, bearer('runner', async (c, who) => {
     const { limit } = claim.body.parse(await boundedJson(c));

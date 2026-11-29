@@ -118,7 +118,8 @@ describe('Atlas importer', () => {
     }) }));
     expect(failed.stats).toMatchObject({ result: 'error', errors: 1 });
     expect((await loadState(dir, now)).cursors).toEqual({});
-    const send: typeof fetch = async (_url, req) => {
+    const send: typeof fetch = async (url, req) => {
+      if (String(url).endsWith('/api/import/sessions')) return Response.json({ stored: JSON.parse(String(req?.body)).sessions.length });
       const count = JSON.parse(String(req?.body)).excerpts.length;
       return Response.json({ accepted: 0, duplicates: count });
     };

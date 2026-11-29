@@ -3,9 +3,11 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { credentialsPath, loadState, runImport, validateCredentials, withRunLock } from './run.js';
-import { installTask, saveCredentials, uninstallTask } from './windows.js';
+import { installLinks, installTask, saveCredentials, uninstallLinks, uninstallTask } from './windows.js';
 
-const USAGE = 'atlas-importer [--dry-run | --status | configure <https://atlas-origin> | install | uninstall]';
+const USAGE = 'atlas-importer [--dry-run | --status | configure <https://atlas-origin> | install | uninstall | install-links | uninstall-links]';
+/** The atlas-open: link handler, next to this file once built (dist/open-link.js). */
+const linkEntry = () => fileURLToPath(new URL('./open-link.js', import.meta.url));
 
 async function readToken(): Promise<string> {
   if (process.stdin.isTTY) throw new Error('Pipe the token to configure on standard input.');
@@ -48,12 +50,24 @@ export async function runCli(args: string[], opts: {
     if (args.length === 1 && args[0] === 'install') {
       await credentials(dir);
       await installTask(dir, fileURLToPath(import.meta.url));
-      out('Registered the hourly Atlas Importer task.');
+      await installLinks(dir, linkEntry());
+      out('Registered the hourly Atlas Importer task and the atlas-open: links (Show in File Explorer).');
+      return 0;
+    }
+    if (args.length === 1 && args[0] === 'install-links') {
+      await installLinks(dir, linkEntry());
+      out('Registered the atlas-open: links (Show in File Explorer).');
+      return 0;
+    }
+    if (args.length === 1 && args[0] === 'uninstall-links') {
+      await uninstallLinks(dir);
+      out('Removed the atlas-open: links.');
       return 0;
     }
     if (args.length === 1 && args[0] === 'uninstall') {
       await uninstallTask(dir);
-      out('Removed the Atlas Importer task.');
+      await uninstallLinks(dir);
+      out('Removed the Atlas Importer task and the atlas-open: links.');
       return 0;
     }
     if (!args.length) {
