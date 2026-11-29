@@ -82,6 +82,9 @@ services:
       TZ: ${RUNNER_TZ:-America/Los_Angeles}
       RUNNER_DAILY_CAP: ${RUNNER_DAILY_CAP:-12}
       RUNNER_DISABLE: ${RUNNER_DISABLE:-}
+      # Import backlog pace (user 2026-11-29: Sonnet): one extract batch every 3 h = at most 8 of the 12 daily runs,
+      # so new 3D models and Canvas still get runs. Extract never goes above Sonnet (tiers.ts).
+      RUNNER_EXTRACT_EVERY_MIN: ${RUNNER_EXTRACT_EVERY_MIN:-180}
       # Claude Code only: the user's org does not allow Codex (2026-11-28). Set e.g. "claude,codex" to bring it back.
       RUNNER_CLI_ASSETS: ${RUNNER_CLI_ASSETS:-claude}
       RUNNER_CLI_CANVAS: ${RUNNER_CLI_CANVAS:-claude}
