@@ -51,6 +51,14 @@ The world stays interactive, but the main job is tracking notes and tasks, and t
 - **Landmarks (areas/districts) can be moved** like places.
 - **Nothing hidden:** every action has a visible affordance (hover ⋯ next to names, grips, shortcuts listed); nothing right-click-only or shortcut-only.
 
+## 1e. What Atlas keeps + locations (user, 2026-11-29). OVERRIDES §1d and earlier where they conflict.
+- **Reader:** the user AND their agents. Short notes on top for scanning; enough underneath (plus locations) for an agent to pick a project up cold.
+- **Keep:** projects (what it is, status, next step), the user's OWN to-dos, ideas not started. Life areas: projects/code, school, personal life, creative work, work/jobs, things learned (learnings are added by the user, not mined).
+- **Not on the map:** decisions + why (they live in each project's repo docs: "we do not want random slop text and decisions on this map"); agents' build steps, tests, debugging; tools/MCP servers the user built to get a task done (the task is what matters); one-day experiments (e.g. the Kalshi bot).
+- **From chats:** only big things (the above). Extract runs on Sonnet (never Opus), paced under the daily cap. The importer's raw pieces are called **chat memories** in the UI.
+- **Category levels:** a note/task always lands in a PLACE (area → district → place → item), never loose in an area/district. Canvas: one place per class under Academics → Cal Poly. Imports: each project is a place in a theme district; its to-dos go inside it. Approval creates missing levels once.
+- **Locations:** any area/district/place/note/task can hold folder/file paths on the PC or URLs. On this PC a click reveals the folder in File Explorer (an `atlas-open:` link handler installed with the importer; reveal only, never runs files); elsewhere: path + Copy. A project's folder is suggested automatically from the chat's working folder.
+
 ## 1. Locked decisions (don't re-litigate)
 
 **World and look**
