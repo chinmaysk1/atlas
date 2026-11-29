@@ -192,6 +192,37 @@ describe('canvas', () => {
     expect(rig.invocations()).toHaveLength(1);
   }, 120_000);
 
+  it('on a blank island (no Cal Poly) proposes with an Academics → Cal Poly home; approving makes it once', async () => {
+    await sql`TRUNCATE nodes, suggestions CASCADE`;
+    const home = { kind: 'area', title: 'Academics', district: 'Cal Poly' };
+    rig.script({
+      steps: [
+        {
+          tool: 'create_node',
+          forEach: 'canvas-new.json:items',
+          args: { kind: 'task', title: '${item.title}', home, sources: [{ tool: 'canvas', sessionId: '${item.type}:${item.id}' }], source: '${item.ref}', reason: 'New on Canvas: ${item.course}' },
+        },
+      ],
+    });
+    const r = await run('canvas', { canvas: job });
+    expect(r).toEqual({ result: 'ok', message: '2 of 2 new Canvas items proposed' });
+    expect(rig.invocations()[0]!.prompt).toContain('no Cal Poly district yet');
+    expect(rig.invocations()[0]!.prompt).toContain('Academics');
+    const pending = (await rig.svc.suggestions.list('pending')).suggestions;
+    expect(pending).toHaveLength(2);
+    expect(pending.every((x) => (x.op as { node: { home: unknown } }).node.home && true)).toBe(true);
+    // never twice, even with the runner's own memory gone
+    rig.status.update((st) => {
+      st.canvasSeen = [];
+    });
+    expect((await run('canvas', { canvas: job })).result).toBe('idle');
+    for (const x of pending) await rig.svc.suggestions.approve(x.id);
+    expect(await sql`SELECT title FROM nodes WHERE kind = 'area'`).toEqual([{ title: 'Academics' }]);
+    const d = await sql`SELECT id, title FROM nodes WHERE kind = 'district'`;
+    expect(d).toEqual([expect.objectContaining({ title: 'Cal Poly' })]);
+    expect(await sql`SELECT id FROM nodes WHERE kind = 'task' AND parent_id = ${d[0]!.id}`).toHaveLength(2);
+  }, 120_000);
+
   it('a Canvas session that expired is an error, with no CLI run', async () => {
     const { CanvasAuthError } = await import('../src/canvas');
     const broken = canvasJob({

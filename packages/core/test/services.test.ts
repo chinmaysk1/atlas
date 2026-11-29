@@ -521,6 +521,53 @@ describe('suggestions', () => {
   });
 });
 
+describe('suggestion homes with a district (Canvas on a blank island)', () => {
+  const propose = (title: string, home = { kind: 'area' as const, title: 'Academics', district: 'Cal Poly' }) =>
+    h.svc.suggestions.propose({ op: { op: 'create_node', node: { kind: 'task', title, home } }, reason: 'New on Canvas', sourceRef: 'canvas:assignment:' + title }, 'runner');
+  const rows = async (kind: string) => await sql`SELECT id, title, parent_id FROM nodes WHERE kind = ${kind} ORDER BY title`;
+
+  it('approving creates Academics → Cal Poly once, and the second approval reuses them', async () => {
+    h = await fresh({ seed: false });
+    const a = await propose('Lab 1');
+    const b = await propose('Lab 2');
+    expect(a.title).toBe('Add a task “Lab 1” to “Cal Poly”');
+    expect(await count('nodes')).toBe(0);
+    await h.svc.suggestions.approve(a.id);
+    await h.svc.suggestions.approve(b.id);
+    const [area] = await rows('area');
+    const [district] = await rows('district');
+    expect(await rows('area')).toHaveLength(1);
+    expect(await rows('district')).toHaveLength(1);
+    expect(area).toMatchObject({ title: 'Academics', parent_id: null });
+    expect(district).toMatchObject({ title: 'Cal Poly', parent_id: area!.id });
+    expect(await rows('task')).toEqual([
+      expect.objectContaining({ title: 'Lab 1', parent_id: district!.id }),
+      expect.objectContaining({ title: 'Lab 2', parent_id: district!.id }),
+    ]);
+  });
+
+  it('reuses an existing area (by normalized title) and only adds the missing district', async () => {
+    h = await fresh({ seed: false });
+    const area = await h.svc.nodes.create({ kind: 'area', title: 'Academics' }, 'you');
+    const s = await propose('Lab 3', { kind: 'area', title: ' academics ', district: 'Cal Poly' });
+    const res = await h.svc.suggestions.approve(s.id);
+    expect(await rows('area')).toHaveLength(1);
+    const [district] = await rows('district');
+    expect(district).toMatchObject({ title: 'Cal Poly', parent_id: area.node.id });
+    expect(res.focus?.placeId).toBe(district!.id);
+  });
+
+  it('reuses the seeded Cal Poly district and keeps the plain area home working', async () => {
+    const before = await count('nodes');
+    const s = await propose('Lab 4');
+    await h.svc.suggestions.approve(s.id);
+    expect(await count('nodes')).toBe(before + 1);
+    expect((await h.svc.nodes.list({ parentId: calpoly })).nodes.some((n) => n.title === 'Lab 4')).toBe(true);
+    const plain = await h.svc.nodes.create({ kind: 'note', title: 'Hello home', home: { kind: 'area', title: 'Brand new area' } }, 'you');
+    expect(plain.node.parentId).toBeTruthy();
+  });
+});
+
 describe('sync (offline outbox)', () => {
   const nid = '55555555-5555-4555-8555-555555555555';
   const lid = '66666666-6666-4666-8666-666666666666';

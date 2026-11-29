@@ -365,6 +365,11 @@ export const createNodeInput = z.object({
       parentId: uuid.nullish(),
       kit: z.string().max(64).nullish(),
       high: z.boolean().optional(),
+      /**
+       * Only with kind 'area': the item goes in a district of that name inside the area (area "Academics"
+       * + district "Cal Poly"). Either level is reused when it exists; approving makes what is missing.
+       */
+      district: title.optional(),
     })
     .optional(),
   /** P5: source refs stored with the new item (agents' Canvas and chat-import proposals). */

@@ -7,6 +7,9 @@ import { Canvas, CanvasAuthError, cookieHeader, type CanvasItem } from '../canva
 import { prompt, type JobContext, type JobOutcome } from '../runner';
 import { PROPOSE_TOOLS } from './links';
 
+/** Where Canvas tasks go when the island has no Cal Poly district: approval creates (or reuses) both levels. */
+const NEW_HOME = { kind: 'area', title: 'Academics', district: 'Cal Poly' } as const;
+
 export interface CanvasJobDeps {
   /** Tests inject a fake Canvas. */
   canvas?: (ctx: JobContext) => { upcoming: Canvas['upcoming'] };
@@ -57,16 +60,20 @@ export function canvasJob(deps: CanvasJobDeps = {}) {
     // where they go: the Cal Poly district under Academics, and its course places
     const hits = ((await atlas.call('search', { query: 'Cal Poly', types: ['district', 'area', 'place'], limit: 10 })).results ?? []) as { id: string; kind: string; title: string; where: string | null }[];
     const calPoly = hits.find((h) => h.kind === 'district' && /cal poly/i.test(h.title)) ?? hits.find((h) => /cal poly/i.test(h.title));
-    if (!calPoly) return { result: 'error', message: 'no "Cal Poly" district found in Atlas (Academics → Cal Poly)' };
-    const world = await atlas.call('get_world', { ids: [calPoly.id] });
-    const courses = ((world.places ?? []) as { id: string; kind: string; name: string; parentId: string | null }[]).filter((p) => p.parentId === calPoly.id);
+    // a blank island has no Cal Poly yet: propose with a home, and approving the first one makes Academics → Cal Poly
+    const courses = calPoly
+      ? ((await atlas.call('get_world', { ids: [calPoly.id] })).places as { id: string; kind: string; name: string; parentId: string | null }[] | undefined ?? []).filter((p) => p.parentId === calPoly.id)
+      : [];
+    const home = calPoly ? null : NEW_HOME;
 
     const dir = join(config.workDir, 'canvas', ctx.now().toISOString().replace(/[:.]/g, '-'));
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'canvas-new.json'), JSON.stringify({ calPolyId: calPoly.id, courses, items: fresh }, null, 2) + '\n');
+    writeFileSync(join(dir, 'canvas-new.json'), JSON.stringify({ calPolyId: calPoly?.id ?? null, home, courses, items: fresh }, null, 2) + '\n');
     const r = await ctx.invoke({
       prompt: prompt('canvas', {
-        calPolyId: calPoly.id,
+        where: calPoly
+          ? 'The Cal Poly district (under Academics): id `' + calPoly.id + '`. Use `parentId: "' + calPoly.id + '"`.'
+          : 'There is no Cal Poly district yet. Do NOT pass `parentId`; pass `home: ' + JSON.stringify(NEW_HOME) + '` on every create_node (approving the first suggestion creates Academics → Cal Poly, later ones reuse it).',
         courses: courses.length ? courses.map((c) => `- ${c.name} (id ${c.id})`).join('\n') : '(no course places yet)',
         count: fresh.length,
         items: fresh

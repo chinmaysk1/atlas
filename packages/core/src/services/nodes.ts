@@ -105,6 +105,9 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
     const h = input.home;
     const made = await createNodeTx(t, { kind: h.kind, title: h.title, parentId: h.kind === 'area' ? null : h.parentId, place: { ...(h.kit ? { kit: h.kit } : {}), high: h.high } });
     input.parentId = made.node.id;
+    if (h.kind === 'area' && h.district) {
+      input.parentId = (await createNodeTx(t, { kind: 'district', title: h.district, parentId: made.node.id })).node.id;
+    }
   }
   const parent = await checkParent(t.tx, input.kind, input.parentId);
   const id = input.id ?? randomUUID();

@@ -5,6 +5,7 @@ import type { z } from 'zod';
 import { nodes, suggestions } from '../db/schema';
 import { suggestionOp, type Suggestion, type SuggestionList, type SuggestionResult } from '../api/contract';
 import { KIND_LABEL, conflict, isPlaceKind, notFound, parseInput, quote, transact, type Ctx, type Exec, type TxCtx } from './core';
+import { createNodeTx } from './nodes';
 import { applyOpTx } from './ops';
 import { refsFor } from './tree';
 import { recordActivity } from './writes';
@@ -54,7 +55,7 @@ async function describeOp(x: Exec, op: SuggestionOp): Promise<string> {
   switch (op.op) {
     case 'create_node':
       return `Add ${KIND_LABEL[op.node.kind] ?? 'an item'} ${quote(op.node.title)}${op.node.home
-        ? ` to ${quote(op.node.home.title)}` : op.node.parentId ? ` to ${t(op.node.parentId)}` : ''}`;
+        ? ` to ${quote(op.node.home.district ?? op.node.home.title)}` : op.node.parentId ? ` to ${t(op.node.parentId)}` : ''}`;
     case 'update_node':
       return `Edit ${t(op.id)}`;
     case 'move_node':
@@ -139,6 +140,23 @@ export async function findImportHome(x: Exec, title: string) {
   return home;
 }
 
+/** The district of that name in the area (live, by normalized title), oldest first. */
+async function findDistrict(x: Exec, areaId: string, title: string) {
+  const [d] = await x.select({ id: nodes.id }).from(nodes).where(and(
+    eq(nodes.kind, 'district'), eq(nodes.parentId, areaId), isNull(nodes.deletedAt), sql`lower(btrim(${nodes.title})) = lower(btrim(${title}::text))`,
+  )).orderBy(asc(nodes.createdAt), asc(nodes.id)).limit(1);
+  return d;
+}
+
+/** Area → district homes (Canvas on a blank island): reuse what exists, make what is missing, under one lock. */
+async function resolveDistrictHome(t: TxCtx, home: { title: string; district: string }): Promise<string> {
+  await t.tx.execute(sql`SELECT pg_advisory_xact_lock(7266007)`);
+  let areaId = (await findImportHome(t.tx, home.title))?.id;
+  areaId ??= (await createNodeTx(t, { kind: 'area', title: home.title })).node.id;
+  const d = await findDistrict(t.tx, areaId, home.district);
+  return d?.id ?? (await createNodeTx(t, { kind: 'district', title: home.district, parentId: areaId })).node.id;
+}
+
 export function suggestionService(ctx: Ctx) {
   return {
     list: (state?: string) => listSuggestions(ctx.db, state),
@@ -153,7 +171,9 @@ export function suggestionService(ctx: Ctx) {
       transact(ctx, actor, async (t) => {
         const row = await pending(t, id);
         let op = row.opJson as SuggestionOp;
-        if (row.importExcerptId && op.op === 'create_node' && op.node.home?.kind === 'area') {
+        if (op.op === 'create_node' && op.node.home?.kind === 'area' && op.node.home.district) {
+          op = { ...op, node: { ...op.node, home: undefined, parentId: await resolveDistrictHome(t, { title: op.node.home.title, district: op.node.home.district }) } };
+        } else if (row.importExcerptId && op.op === 'create_node' && op.node.home?.kind === 'area') {
           // Several proposals can seed the same area. The first approval creates it and the others reuse it.
           await t.tx.execute(sql`SELECT pg_advisory_xact_lock(7266007)`);
           const home = await findImportHome(t.tx, op.node.home.title);
