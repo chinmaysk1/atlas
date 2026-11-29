@@ -23,6 +23,27 @@
 			}
 		}
 	}
+	# UI6 attachments. Uploads: up to 200 MB (a video), streamed through (nothing is buffered here; Caddy has no
+	# request timeout of its own, and the server's per-request timeout is lifted for uploads). Downloads: sent
+	# as they are (no compression, so Range requests for video seeking work and PDFs are not re-encoded).
+	@upload {
+		method POST
+		path_regexp upload ^/api/nodes/[0-9a-fA-F-]+/attachments$
+	}
+	handle @upload {
+		request_body {
+			max_size 210MB
+		}
+		reverse_proxy server:3000 {
+			flush_interval -1
+		}
+	}
+	@files path_regexp files ^/api/attachments/[0-9a-fA-F-]+/file$
+	handle @files {
+		reverse_proxy server:3000 {
+			flush_interval -1
+		}
+	}
 	# Everything else: compressed (encode's own `match` only takes response matchers, so it lives here).
 	handle {
 		encode zstd gzip

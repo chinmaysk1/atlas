@@ -66,6 +66,6 @@ export type { AssetJob } from './assets';
 export { kindOf, mimeFor, attachmentOut, DESCRIPTION_MAX_CHARS } from './attachments';
 export { chunkText, chunkPages, type TextChunk } from './chunk';
 export type { SourceMatch } from './sources';
-export type { BrainContext, ContextItem, TaskQuery } from './context';
+export type { BrainContext, ContextItem, TaskQuery, SummaryCandidate } from './context';
 export type { TokenPrincipal } from './tokens';
 export { applyOpTx } from './ops';

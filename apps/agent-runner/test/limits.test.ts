@@ -83,7 +83,7 @@ describe('lock', () => {
 
 describe('schedule', () => {
   const cfg = loadConfig({});
-  const status = (jobs: Status['jobs'] = {}): Status => ({ version: 1, updatedAt: '', daemon: null, running: null, cap: { day: '', used: 0, limit: 12 }, backoff: {}, jobs, canvasSeen: [] });
+  const status = (jobs: Status['jobs'] = {}): Status => ({ version: 1, updatedAt: '', daemon: null, running: null, cap: { day: '', used: 0, limit: 12 }, backoff: {}, jobs, canvasSeen: [], describeTries: {} });
   const job = (lastStartedAt: string, result: 'ok' | 'limited' | 'error' = 'ok') => ({ lastStartedAt, lastFinishedAt: lastStartedAt, result, message: '', durationMs: 0, cliRuns: 0, lastOkAt: null });
   it('everything is due on a fresh start', () => {
     expect(dueJobs(status(), new Date('2026-11-28T12:00:00'), cfg)).toEqual(['assets', 'canvas', 'extract', 'links']);
@@ -127,7 +127,7 @@ describe('runner: cap, back-off, fallback (fake CLI)', () => {
     for (let i = 0; i < n; i++) cli = (await ctx.invoke({ prompt: 'hi', cwd: join(ctx.config.workDir, String(i)), allowedTools: [] })).cli;
     return { result: 'ok', message: `used ${cli}` };
   };
-  const jobs = (fn: JobFn) => ({ assets: fn, canvas: fn, extract: fn, links: fn });
+  const jobs = (fn: JobFn) => ({ assets: fn, canvas: fn, extract: fn, links: fn, describe: fn });
 
   it('a usage limit backs that CLI off (to the stated reset) and the job falls through to the other CLI', async () => {
     const t = setup();
@@ -148,7 +148,7 @@ describe('runner: cap, back-off, fallback (fake CLI)', () => {
   });
 
   it('every CLI limited → the job stops as "limited"; strikes double the wait without a stated reset', async () => {
-    const t = setup({ order: { assets: ['claude'], canvas: ['claude'], extract: ['claude'], links: ['claude'] } });
+    const t = setup({ order: { assets: ['claude'], canvas: ['claude'], extract: ['claude'], links: ['claude'], describe: ['claude'] } });
     t.script({ steps: [{ print: 'Error: 429 Too Many Requests' }, { exit: 1 }] });
     let now = new Date('2026-11-28T10:00:00Z');
     const deps = { config: t.cfg, status: t.status, jobs: jobs(invokeOnce()), connect: stubAtlas, now: () => now, log: () => {} };
@@ -168,7 +168,7 @@ describe('runner: cap, back-off, fallback (fake CLI)', () => {
   });
 
   it('a login problem backs off for 2 h but does not use up the daily cap', async () => {
-    const t = setup({ order: { assets: ['claude'], canvas: ['claude'], extract: ['claude'], links: ['claude'] } });
+    const t = setup({ order: { assets: ['claude'], canvas: ['claude'], extract: ['claude'], links: ['claude'], describe: ['claude'] } });
     t.script({ steps: [{ print: 'Not logged in · Please run /login' }, { exit: 1 }] });
     const now = new Date('2026-11-28T10:00:00Z');
     const r = await runJob('canvas', { config: t.cfg, status: t.status, jobs: jobs(invokeOnce()), connect: stubAtlas, now: () => now, log: () => {} });

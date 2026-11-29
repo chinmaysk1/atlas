@@ -1,6 +1,7 @@
 // Attachments end to end: streamed upload, limits, download with Range, text extraction (PDF pages, docx,
 // txt), search, soft delete + Undo, dedupe, merge, purge, SSE and the runner's describe path.
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
@@ -363,4 +364,43 @@ describe('live events, storage and the describe path', () => {
     expect(Buffer.from(await dl.arrayBuffer()).equals(PNG_1X1)).toBe(true);
     expect((await rig.app.request(`/agent-files/${r.attachment.id}`, { headers: { ...base, cookie: rig.cookie } })).status).toBe(401);
   });
+});
+
+describe('over a real socket', () => {
+  it('streams a 150 MB video over a real socket (200 MB is the limit), then serves it with Range', async () => {
+    const { serve } = await import('@hono/node-server');
+    const server = await new Promise<ReturnType<typeof serve>>((ok) => {
+      const s = serve({ fetch: rig.app.fetch, port: 0, hostname: '127.0.0.1' }, () => ok(s));
+    });
+    try {
+      const port = (server.address() as { port: number }).port;
+      const origin = `http://127.0.0.1:${port}`;
+      // the app checks Origin against Host: use the real host for this client
+      const headers = { origin, cookie: rig.cookie, 'x-csrf-token': rig.web.csrfToken! };
+      const boundary = '----atlasboundary';
+      const total = 150 * 1024 * 1024;
+      const chunk = Buffer.alloc(1024 * 1024, 7);
+      async function* body() {
+        yield Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="big.mp4"\r\nContent-Type: video/mp4\r\n\r\n`);
+        for (let sent = 0; sent < total; sent += chunk.length) yield chunk;
+        yield Buffer.from(`\r\n--${boundary}--\r\n`);
+      }
+      const res = await fetch(`${origin}/api/nodes/${rig.noteId}/attachments`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': `multipart/form-data; boundary=${boundary}` },
+        body: Readable.from(body()) as never,
+        duplex: 'half',
+      } as RequestInit);
+      expect(res.status).toBe(201);
+      const att = ((await res.json()) as { attachment: { id: string; size: number; kind: string } }).attachment;
+      expect(att).toMatchObject({ size: total, kind: 'video' });
+      const part = await fetch(`${origin}/api/attachments/${att.id}/file`, { headers: { cookie: rig.cookie, range: 'bytes=1000-1999' } });
+      expect(part.status).toBe(206);
+      expect(part.headers.get('content-range')).toBe(`bytes 1000-1999/${total}`);
+      expect(Buffer.from(await part.arrayBuffer()).equals(Buffer.alloc(1000, 7))).toBe(true);
+    } finally {
+      (server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
+      server.close();
+    }
+  }, 120_000);
 });

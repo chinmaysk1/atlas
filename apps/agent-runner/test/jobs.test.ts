@@ -8,6 +8,7 @@ import { PKG_DIR } from '../src/config';
 import type { CanvasItem } from '../src/canvas';
 import { JOBS } from '../src/jobs';
 import { canvasJob } from '../src/jobs/canvas';
+import { SUMMARY_TOOLS } from '../src/jobs/links';
 import { runJob, type JobFn } from '../src/runner';
 import { makeRig, sql, type Rig } from './rig';
 
@@ -263,15 +264,31 @@ describe('links', () => {
     });
     const a = await rig.svc.nodes.create({ kind: 'note', title: 'Voice clip latency numbers', parentId: id('spotter') }, 'you');
     const b = await rig.svc.nodes.create({ kind: 'task', title: 'Measure clip latency on the sim rig', parentId: id('spotter') }, 'you');
-    rig.script({ steps: [{ tool: 'link', file: 'changed.json:', args: { src: '${file.items.0.id}', dst: '${file.items.1.id}', kind: 'supports', reason: 'The numbers support the measuring task' } }] });
+    // run 1 = the links step (a proposal), run 2 = the summaries step (the new places get a summary through set_summary)
+    rig.script({
+      runs: [
+        { steps: [{ tool: 'link', file: 'changed.json:', args: { src: '${file.items.0.id}', dst: '${file.items.1.id}', kind: 'supports', reason: 'The numbers support the measuring task' } }] },
+        { steps: [{ tool: 'set_summary', forEach: 'summaries.json:items', args: { id: '${item.id}', summary: 'Holds ${item.descendants} items.' } }] },
+      ],
+    });
     const r = await run('links');
-    expect(r).toEqual({ result: 'ok', message: 'looked at 2 changed items; 1 new proposals' });
+    expect(r.result).toBe('ok');
+    expect(r.message).toMatch(/^looked at 2 changed items; 1 new proposals; refreshed \d+ of \d+ summaries$/);
+    expect(rig.invocations()).toHaveLength(2);
+    // the summaries step is light tier (haiku), medium above 10 candidates, and may write summaries directly
+    const sumRun = rig.invocations()[1]!;
+    expect(sumRun.prompt).toContain("keep short **summaries**");
+    expect(SUMMARY_TOOLS).toContain('mcp__atlas__set_summary');
+    expect(SUMMARY_TOOLS).not.toContain('mcp__atlas__propose');
+    const spotter = (await rig.svc.nodes.get(id('spotter'), 0)).node;
+    expect(spotter.summary).toMatch(/^Holds \d+ items\.$/);
     const s = (await rig.svc.suggestions.list('pending')).suggestions.find((x) => x.createdBy === 'runner')!;
     expect(s.op).toMatchObject({ op: 'link' });
     expect([a.node.id, b.node.id]).toContain((s.op as { link: { src: string } }).link.src);
     expect((await rig.svc.nodes.get(a.node.id, 0)).links).toHaveLength(0); // nothing applied
-    // the next night: only the runner's own proposal happened since → idle, no CLI run
+    // the next night: only the runner's own proposal happened since, and every summary is fresh → idle, no CLI run
+    for (const c of await rig.svc.context.summaryCandidates(100)) await rig.svc.nodes.setSummary(c.id, `Summary of ${c.title}`);
     expect((await run('links')).result).toBe('idle');
-    expect(rig.invocations()).toHaveLength(1);
+    expect(rig.invocations()).toHaveLength(2);
   }, 120_000);
 });

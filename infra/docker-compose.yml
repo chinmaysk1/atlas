@@ -87,6 +87,10 @@ services:
       RUNNER_CLI_CANVAS: ${RUNNER_CLI_CANVAS:-claude}
       RUNNER_CLI_EXTRACT: ${RUNNER_CLI_EXTRACT:-claude}
       RUNNER_CLI_LINKS: ${RUNNER_CLI_LINKS:-claude}
+      RUNNER_CLI_DESCRIBE: ${RUNNER_CLI_DESCRIBE:-claude}
+      # UI6: the describe job (pictures/videos/scanned PDFs -> short descriptions) is OFF until the overseer sets
+      # RUNNER_ENABLE_DESCRIBE=true in .env (it is also off if RUNNER_DISABLE lists it).
+      RUNNER_ENABLE_DESCRIBE: ${RUNNER_ENABLE_DESCRIBE:-false}
       # Model tier per job (aliases track the latest models); RUNNER_CLAUDE_MODEL overrides all
       RUNNER_MODEL_LIGHT: ${RUNNER_MODEL_LIGHT:-haiku}
       RUNNER_MODEL_MEDIUM: ${RUNNER_MODEL_MEDIUM:-sonnet}

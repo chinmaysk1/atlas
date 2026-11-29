@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_TIER_MODELS, type TierModels } from './tiers';
 
-export const JOB_NAMES = ['assets', 'canvas', 'extract', 'links'] as const;
+export const JOB_NAMES = ['assets', 'canvas', 'extract', 'links', 'describe'] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 export const CLI_NAMES = ['claude', 'codex'] as const;
 export type CliName = (typeof CLI_NAMES)[number];
@@ -38,7 +38,9 @@ export interface RunnerConfig {
   disabled: Set<JobName>;
   /** Jobs per assets run (each takes at most 2 CLI attempts). */
   assetsPerRun: number;
-  schedule: { assetsEveryMin: number; extractEveryMin: number; canvasEveryHours: number; linksAt: string };
+  schedule: { assetsEveryMin: number; extractEveryMin: number; canvasEveryHours: number; linksAt: string; describeEveryMin: number };
+  /** describe: files per run, pages read per scanned PDF per run, and the media tools it shells out to. */
+  describe: { perRun: number; maxPages: number; ffmpeg: string[]; ffprobe: string[]; pdftoppm: string[] };
   canvas: { baseUrl: string | null; cookiesFile: string | null; days: number; announcementDays: number };
   importsDir: string;
   /** Where packages/world lives (kit sources the asset agent reads). */
@@ -77,6 +79,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
       canvas: clis(env.RUNNER_CLI_CANVAS, ['codex', 'claude']),
       extract: clis(env.RUNNER_CLI_EXTRACT, ['claude', 'codex']),
       links: clis(env.RUNNER_CLI_LINKS, ['codex', 'claude']),
+      describe: clis(env.RUNNER_CLI_DESCRIBE, ['claude']),
     },
     models: {
       ...(env.RUNNER_CLAUDE_MODEL ? { claude: env.RUNNER_CLAUDE_MODEL } : {}),
@@ -89,18 +92,28 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
     },
     codexHome: env.CODEX_HOME ?? join(home, '.codex'),
     codexSandbox: env.RUNNER_CODEX_SANDBOX ?? 'workspace-write',
-    disabled: new Set(
-      (env.RUNNER_DISABLE ?? '')
+    // `describe` is OFF unless RUNNER_ENABLE_DESCRIBE=true (the overseer lifts it after a deploy), whatever RUNNER_DISABLE says.
+    disabled: new Set([
+      ...(env.RUNNER_DISABLE ?? '')
         .split(',')
         .map((s) => s.trim())
         .filter((s): s is JobName => (JOB_NAMES as readonly string[]).includes(s)),
-    ),
+      ...(env.RUNNER_ENABLE_DESCRIBE === 'true' ? [] : (['describe'] as JobName[])),
+    ]),
     assetsPerRun: num(env.RUNNER_ASSETS_PER_RUN, 2),
     schedule: {
       assetsEveryMin: num(env.RUNNER_ASSETS_EVERY_MIN, 30),
       extractEveryMin: num(env.RUNNER_EXTRACT_EVERY_MIN, 15),
       canvasEveryHours: num(env.RUNNER_CANVAS_EVERY_HOURS, 6),
       linksAt: env.RUNNER_LINKS_AT ?? '03:30',
+      describeEveryMin: num(env.RUNNER_DESCRIBE_EVERY_MIN, 15),
+    },
+    describe: {
+      perRun: num(env.RUNNER_DESCRIBE_PER_RUN, 20),
+      maxPages: num(env.RUNNER_DESCRIBE_MAX_PAGES, 20),
+      ffmpeg: argv(env.RUNNER_FFMPEG, ['ffmpeg']),
+      ffprobe: argv(env.RUNNER_FFPROBE, ['ffprobe']),
+      pdftoppm: argv(env.RUNNER_PDFTOPPM, ['pdftoppm']),
     },
     canvas: {
       baseUrl: env.CANVAS_BASE_URL ? env.CANVAS_BASE_URL.replace(/\/+$/, '') : null,

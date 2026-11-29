@@ -6,6 +6,7 @@ import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { BODY_CHARS, MCP_MAX_CHARS, cut, fitBudget } from './budget';
 import {
   AtlasError,
   createLinkInput,
@@ -29,7 +30,12 @@ Rules for agents:
 - Do what the user asked for directly (create_node, update_node, set_status, link, move_node...).
 - Anything you discovered on your own (a link you noticed, a merge, a cleanup, a task you think is missing) goes through propose, never as a direct write.
 - Search or get_context before you write, cite node ids when you answer, and prefer update_node over creating duplicates.
-- Deletes are soft (restore_node undoes them). purge_node is permanent and needs the user's explicit say-so.`;
+- Deletes are soft (restore_node undoes them). purge_node is permanent and needs the user's explicit say-so.
+Keep your context small:
+- search first, then read summaries (get_context starts with the node's summary), then read only what you need. Every reply is capped at about 4k tokens.
+- Long note bodies come back cut (about 2k characters) with truncated: true and a "more" offset: call get_node again with offset only if you really need the rest.
+- Notes list their attachments (filename, type, size, pages, description) without the content. Use read_attachment(id, pages) for text, a few pages at a time; it returns a "next" cursor. Images and videos give a description, not the file.
+- search also finds text inside attachments; those hits carry the attachment id and page.`;
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -40,7 +46,8 @@ export interface McpOptions {
 }
 
 type Result = { content: { type: 'text'; text: string }[]; isError?: boolean };
-const ok = (data: unknown): Result => ({ content: [{ type: 'text', text: JSON.stringify(data) }] });
+/** Every reply is held under about 4k tokens (see budget.ts); `max` is Infinity only for the style guide. */
+const ok = (data: unknown, max = MCP_MAX_CHARS): Result => ({ content: [{ type: 'text', text: JSON.stringify(Number.isFinite(max) ? fitBudget(data, max) : data) }] });
 const fail = (message: string): Result => ({ isError: true, content: [{ type: 'text', text: message }] });
 
 const slimNode = (n: { id: string; kind: string; title: string; status: string | null; parentId: string | null }) => ({
@@ -139,6 +146,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
           status: r.status,
           where: where(r.breadcrumb),
           via: r.via === 'link' ? `linked from ${r.viaTitle}` : r.via,
+          attachment: r.attachment ? { id: r.attachment.id, filename: r.attachment.filename, page: r.attachment.page } : undefined,
           updatedAt: r.updatedAt,
         })),
       });
@@ -148,14 +156,22 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
 
   def(
     'get_node',
-    'One item with its full text, breadcrumb, children (titles only), links and sources. depth 0..3 controls how many levels of children.',
-    { id: uuid, depth: z.number().int().min(0).max(3).default(1) },
+    'One item: breadcrumb, summary, the start of its text (bodyMd is cut at about 2k characters: when truncated is true, pass offset=more to read on), children (titles only), links, sources and its attachments (listed, not opened: use read_attachment). depth 0..3 controls how many levels of children.',
+    { id: uuid, depth: z.number().int().min(0).max(3).default(1), offset: z.number().int().min(0).default(0).describe('Where in bodyMd to start (use the previous reply\'s "more")') },
     async (a) => {
       const d = await svc.nodes.get(a.id, a.depth);
+      const body = d.node.bodyMd;
+      const part = body.slice(a.offset, a.offset + BODY_CHARS);
+      const end = a.offset + part.length;
       return ok({
         node: {
           ...slimNode(d.node),
-          bodyMd: d.node.bodyMd,
+          summary: d.node.summary ?? undefined,
+          bodyMd: part,
+          bodyLength: body.length,
+          ...(a.offset > 0 ? { offset: a.offset } : {}),
+          truncated: end < body.length ? true : undefined,
+          more: end < body.length ? end : undefined,
           priority: d.node.priority,
           dueAt: d.node.dueAt,
           updatedAt: d.node.updatedAt,
@@ -164,13 +180,16 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
         },
         where: where(d.breadcrumb),
         address: d.place?.address ?? undefined,
-        children: d.children.slice(0, 60).map((c) => ({ ...slimNode(c), updatedAt: c.updatedAt })),
-        links: d.links.map((l) => linkView(l, a.id, d.refs)),
-        sources: d.sources.map((s) => ({
+        children: d.children.slice(0, 40).map((c) => ({ ...slimNode(c), ...(c.summary ? { summary: cut(c.summary, 160) } : {}), updatedAt: c.updatedAt })),
+        childrenOmitted: d.children.length > 40 ? d.children.length - 40 : undefined,
+        links: d.links.slice(0, 30).map((l) => linkView(l, a.id, d.refs)),
+        linksOmitted: d.links.length > 30 ? d.links.length - 30 : undefined,
+        attachments: (d.attachments ?? []).slice(0, 30).map(attachmentView),
+        sources: d.sources.slice(0, 10).map((s) => ({
           tool: s.tool,
           sessionId: s.sessionId,
           url: s.url,
-          excerpt: s.excerpt.slice(0, 300),
+          excerpt: cut(s.excerpt, 200),
           at: s.at,
         })),
       });
@@ -182,7 +201,39 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
     'get_context',
     'Everything needed to pick a project/place up: goal, open tasks, recent notes and decisions, links, sources. Marks what is current vs historical. Pass an id or a project name.',
     { id: uuid.optional(), project: z.string().max(200).optional() },
-    async (a) => ok(await svc.context.get(a)),
+    async (a) => {
+      const c = await svc.context.get(a);
+      const slim = (i: { snippet: string }) => ({ ...i, snippet: cut(i.snippet, 110) });
+      return ok({
+        // the summary comes first: often it is all the agent needs
+        node: {
+          summary: c.node.summary ?? undefined,
+          id: c.node.id,
+          kind: c.node.kind,
+          title: c.node.title,
+          where: c.node.where,
+          goal: c.node.summary ? undefined : cut(c.node.goal, 300),
+          status: c.node.status,
+          updatedAt: c.node.updatedAt,
+          attachments: c.node.attachments.slice(0, 20).map(attachmentView),
+        },
+        current: {
+          openTasks: c.current.openTasks.slice(0, 12).map(slim),
+          recentNotes: c.current.recentNotes.slice(0, 6).map(slim),
+          decisions: c.current.decisions.slice(0, 4).map(slim),
+          ideas: c.current.ideas.slice(0, 3).map(slim),
+        },
+        historical: {
+          doneTasks: c.historical.doneTasks.slice(0, 3).map(slim),
+          olderNotes: c.historical.olderNotes.slice(0, 3).map(slim),
+          olderDecisions: c.historical.olderDecisions.slice(0, 3).map(slim),
+        },
+        links: c.links.slice(0, 15).map((l) => ({ id: l.id, kind: l.kind, reason: l.reason, direction: l.direction, other: { id: l.other.id, kind: l.other.kind, title: l.other.title } })),
+        sources: c.sources.slice(0, 5).map((s) => ({ tool: s.tool, sessionId: s.sessionId, url: s.url, excerpt: cut(s.excerpt, 150) })),
+        counts: c.counts,
+        note: c.note + ' Lists are trimmed: use get_node, search or list_tasks for more.',
+      });
+    },
     { readOnly: true },
   );
 
@@ -302,7 +353,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
     async () => {
       const path = opts.styleGuidePath ?? resolve(here, '../../../../packages/world/STYLE.md');
       try {
-        return ok({ markdown: await readFile(path, 'utf8') });
+        return ok({ markdown: await readFile(path, 'utf8') }, Infinity);
       } catch {
         return fail('not_found: the style guide is not available on this server');
       }
@@ -315,6 +366,62 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
     'Which items and suggestions already came from these sources. A ref is `<tool>:<sessionId>`, e.g. `canvas:assignment:123` or `codex:<session id>`. Check before proposing anything from Canvas or an imported chat, so nothing is proposed twice (dismissed suggestions count too).',
     { refs: z.array(z.string().min(3).max(220)).min(1).max(200) },
     async (a) => ok({ matches: await svc.sources.find(a.refs) }),
+    { readOnly: true },
+  );
+
+  def(
+    'read_attachment',
+    'Read the extracted text of an attachment (PDF text layer, docx, txt/md/csv/json, or the description and visible text an agent wrote for an image/video/scanned PDF). Never the whole file: at most about 14k characters per call. pages is "3" or "2-4" (PDFs); when next is not null, call again with cursor=next for the following part. Images and videos return their description and metadata only.',
+    {
+      id: uuid.describe('The attachment id (listed by get_node / get_context, or in a search hit)'),
+      pages: z.string().regex(/^\d{1,5}(-\d{1,5})?$/).optional().describe('Page or range, e.g. "2" or "2-4"'),
+      cursor: z.number().int().min(0).optional().describe('Continue from this chunk (the previous reply\'s next)'),
+    },
+    async (a) => {
+      const m = a.pages ? /^(\d+)(?:-(\d+))?$/.exec(a.pages) : null;
+      const fromPage = m ? Number(m[1]) : undefined;
+      const toPage = m ? Number(m[2] ?? m[1]) : undefined;
+      if (fromPage !== undefined && toPage !== undefined && toPage < fromPage) return fail('invalid: pages must be like "2" or "2-4"');
+      const r = await svc.attachments.read(a.id, { fromPage, toPage, cursor: a.cursor, maxChars: READ_CHARS });
+      const att = r.attachment;
+      // the description itself is returned separately; everything else is the text
+      const chunks = r.chunks.filter((c) => !(c.source === 'describe' && c.page === null && c.text === att.description));
+      let lastPage: number | null | undefined;
+      const text = chunks
+        .map((c) => {
+          const head = c.page !== null && c.page !== lastPage ? `[page ${c.page}]\n` : '';
+          lastPage = c.page;
+          return head + c.text;
+        })
+        .join('\n\n');
+      const pages = [...new Set(chunks.map((c) => c.page).filter((p): p is number => p !== null))];
+      const notes: string[] = [];
+      if (att.textStatus === 'pending') notes.push('Text extraction is still running: try again in a minute.');
+      if (att.textStatus === 'failed') notes.push('Text could not be extracted from this file.');
+      if (att.describeStatus === 'pending') notes.push('No description yet: the describe job has not reached this file.');
+      if (att.kind === 'video') notes.push('Videos have no speech transcription: only a description from a few frames.');
+      if (att.kind === 'audio') notes.push('Audio is not transcribed.');
+      if (!text && !att.description && !notes.length) notes.push(att.pageCount && fromPage ? 'No text on those pages.' : 'This file has no readable text.');
+      return ok({
+        attachment: attachmentView(att),
+        node: att.nodeId,
+        description: att.description ?? undefined,
+        text: text || undefined,
+        pages: pages.length ? pages : undefined,
+        totalChunks: r.totalChunks,
+        next: r.next ?? null,
+        truncated: r.next !== null ? true : undefined,
+        note: notes.length ? notes.join(' ') : undefined,
+      });
+    },
+    { readOnly: true },
+  );
+
+  def(
+    'list_summary_candidates',
+    'Projects, areas, districts and places that hold something and have no summary yet or changed since their last one (deepest first, so a parent summary can use its children). Read-only; write with set_summary.',
+    { limit: z.number().int().min(1).max(50).default(15) },
+    async (a) => ok({ candidates: await svc.context.summaryCandidates(a.limit) }),
     { readOnly: true },
   );
 
@@ -483,6 +590,57 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
     },
   );
 
+  /* ------------------------------------------------------------------ summaries + descriptions (any scope) */
+
+  def(
+    'set_summary',
+    'Write the short summary (at most about 150 words) of a project, area, district or place: what it holds, what is current, what matters. Applied directly for any token: a summary is derived from what is already there, so it makes no suggestion, no activity row and no revision. Never put new facts in it.',
+    { id: uuid, summary: z.string().trim().min(1).max(1200) },
+    async (a) => ok({ ok: true, ...(await svc.nodes.setSummary(a.id, a.summary, actor)) }),
+  );
+
+  def(
+    'list_describe_jobs',
+    'Attachments waiting for a description: images, videos and PDFs without a text layer (oldest first).',
+    { limit: z.number().int().min(1).max(50).default(10) },
+    async (a) =>
+      ok({
+        jobs: (await svc.attachments.describeQueue(a.limit)).map((j) => ({
+          id: j.id,
+          nodeId: j.nodeId,
+          filename: j.filename,
+          mime: j.mime,
+          kind: j.kind,
+          size: j.size,
+          pageCount: j.pageCount,
+        })),
+      }),
+    { readOnly: true },
+  );
+  def(
+    'submit_description',
+    'Store what you saw in an attachment: description (at most 80 words) and any visible text (OCR). For a scanned PDF pass pages [{page, text}] with the text of each page. This makes the file searchable.',
+    {
+      id: uuid,
+      description: z.string().trim().min(1).max(1200),
+      text: z.string().max(40_000).optional().describe('Visible text in an image or video frames'),
+      pages: z.array(z.object({ page: z.number().int().min(1), text: z.string().max(20_000) })).max(40).optional(),
+    },
+    async (a) => {
+      const r = await svc.attachments.submitDescription(a.id, { description: a.description, text: a.text, pages: a.pages }, actor);
+      return ok({ ok: true, id: r.id, describeStatus: r.describeStatus });
+    },
+  );
+  def(
+    'fail_describe',
+    'Report that you could not describe an attachment (unreadable, too large, a corrupt file). It will not be offered again.',
+    { id: uuid, error: z.string().max(500).optional() },
+    async (a) => {
+      const r = await svc.attachments.failDescription(a.id, actor);
+      return ok({ ok: true, id: r.id, describeStatus: r.describeStatus });
+    },
+  );
+
   /* ------------------------------------------------------------------ asset tools (any scope) */
 
   def(
@@ -541,6 +699,33 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
   );
 
   return server;
+}
+
+/** Cap on the text one read_attachment call returns (the reply as a whole stays under MCP_MAX_CHARS). */
+const READ_CHARS = 14_000;
+
+/** An attachment as an agent sees it listed: what it is, how big, and what it shows; never its content. */
+function attachmentView(a: {
+  id: string;
+  filename: string;
+  mime: string;
+  kind: string;
+  size: number;
+  pageCount: number | null;
+  description: string | null;
+  textStatus: string;
+  describeStatus: string;
+}) {
+  return {
+    id: a.id,
+    filename: a.filename,
+    mime: a.mime,
+    size: a.size,
+    pages: a.pageCount ?? undefined,
+    description: a.description ? cut(a.description, 240) : undefined,
+    text: a.textStatus === 'done' ? 'readable' : a.textStatus === 'pending' ? 'extracting' : a.textStatus === 'failed' ? 'failed' : undefined,
+    describe: a.describeStatus === 'pending' ? 'pending' : a.describeStatus === 'failed' ? 'failed' : undefined,
+  };
 }
 
 function linkView(
