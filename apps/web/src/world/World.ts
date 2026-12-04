@@ -2314,6 +2314,11 @@ export class World {
   forwardPointer(phase: 'down' | 'move' | 'up', e: PointerEvent) {
     this.rig.forwardPointer(phase, e);
   }
+  /** No finger is on the screen (iOS lost a pointerup): forget every touch, a held or dragged place drops back too. */
+  endTouches() {
+    this.rig.endTouches();
+    if (this.mv?.touch) this.cancelPlaceDrag();
+  }
 }
 
 const hasModel = (e: WorldEntity) => !!(e.model || e.modelUrl || e.placeholder);

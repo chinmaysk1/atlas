@@ -3,7 +3,14 @@
 // each other and the HUD; a sheet that has no room hides and its name label shows instead. Drag a row
 // onto another row, a sheet's name or a place label to link them. Click a row to open it in the note
 // sheet (UI6), which sits flush against the sheet's free side and follows it.
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as RPE,
+} from 'react';
 import type { Node } from '@atlas/core/api';
 import { due } from '../data/time';
 import type { World } from '../world/World';
@@ -13,7 +20,19 @@ import { safeRect } from './scene';
 import { NoteSheet } from './NoteSheet';
 import type { AttachFocus } from './ui6/Attachments';
 import { placeWithNote, type Rect } from './ui6/place';
-import { connectNodes, createItem, ensureLoaded, getState, itemsOf, patchItem, placeName, removeItem, snippet, toast, useStore } from './store';
+import {
+  connectNodes,
+  createItem,
+  ensureLoaded,
+  getState,
+  itemsOf,
+  patchItem,
+  placeName,
+  removeItem,
+  snippet,
+  toast,
+  useStore,
+} from './store';
 import { Icon4 } from './ui4/icons';
 import { openMenu, renameAtSheet } from './ui4/overlay';
 import { placeMenuItems } from './ui6/actions';
@@ -39,15 +58,26 @@ interface SheetsProps {
   onAdd?: (placeId: string) => void;
 }
 
-
 /** Which places get a sheet: every place, plus districts and areas that hold items themselves. */
 function sheetIds(places: ReturnType<typeof getState>['places']): string[] {
   return Object.values(places)
-    .filter((p) => p.kind === 'place' || p.counts.notes + p.counts.openTasks + p.counts.doneTasks > 0)
+    .filter(
+      (p) => p.kind === 'place' || p.counts.notes + p.counts.openTasks + p.counts.doneTasks > 0,
+    )
     .map((p) => p.id);
 }
 
-export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, onMove, onAdd }: SheetsProps) {
+export function Sheets({
+  world,
+  level,
+  phone,
+  ready,
+  note,
+  onOpen,
+  onCloseNote,
+  onMove,
+  onAdd,
+}: SheetsProps) {
   const s = useStore();
   const on = ready && level !== 'region';
   // UI4 #7: the sheet of the place whose card is open stays mounted (hidden), so closing the card doesn't rebuild it
@@ -90,14 +120,31 @@ export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, 
     const tick = () => {
       raf = requestAnimationFrame(tick);
       const S = safeRect(phone);
-      const cx = (S.l + S.r) / 2, cy = (S.t + S.b) / 2;
+      const cx = (S.l + S.r) / 2,
+        cy = (S.t + S.b) / 2;
       // read: anchors and sizes
-      const cand: { id: string; el: HTMLElement; ax: number; ay: number; r: number; w: number; h: number }[] = [];
+      const cand: {
+        id: string;
+        el: HTMLElement;
+        ax: number;
+        ay: number;
+        r: number;
+        w: number;
+        h: number;
+      }[] = [];
       for (const id of ids) {
         const el = els.current.get(id);
         if (!el) continue;
         const a = world.anchorOf(id);
-        if (a && a.front && a.shown && a.x > S.l - 20 && a.x < S.r + 20 && a.y > S.t - 10 && a.y < S.b + 10) {
+        if (
+          a &&
+          a.front &&
+          a.shown &&
+          a.x > S.l - 20 &&
+          a.x < S.r + 20 &&
+          a.y > S.t - 10 &&
+          a.y < S.b + 10
+        ) {
           let z = sizes.current.get(el);
           if (!z) sizes.current.set(el, (z = { w: el.offsetWidth, h: el.offsetHeight }));
           cand.push({ id, el, ax: a.x, ay: a.y, r: Math.min(a.r, 170), w: z.w, h: z.h });
@@ -106,7 +153,13 @@ export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, 
       const nt = noteRef.current;
       const ne = noteEl.current;
       // the place with the open note goes first: it needs room for both sheets
-      cand.sort((a, b) => (a.id === nt?.placeId ? -1 : b.id === nt?.placeId ? 1 : Math.hypot(a.ax - cx, a.ay - cy) - Math.hypot(b.ax - cx, b.ay - cy)));
+      cand.sort((a, b) =>
+        a.id === nt?.placeId
+          ? -1
+          : b.id === nt?.placeId
+            ? 1
+            : Math.hypot(a.ax - cx, a.ay - cy) - Math.hypot(b.ax - cx, b.ay - cy),
+      );
       // place: nearest the middle first; each takes the first side with room
       const rects: [number, number, number, number][] = [...hudRects(phone)];
       const shown: string[] = [];
@@ -114,7 +167,8 @@ export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, 
       // what stands at each place (its models), as screen circles a sheet keeps clear of
       const rings = cand.map((c) => ({ x: c.ax, y: c.ay, r: Math.max(8, c.r * 0.85) }));
       const cover = (r: number[], q: { x: number; y: number; r: number }) => {
-        const nx = Math.min(Math.max(q.x, r[0]!), r[2]!), ny = Math.min(Math.max(q.y, r[1]!), r[3]!);
+        const nx = Math.min(Math.max(q.x, r[0]!), r[2]!),
+          ny = Math.min(Math.max(q.y, r[1]!), r[3]!);
         return Math.hypot(nx - q.x, ny - q.y) < q.r;
       };
       let notePlaced = false;
@@ -138,9 +192,16 @@ export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, 
             setVis(c.el, 'visible');
             setVis(ne, 'visible');
             // leader to the sheet that stays (phone: to the note in its spot)
-            const tx = phone ? at.note.x : at.sheet.x, ty = phone ? at.note.y : at.sheet.y, tw = phone ? nz.w : c.w, th = phone ? nz.h : c.h;
-            const px = Math.min(Math.max(c.ax, tx + 10), tx + tw - 10), py = Math.min(Math.max(c.ay, ty + 12), ty + th - 12);
-            paths.push(`M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}L${px.toFixed(1)} ${py.toFixed(1)}`, `M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}m-3.5 0a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0`);
+            const tx = phone ? at.note.x : at.sheet.x,
+              ty = phone ? at.note.y : at.sheet.y,
+              tw = phone ? nz.w : c.w,
+              th = phone ? nz.h : c.h;
+            const px = Math.min(Math.max(c.ax, tx + 10), tx + tw - 10),
+              py = Math.min(Math.max(c.ay, ty + 12), ty + th - 12);
+            paths.push(
+              `M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}L${px.toFixed(1)} ${py.toFixed(1)}`,
+              `M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}m-3.5 0a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0`,
+            );
             if (!getState().loaded[c.id]) void ensureLoaded(c.id);
             continue;
           }
@@ -154,13 +215,15 @@ export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, 
         for (const pass of [0, 1]) {
           const off = pass === 0 ? c.r * 0.85 + 14 : 14;
           for (const side of order) {
-            let x = side === 'right' ? c.ax + off : side === 'left' ? c.ax - off - c.w : c.ax - c.w / 2;
+            let x =
+              side === 'right' ? c.ax + off : side === 'left' ? c.ax - off - c.w : c.ax - c.w / 2;
             let y = side === 'below' ? c.ay + off : side === 'above' ? c.ay - off - c.h : c.ay - 18;
             if (side === 'right' || side === 'left') y = Math.min(Math.max(y, S.t), S.b - c.h);
             else x = Math.min(Math.max(x, S.l), S.r - c.w);
             if (x < S.l || x + c.w > S.r || y < S.t || y + c.h > S.b) continue;
             const r: [number, number, number, number] = [x - 6, y - 6, x + c.w + 6, y + c.h + 6];
-            if (rects.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) continue;
+            if (rects.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]))
+              continue;
             // never cover a place dot; on the first pass, no model either
             if (rings.some((q) => (pass === 0 ? cover(r, q) : cover(r, { ...q, r: 6 })))) continue;
             hit = { x, y, side };
@@ -178,8 +241,12 @@ export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, 
         writeTf(c.el, hit.x, hit.y);
         setVis(c.el, 'visible');
         // leader: from the place dot to the nearest point of the sheet
-        const px = Math.min(Math.max(c.ax, hit.x + 10), hit.x + c.w - 10), py = Math.min(Math.max(c.ay, hit.y + 12), hit.y + c.h - 12);
-        paths.push(`M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}L${px.toFixed(1)} ${py.toFixed(1)}`, `M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}m-3.5 0a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0`);
+        const px = Math.min(Math.max(c.ax, hit.x + 10), hit.x + c.w - 10),
+          py = Math.min(Math.max(c.ay, hit.y + 12), hit.y + c.h - 12);
+        paths.push(
+          `M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}L${px.toFixed(1)} ${py.toFixed(1)}`,
+          `M${c.ax.toFixed(1)} ${c.ay.toFixed(1)}m-3.5 0a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0`,
+        );
         if (!getState().loaded[c.id]) void ensureLoaded(c.id);
       }
       if (ne && !notePlaced) {
@@ -194,7 +261,8 @@ export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, 
       const svg = lines.current;
       if (svg) {
         const ps = svg.querySelectorAll('path');
-        const d0 = paths.filter((_, i) => i % 2 === 0).join(''), d1 = paths.filter((_, i) => i % 2 === 1).join('');
+        const d0 = paths.filter((_, i) => i % 2 === 0).join(''),
+          d1 = paths.filter((_, i) => i % 2 === 1).join('');
         if (ps[0] && ps[0].getAttribute('d') !== d0) ps[0].setAttribute('d', d0);
         if (ps[1] && ps[1].getAttribute('d') !== d1) ps[1].setAttribute('d', d1);
       }
@@ -246,16 +314,49 @@ export function Sheets({ world, level, phone, ready, note, onOpen, onCloseNote, 
           setDrag={setDrag}
         />
       ))}
-      {note && ids.includes(note.placeId) && <NoteSheet key={note.placeId} placeId={note.placeId} itemId={note.itemId} phone={phone} onClose={onCloseNote} bind={bindNote} focus={note.att ?? null} />}
+      {note && ids.includes(note.placeId) && (
+        <NoteSheet
+          key={note.placeId}
+          placeId={note.placeId}
+          itemId={note.itemId}
+          phone={phone}
+          onClose={onCloseNote}
+          bind={bindNote}
+          focus={note.att ?? null}
+        />
+      )}
       {drag?.live && <LinkDragLayer drag={drag} world={world} phone={phone} />}
     </div>
   );
 }
 
 // ---------- one sheet ----------
-const ordered = (items: Node[]) => [...items.filter((n) => !(n.kind === 'task' && n.status === 'done')), ...items.filter((n) => n.kind === 'task' && n.status === 'done')];
+const ordered = (items: Node[]) => [
+  ...items.filter((n) => !(n.kind === 'task' && n.status === 'done')),
+  ...items.filter((n) => n.kind === 'task' && n.status === 'done'),
+];
 
-function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, setDrag }: { id: string; phone: boolean; bind: (el: HTMLElement | null) => void; onOpen: SheetsProps['onOpen']; onMove: SheetsProps['onMove']; onAdd?: SheetsProps['onAdd']; openItem: string | null; drag: Drag | null; setDrag: (d: Drag | null) => void }) {
+function PlaceSheet({
+  id,
+  phone,
+  bind,
+  onOpen,
+  onMove,
+  onAdd,
+  openItem,
+  drag,
+  setDrag,
+}: {
+  id: string;
+  phone: boolean;
+  bind: (el: HTMLElement | null) => void;
+  onOpen: SheetsProps['onOpen'];
+  onMove: SheetsProps['onMove'];
+  onAdd?: SheetsProps['onAdd'];
+  openItem: string | null;
+  drag: Drag | null;
+  setDrag: (d: Drag | null) => void;
+}) {
   const s = useStore();
   const p = s.places[id];
   const items = ordered(itemsOf(s, id));
@@ -267,11 +368,17 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
   const [editText, setEditText] = useState('');
   const pulse = usePulse(); // UI4 #11: the row an approve just added
   const touch = useRef(false);
-  const linkCount = (nid: string) => Object.values(s.links).filter((l) => !l.deletedAt && (l.src === nid || l.dst === nid)).length;
+  const linkCount = (nid: string) =>
+    Object.values(s.links).filter((l) => !l.deletedAt && (l.src === nid || l.dst === nid)).length;
   if (!p) return null;
   const open = items.filter((n) => n.kind === 'task' && n.status !== 'done').length;
   const notes = items.filter((n) => n.kind !== 'task').length;
-  const meta = [open ? `${open} ${open === 1 ? 'task' : 'tasks'}` : '', notes ? `${notes} ${notes === 1 ? 'note' : 'notes'}` : ''].filter(Boolean).join(' · ');
+  const meta = [
+    open ? `${open} ${open === 1 ? 'task' : 'tasks'}` : '',
+    notes ? `${notes} ${notes === 1 ? 'note' : 'notes'}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   const save = () => {
     const t = draft.trim();
@@ -286,12 +393,27 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
     touch.current = e.pointerType === 'touch';
     if (touch.current) return; // touch scrolls the list (a tap opens the row); links on phone go through the note sheet's Connect…
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    setDrag({ item, place: id, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, live: false, over: null });
+    setDrag({
+      item,
+      place: id,
+      x0: e.clientX,
+      y0: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      live: false,
+      over: null,
+    });
   };
   const move = (e: RPE) => {
     if (!drag || drag.place !== id) return;
     const live = drag.live || Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 6;
-    setDrag({ ...drag, x: e.clientX, y: e.clientY, live, over: live ? dropTarget(e.clientX, e.clientY, drag.item) : null });
+    setDrag({
+      ...drag,
+      x: e.clientX,
+      y: e.clientY,
+      live,
+      over: live ? dropTarget(e.clientX, e.clientY, drag.item) : null,
+    });
   };
   const up = (e: RPE, item: string) => {
     if (!drag || drag.place !== id) return;
@@ -300,18 +422,37 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
     } else if (drag.over) {
       const a = getState().nodes[drag.item]?.title ?? '';
       const b = getState().nodes[drag.over]?.title ?? placeName(drag.over);
-      toast(connectNodes(drag.item, drag.over) ? `Linked “${a}” and “${b}”` : `“${a}” and “${b}” are already linked`);
+      toast(
+        connectNodes(drag.item, drag.over)
+          ? `Linked “${a}” and “${b}”`
+          : `“${a}” and “${b}” are already linked`,
+      );
     }
     setDrag(null);
   };
 
   return (
-    <section ref={bind} className={`msheet${drag?.over === id ? ' over' : ''}${pulse === id ? ' ui4-pulse' : ''}`} data-place={id} aria-label={p.name} style={{ visibility: 'hidden' }}>
+    <section
+      ref={bind}
+      className={`msheet${drag?.over === id ? ' over' : ''}${pulse === id ? ' ui4-pulse' : ''}`}
+      data-place={id}
+      aria-label={p.name}
+      style={{ visibility: 'hidden' }}
+    >
       <header className="sh-head" data-target={id}>
         <span className="sh-t">{p.name}</span>
         <span className="sh-m">{meta}</span>
         {!phone && (
-          <button className="sh-ib" aria-label={`Move ${p.name}`} title={p.kind === 'place' ? 'Move (or drag the name)' : `Move the whole ${p.kind} (or drag the name)`} onClick={() => onMove(id)}>
+          <button
+            className="sh-ib"
+            aria-label={`Move ${p.name}`}
+            title={
+              p.kind === 'place'
+                ? 'Move (or drag the name)'
+                : `Move the whole ${p.kind} (or drag the name)`
+            }
+            onClick={() => onMove(id)}
+          >
             <Icon.move />
           </button>
         )}
@@ -322,7 +463,18 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
           onClick={(e) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
             const el = e.currentTarget;
-            openMenu(r.left, r.bottom + 4, placeMenuItems(id, { rename: () => renameAtSheet(id), move: () => onMove(id), add: () => (onAdd ? onAdd(id) : setAdding(true)), connect: () => pickerAt('connect', id, el), el }), p.name);
+            openMenu(
+              r.left,
+              r.bottom + 4,
+              placeMenuItems(id, {
+                rename: () => renameAtSheet(id),
+                move: () => onMove(id),
+                add: () => (onAdd ? onAdd(id) : setAdding(true)),
+                connect: () => pickerAt('connect', id, el),
+                el,
+              }),
+              p.name,
+            );
           }}
         >
           <Icon4.more />
@@ -331,9 +483,12 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
       {p.placeholder && <p className="sh-cap">Model coming on the next agent run</p>}
       <Locations nodeId={id} compact />
       <div className="sh-list">
-        {items.length === 0 && !adding && <p className="sh-empty">{s.loaded[id] ? 'Nothing here yet.' : 'Loading…'}</p>}
+        {items.length === 0 && !adding && (
+          <p className="sh-empty">{s.loaded[id] ? 'Nothing here yet.' : 'Loading…'}</p>
+        )}
         {items.map((n) => {
-          const task = n.kind === 'task', done = n.status === 'done';
+          const task = n.kind === 'task',
+            done = n.status === 'done';
           const sub = task ? (done ? '' : due(n.dueAt)) : snippet(n.bodyMd);
           const lc = linkCount(n.id);
           return (
@@ -345,7 +500,11 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
               onPointerMove={move}
               onPointerUp={(e) => up(e, n.id)}
               onPointerCancel={() => setDrag(null)}
-              onClick={(e) => touch.current && !(e.target as HTMLElement).closest('button.cb, .sh-acts') && onOpen(id, n.id)}
+              onClick={(e) =>
+                touch.current &&
+                !(e.target as HTMLElement).closest('button.cb, .sh-acts') &&
+                onOpen(id, n.id)
+              }
               onKeyDown={(e) => {
                 if (e.target !== e.currentTarget) return;
                 if (e.key === 'Enter') onOpen(id, n.id);
@@ -357,10 +516,18 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
               tabIndex={0}
               role="button"
               aria-current={openItem === n.id ? 'true' : undefined}
-              title={phone ? n.title : `${n.title}\nClick to open · drag to link · F2 rename · Del delete`}
+              title={
+                phone
+                  ? n.title
+                  : `${n.title}\nClick to open · drag to link · F2 rename · Del delete`
+              }
             >
               {task ? (
-                <button className="cb" aria-label={done ? `Mark “${n.title}” open` : `Mark “${n.title}” done`} onClick={() => patchItem(n.id, { status: done ? 'open' : 'done' })}>
+                <button
+                  className="cb"
+                  aria-label={done ? `Mark “${n.title}” open` : `Mark “${n.title}” done`}
+                  onClick={() => patchItem(n.id, { status: done ? 'open' : 'done' })}
+                >
                   {done && <Icon.check />}
                 </button>
               ) : (
@@ -374,7 +541,8 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
                   onChange={setEditText}
                   label={task ? 'Task' : 'Note'}
                   onDone={(save) => {
-                    if (save && editText.trim() && editText.trim() !== n.title) patchItem(n.id, { title: editText.trim() });
+                    if (save && editText.trim() && editText.trim() !== n.title)
+                      patchItem(n.id, { title: editText.trim() });
                     setEditing(null);
                   }}
                 />
@@ -396,13 +564,20 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
                   >
                     <Icon4.pencil />
                   </button>
-                  <button aria-label={`Delete “${n.title}”`} title="Delete (Del)" onClick={() => removeItem(n.id)}>
+                  <button
+                    aria-label={`Delete “${n.title}”`}
+                    title="Delete (Del)"
+                    onClick={() => removeItem(n.id)}
+                  >
                     <Icon.trash />
                   </button>
                 </span>
               )}
               {(s.attachCounts[n.id] ?? 0) > 0 && (
-                <span className="sh-clip" title={`${s.attachCounts[n.id]} ${s.attachCounts[n.id] === 1 ? 'file' : 'files'} attached`}>
+                <span
+                  className="sh-clip"
+                  title={`${s.attachCounts[n.id]} ${s.attachCounts[n.id] === 1 ? 'file' : 'files'} attached`}
+                >
                   <Icon6.clip />
                   {s.attachCounts[n.id]! > 1 ? s.attachCounts[n.id] : ''}
                 </span>
@@ -441,13 +616,50 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
             aria-label={`Add to ${p.name}`}
             enterKeyHint="done"
           />
-          <div className="seg mini two" role="tablist" aria-label="Kind">
-            <span className="thumb" style={{ transform: `translateX(${kind === 'note' ? 0 : 100}%)` }} />
-            <button type="button" role="tab" aria-selected={kind === 'note'} onMouseDown={(e) => e.preventDefault()} onClick={() => setKind('note')}>
-              Note
+          <div className="sh-add-bar">
+            <div className="seg mini two" role="tablist" aria-label="Kind">
+              <span
+                className="thumb"
+                style={{ transform: `translateX(${kind === 'note' ? 0 : 100}%)` }}
+              />
+              <button
+                type="button"
+                role="tab"
+                aria-selected={kind === 'note'}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setKind('note')}
+              >
+                Note
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={kind === 'task'}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setKind('task')}
+              >
+                Task
+              </button>
+            </div>
+            <button
+              type="button"
+              className="sh-add-cancel"
+              aria-label="Cancel"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setAdding(false);
+                setDraft('');
+              }}
+            >
+              Cancel
             </button>
-            <button type="button" role="tab" aria-selected={kind === 'task'} onMouseDown={(e) => e.preventDefault()} onClick={() => setKind('task')}>
-              Task
+            <button
+              type="submit"
+              className="sh-add-save"
+              disabled={!draft.trim()}
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              Save
             </button>
           </div>
         </form>
@@ -462,7 +674,17 @@ function PlaceSheet({ id, phone, bind, onOpen, onMove, onAdd, openItem, drag, se
 }
 
 /** UI4 #9: a row's title, edited in place. Enter or a click away saves, Esc or ✕ cancels. */
-function RowEdit({ value, onChange, label, onDone }: { value: string; onChange: (v: string) => void; label: string; onDone: (save: boolean) => void }) {
+function RowEdit({
+  value,
+  onChange,
+  label,
+  onDone,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+  onDone: (save: boolean) => void;
+}) {
   const finished = useRef(false);
   const done = (save: boolean) => {
     if (finished.current) return;
@@ -470,7 +692,11 @@ function RowEdit({ value, onChange, label, onDone }: { value: string; onChange: 
     onDone(save);
   };
   return (
-    <span className="sh-edit" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+    <span
+      className="sh-edit"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
       <input
         autoFocus
         value={value}
@@ -485,7 +711,13 @@ function RowEdit({ value, onChange, label, onDone }: { value: string; onChange: 
         aria-label={`Edit ${label.toLowerCase()}`}
         maxLength={300}
       />
-      <button className="sh-edit-x" aria-label="Cancel edit" title="Cancel (Esc)" onMouseDown={(e) => e.preventDefault()} onClick={() => done(false)}>
+      <button
+        className="sh-edit-x"
+        aria-label="Cancel edit"
+        title="Cancel (Esc)"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => done(false)}
+      >
         <Icon.x />
       </button>
     </span>
