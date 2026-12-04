@@ -1,0 +1,88 @@
+/* FREE-PLACEMENT + the phone pass: press-and-hold moving, haptics setting, phone-feel fixes. Kept apart
+   from the older round files so merges stay easy. */
+
+/* a long press on a label or a sheet header lifts the place: never a text selection or the iOS callout */
+.map .labels,
+.map .labels *,
+.map .msheet .sh-head,
+.map .msheet .sh-head * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* the sheet header is a grab handle on touch (press and hold to move its place) */
+.map .msheet .sh-head {
+  touch-action: none;
+}
+.map[data-dragging='1'],
+.map[data-dragging='1'] * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
+/* the one-time "press and hold" hint */
+.move-hint.hold-hint {
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  font-size: 13.5px;
+}
+.move-hint.hold-hint > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  opacity: 0.75;
+}
+
+/* Settings: a switch row (Haptics) */
+.pp-switch {
+  min-height: 44px;
+  cursor: pointer;
+}
+.pp-switch .t {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: var(--fg);
+  font-size: 13px;
+  white-space: normal;
+}
+.pp-switch .t small {
+  color: var(--mute);
+  font-size: 11.5px;
+}
+.pp-switch input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border-radius: 13px;
+  background: var(--hair, rgba(120, 120, 128, 0.32));
+  transition: background 0.18s;
+  cursor: pointer;
+}
+.pp-switch input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.18s;
+}
+.pp-switch input[type='checkbox']:checked {
+  background: var(--accent);
+}
+.pp-switch input[type='checkbox']:checked::after {
+  transform: translateX(18px);
+}
+/* keyboard shortcuts mean nothing on a phone */
+.map.phone .ui6-keys,
+.map.phone .pp-h.keys-h {
+  display: none;
+}

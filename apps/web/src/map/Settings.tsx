@@ -7,6 +7,7 @@ import type { Accents, PaletteId } from '../world/types';
 import { Icon } from './icons';
 import { CloseX } from './ui4/CloseX';
 import { Appearance } from './ui4/Appearance';
+import { hapticsEnabled, setHapticsEnabled } from '../haptics';
 
 
 const PRIMARY = ['#0a84ff', '#5e5ce6', '#30b0c7', '#ff375f', '#8e8e93'];
@@ -151,7 +152,7 @@ const KEYS: [string, string, string][] = [
 function Shortcuts() {
   return (
     <>
-      <div className="pp-h">Shortcuts</div>
+      <div className="pp-h keys-h">Shortcuts</div>
       <dl className="ui6-keys" aria-label="Keyboard shortcuts">
         {KEYS.map(([what, keys, alt]) => (
           <div key={what} className="ui6-key" title={alt}>
@@ -197,6 +198,28 @@ function ImportRow({ open }: { open: boolean }) {
   );
 }
 
+/** Haptics on this device (FREE-PLACEMENT phone feel): a switch, saved per device. */
+function HapticsRow() {
+  const [on, setOn] = useState(hapticsEnabled);
+  return (
+    <label className="pp-account pp-switch">
+      <span className="t">
+        Haptics
+        <small>Little taps when you pick up, drop, add or finish things (on phones)</small>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={on}
+        onChange={(e) => {
+          setOn(e.target.checked);
+          setHapticsEnabled(e.target.checked);
+        }}
+      />
+    </label>
+  );
+}
+
 export function SettingsButton(props: {
   style: { palette: PaletteId; accents: Accents };
   /** Unused since UI4 (Theme and Island style live in ui4/Appearance.tsx). */
@@ -236,6 +259,8 @@ export function SettingsButton(props: {
           <span className="t">Secondary</span>
           <Swatches label="Secondary" value={accents.secondary} list={SECONDARY} onChange={(secondary) => props.setAccents({ ...accents, secondary })} />
         </div>
+        <div className="pp-h">Feel</div>
+        <HapticsRow />
         <Shortcuts />
         <div className="pp-sep" />
         <div className="pp-account">

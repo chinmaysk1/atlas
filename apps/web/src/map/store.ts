@@ -26,6 +26,7 @@ import {
   type WorldPlace,
 } from '@atlas/core/api';
 import { atlas } from '../data/api';
+import { haptic } from '../haptics';
 import { cacheGet, cacheSet } from '../data/cache';
 import { opId, uuid } from '../data/ids';
 import { createOutbox, type Outbox } from '../data/outbox';
@@ -160,6 +161,7 @@ function putNode(s: State, n: Node, addPin = false): State {
 let toastSeq = 0;
 export function toast(text: string, opts: { tone?: 'error'; action?: Toast['action']; ms?: number } = {}) {
   const id = ++toastSeq;
+  if (opts.tone === 'error') haptic('invalid');
   set((s) => ({ ...s, toasts: [...s.toasts.slice(-2), { id, text, tone: opts.tone, action: opts.action }] }));
   setTimeout(() => dismissToast(id), opts.ms ?? (opts.action ? 12_000 : 6500));
   return id;
@@ -645,6 +647,7 @@ export function createItem(input: { placeId: string; kind: NodeKind; title: stri
   set((s) => putNode({ ...s, nodes: { ...s.nodes, [id]: node } }, node, true));
   send({ opId: opId(), op: 'create_node', node: { id, kind: input.kind, title: input.title, bodyMd: input.bodyMd, parentId: input.placeId, status: node.status } });
   record({ label: `add ${kindWord(input.kind)} ${q(input.title)}`, undo: () => rawDeleteItem(id), redo: () => rawRestoreItem(id) });
+  haptic('success');
   return id;
 }
 
@@ -666,6 +669,7 @@ export function patchItem(id: string, patch: ItemPatch) {
   if (patch.status !== undefined) before.status = cur.status as typeof patch.status;
   if (patch.dueAt !== undefined) before.dueAt = cur.dueAt;
   rawPatch(id, patch);
+  if (patch.status !== undefined && patch.status !== before.status) haptic(patch.status === 'done' ? 'success' : 'select');
   const label =
     patch.status !== undefined && patch.title === undefined && patch.bodyMd === undefined
       ? `mark ${q(cur.title)} ${patch.status === 'done' ? 'done' : 'open'}`
@@ -765,8 +769,8 @@ export function connectNodes(a: string, b: string): boolean {
 }
 
 /**
- * Makes a new area or place where the user clicked (online: the server checks the spot and may move
- * it to the nearest open, flat land). The map shows it at once from the reply.
+ * Makes a new area or place where the user clicked (online: anywhere on the map, the land adapts; the
+ * server only nudges it clear of other things). The map shows it at once from the reply.
  */
 export async function createPlace(input: { kind: 'area' | 'place'; title: string; parentId: string | null; x: number; z: number }): Promise<WorldPlace | string> {
   try {
@@ -807,6 +811,7 @@ export async function createPlace(input: { kind: 'area' | 'place'; title: string
       },
       redo: () => back?.(),
     });
+    haptic('success');
     return wp;
   } catch (err) {
     if (err instanceof ApiError && err.isNetwork) return 'You’re offline. New places need a connection.';
@@ -937,6 +942,7 @@ export async function restoreRevision(id: string, rev: string) {
 export async function approveSuggestion(id: string) {
   const r = await guarded('Approve', () => atlas.approveSuggestion(id));
   if (!r) return null;
+  haptic('success');
   set((s) => {
     const suggestions = s.suggestions.filter((x) => x.id !== id);
     return { ...s, suggestions, pendingCount: suggestions.length };
@@ -961,6 +967,7 @@ export async function approveSuggestion(id: string) {
 export async function dismissSuggestion(id: string) {
   const r = await guarded('Dismiss', () => atlas.dismissSuggestion(id));
   if (!r) return;
+  haptic('select');
   set((s) => {
     const suggestions = s.suggestions.filter((x) => x.id !== id);
     return { ...s, suggestions, pendingCount: suggestions.length };

@@ -35,11 +35,28 @@ import './ui4-world.css';
 import './ui4-panels.css';
 import './ui5.css';
 import './ui6.css';
+import './phone.css';
 
 interface Style {
   palette: PaletteId;
   accents: Accents;
 }
+
+const HOLD_HINT_KEY = 'atlas.holdHint';
+const holdHintSeen = () => {
+  try {
+    return localStorage.getItem(HOLD_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+const holdHintDone = () => {
+  try {
+    localStorage.setItem(HOLD_HINT_KEY, '1');
+  } catch {
+    /* storage blocked */
+  }
+};
 
 const usePhone = () => {
   const q = '(max-width: 699px)';
@@ -87,6 +104,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
   const movingRef = useRef(moving);
   movingRef.current = moving;
   const tapRef = useRef<(t: TapInfo) => void>(() => {});
+  // FREE-PLACEMENT: phones get a one-time hint that places move by press and hold
+  const [holdHint, setHoldHint] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current!, overlay = overlayRef.current!;
@@ -120,7 +139,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
         }
         setDragging(null);
         if (d.phase !== 'end') return;
-        if (!d.ok || !d.ground) return toast('Pick a spot on land.');
+        if (!d.ok || !d.ground) return toast('That’s off the map. Drop it closer to the island.');
+        holdHintDone();
         const id = d.id;
         void movePlace(id, d.ground.x, d.ground.z).then((err) => {
           if (!err) return;
@@ -311,6 +331,21 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     if (peek) document.querySelector(`.lbl[data-id="${peek}"]`)?.classList.add('opts');
   }, [peek, phone]);
 
+  // the hold-to-move hint: once per device, when places are on screen (district zoom), until dismissed or used
+  useEffect(() => {
+    if (!phone || !ready || level === 'region' || holdHintSeen()) return;
+    const t = setTimeout(() => setHoldHint(true), 900);
+    return () => clearTimeout(t);
+  }, [phone, ready, level]);
+  useEffect(() => {
+    if (!holdHint) return;
+    const t = setTimeout(() => (setHoldHint(false), holdHintDone()), 9000);
+    return () => clearTimeout(t);
+  }, [holdHint]);
+  useEffect(() => {
+    if (dragging) setHoldHint(false);
+  }, [dragging]);
+
   const noteOpen = !!note && level !== 'region';
   // UI6b: a blank world (no areas at all, e.g. after a wipe): say how to start
   const blank = ready && !Object.values(st.places).some((p) => p.kind === 'area');
@@ -342,7 +377,8 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     const mv = movingRef.current;
     if (mv) {
       setMoving(null);
-      if (!t.ground || !t.land) return toast('Pick a spot on land.');
+      // FREE-PLACEMENT: anywhere on the map (sea: an island rises; a slope: a terrace)
+      if (!t.ground || !t.land) return toast('That’s off the map. Drop it closer to the island.');
       void movePlace(mv, t.ground.x, t.ground.z).then((err) => err && toast(err, { tone: 'error' }));
       return;
     }
@@ -455,8 +491,15 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       {quickP.mounted && lastQuick && <QuickAdd q={lastQuick} state={quickP.state} world={worldRef.current} phone={phone} onClose={closeQuick} />}
       {dragging && (
         <div className={`move-hint drag-hint glass-strong${dragging.ok ? '' : ' bad'}`} role="status">
-          {dragging.ok ? `Drop to move ${placeName(dragging.id)}${st.places[dragging.id]?.kind !== 'place' ? ' with everything in it' : ''}` : 'Not here: drop it on land'}
-          <span className="lk-esc">Esc cancels</span>
+          {dragging.ok ? `Drop to move ${placeName(dragging.id)}${st.places[dragging.id]?.kind !== 'place' ? ' with everything in it' : ''}` : 'Off the map: drop it closer to the island'}
+          {!phone && <span className="lk-esc">Esc cancels</span>}
+        </div>
+      )}
+      {holdHint && !dragging && !moving && !quick && (
+        <div className="move-hint hold-hint glass-strong" role="status">
+          <Icon.move />
+          <span>Press and hold a place to move it</span>
+          <CloseX label="Got it" onClick={() => (setHoldHint(false), holdHintDone())} />
         </div>
       )}
       {moving && (

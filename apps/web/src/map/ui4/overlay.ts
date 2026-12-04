@@ -2,6 +2,7 @@
 // label or a title, and the one-time "delete with everything in it?" question.
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { getState, removeNode, underOf } from '../store';
+import { haptic } from '../../haptics';
 
 export interface MenuItem {
   label: string;
@@ -29,7 +30,10 @@ export const useOverlay = () =>
     () => o,
   );
 
-export const openMenu = (x: number, y: number, items: MenuItem[], title?: string) => set({ menu: { x, y, items, title } });
+export const openMenu = (x: number, y: number, items: MenuItem[], title?: string) => {
+  if (matchMedia('(pointer: coarse)').matches) haptic('select');
+  set({ menu: { x, y, items, title } });
+};
 export const closeMenu = () => o.menu && set({ menu: null });
 
 /** Opens a rename field over whatever `anchor` returns (followed every frame, so it can be a moving label). */
