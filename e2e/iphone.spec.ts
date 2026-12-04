@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
-import { haptics, landAt, openMap as openMapFP, serverPos, setupDrag } from './place-drag';
+import { haptics, landAt, layoutIssues, openMap as openMapFP, serverPos, setupDrag } from './place-drag';
 
 const codeFile = join(
   process.env.ATLAS_E2E_DATA ?? join(tmpdir(), 'atlas-e2e-data'),
@@ -449,6 +449,221 @@ test.describe('iphone move by press and hold', () => {
     expect(await haptics(page)).not.toContain('pickup');
     const p = (await serverPos(page, sea.id))!;
     expect(Math.hypot(p.x - sea.px, p.z - sea.pz)).toBeLessThan(1);
+    await expect(page.locator('.map[data-dragging="1"]')).toHaveCount(0);
+  });
+});
+
+// PHONE PASS: every flow a phone user does fits the screen, every box has a visible Save/Cancel
+// (44 px), and a tap outside an action in progress only closes it (its text is kept as a draft).
+test.describe('iphone flows', () => {
+  // eslint-disable-next-line no-empty-pattern
+  test.beforeEach(({}, info) => test.skip(info.project.name !== 'iphone', 'iPhone emulation only'));
+  test.setTimeout(300_000);
+  const shot = (page: Page, name: string) => page.screenshot({ path: `docs/private/free-placement/phone-${name}.png` });
+  const tapAt = async (cdp: CDPSession, x: number, y: number) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  /** A bare map point (open land, nothing on top), or null. */
+  const landPoint = (page: Page) =>
+    page.evaluate(() => {
+      const w = (window as A).__atlas;
+      for (let y = innerHeight * 0.3; y < innerHeight * 0.8; y += 14)
+        for (let x = 40; x < innerWidth - 40; x += 14) {
+          if (document.elementFromPoint(x, y)?.tagName !== 'CANVAS') continue;
+          const g = w.groundAt(x, y);
+          if (g && w.terrain.relAt(g.x, g.z) > 3 && !w.hitTest(x, y)) return { x, y };
+        }
+      return null;
+    });
+
+  test('sign in fits the phone, with a big Sign in button', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('main form')).toBeVisible(T);
+    expect(await layoutIssues(page, 'main form', 'button[type="submit"], button:not([type])', 44)).toEqual([]);
+    await shot(page, 'signin');
+  });
+
+  test('search, add a thought, quick add, menus, move, note, complete, tray, settings: all fit, all confirmable', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await openMapFP(page);
+    const cdp = await page.context().newCDPSession(page);
+
+    // search
+    await page.locator('.search input').tap();
+    await page.locator('.search input').pressSequentially('zebra crossing idea');
+    await expect(page.locator('.sdrop .sr.add')).toBeVisible(T);
+    expect.soft(await layoutIssues(page, '.sdrop')).toEqual([]);
+    await shot(page, 'search');
+    // add it as a thought: the add card
+    await page.locator('.sdrop .sr.add').tap();
+    await expect(page.locator('.addcard')).toBeVisible(T);
+    await page.waitForTimeout(600);
+    expect.soft(await layoutIssues(page, '.addcard', '.ac-bar .btn.pri')).toEqual([]);
+    await shot(page, 'add-thought');
+    await page.locator('.addcard .ac-bar .btn:not(.pri)').tap();
+    await expect(page.locator('.addcard')).toHaveCount(0, T);
+    // done with search (else the next map tap would only close it: that is the tap-outside rule)
+    await page.locator('.search .ui4-x-search').tap();
+    await expect(page.locator('.search.focus')).toHaveCount(0, T);
+
+    // quick add on open land (district zoom): a new place box with Save and Cancel
+    await flyTo(page, 'Projects');
+    const lp = await landPoint(page);
+    expect(lp, 'open land on screen').not.toBeNull();
+    await tapAt(cdp, lp!.x, lp!.y);
+    await expect(page.locator('.qadd')).toBeVisible(T);
+    await page.waitForTimeout(300);
+    expect.soft(await layoutIssues(page, '.qadd', '.qa-save')).toEqual([]);
+    expect.soft(await layoutIssues(page, '.qadd', '.qa-cancel')).toEqual([]);
+    await shot(page, 'quick-add');
+    await page.locator('.qadd .qa-cancel').tap();
+
+    // a sheet: ⋯ menu (finger-sized rows), Move hint, the add box (44 px Save/Cancel)
+    const sheet = page.locator('.msheet:visible', { has: page.locator('button.sh-add') }).first();
+    await expect(sheet).toBeVisible(T);
+    const name = (await sheet.getAttribute('aria-label'))!;
+    const sh = page.locator(`.msheet[aria-label="${name}"]`);
+    await sh.locator(`button[aria-label="More for ${name}"]`).tap();
+    await expect(page.locator('.ui4-menu')).toBeVisible(T);
+    expect.soft(await layoutIssues(page, '.ui4-menu')).toEqual([]);
+    const rowH = await page.locator('.ui4-menu [role="menuitem"]').first().evaluate((e) => e.getBoundingClientRect().height);
+    expect.soft(rowH).toBeGreaterThanOrEqual(44);
+    await shot(page, 'menu');
+    const move = page.locator('.ui4-menu [role="menuitem"]', { hasText: 'Move' }).first();
+    if (await move.count()) {
+      await move.tap();
+      await expect(page.locator('.move-hint')).toBeVisible(T);
+      expect.soft(await layoutIssues(page, '.move-hint')).toEqual([]);
+      await shot(page, 'move');
+      await page.locator('.move-hint .ui4-x').tap();
+    } else await page.keyboard.press('Escape');
+
+    await sh.locator('button.sh-add').tap();
+    await sh.locator('form.sh-add input').pressSequentially('Milk');
+    expect.soft(await layoutIssues(page, `.msheet[aria-label="${name}"]`, '.sh-add-save')).toEqual([]);
+    expect.soft(await layoutIssues(page, `.msheet[aria-label="${name}"]`, '.sh-add-cancel')).toEqual([]);
+    await shot(page, 'sheet-add');
+    await page.evaluate(() => ((window as A).__atlasHaptics = []));
+    await sh.locator('.sh-add-save').tap();
+    await expect(sh.getByText('Milk')).toBeVisible(T);
+    expect.soft(await haptics(page)).toContain('success');
+    await sh.locator('.sh-add-cancel').tap();
+
+    // complete a task (haptic)
+    const cb = sh.locator('.sh-row button.cb').first();
+    if (await cb.count()) {
+      await page.evaluate(() => ((window as A).__atlasHaptics = []));
+      await cb.tap();
+      await page.waitForTimeout(200);
+      expect.soft(await haptics(page)).toContain('success');
+    }
+
+    // the note sheet: edit with a visible Done
+    await sh.getByText('Milk').tap();
+    await expect(page.locator('.nsheet')).toBeVisible(T);
+    await page.locator('.nsheet .ns-read').tap();
+    await expect(page.locator('.nsheet textarea')).toBeFocused();
+    expect.soft(await layoutIssues(page, '.nsheet', '.ns-done')).toEqual([]);
+    await shot(page, 'note');
+    await page.locator('.nsheet .ns-done').tap();
+    await expect(page.locator('.nsheet textarea')).toHaveCount(0);
+    await page.locator('.nsheet .ns-back').tap();
+
+    // suggestions tray: approve / dismiss finger-sized
+    await page.locator('button[aria-label="Suggestions and activity"]').tap();
+    await expect(page.locator('.tray.open .panel')).toBeVisible(T);
+    await page.waitForTimeout(400);
+    expect.soft(await layoutIssues(page, '.tray.open .panel', '.btn.pri')).toEqual([]);
+    await shot(page, 'tray');
+    await page.evaluate(() => ((window as A).__atlasHaptics = []));
+    const dismiss = page.locator('.tray.open .sg .sb .btn:not(.pri)').first();
+    if (await dismiss.count()) {
+      await dismiss.tap();
+      await expect.poll(() => haptics(page)).toContain('select');
+    }
+    await page.locator('button[aria-label="Suggestions and activity"]').tap();
+
+    // settings: fits, with the Haptics switch
+    await page.locator('.settings button.sq').tap();
+    await expect(page.locator('.settings.open .panel')).toBeVisible(T);
+    await page.waitForTimeout(400);
+    expect.soft(await layoutIssues(page, '.settings.open .panel')).toEqual([]);
+    await expect(page.locator('.settings.open .pp-switch input[role="switch"]')).toBeVisible();
+    await shot(page, 'settings');
+    expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  test('a tap outside an action in progress only closes it, keeping the text as a draft', async ({ page }) => {
+    await openMapFP(page);
+    const cdp = await page.context().newCDPSession(page);
+    await flyTo(page, 'Projects');
+    const lp = await landPoint(page);
+    expect(lp).not.toBeNull();
+
+    // search open with text: the tap closes it, no create box; the text stays in the bar
+    await page.locator('.search input').tap();
+    await page.locator('.search input').pressSequentially('half typed');
+    await tapAt(cdp, lp!.x, lp!.y);
+    await page.waitForTimeout(400);
+    await expect(page.locator('.qadd')).toHaveCount(0);
+    await expect(page.locator('.sdrop')).toHaveCount(0, T);
+    await expect(page.locator('.search input')).toHaveValue('half typed');
+    // nothing in progress now: the next tap on land opens the create box
+    await tapAt(cdp, lp!.x, lp!.y);
+    await expect(page.locator('.qadd')).toBeVisible(T);
+    await page.locator('.qadd .qa-cancel').tap();
+    await page.locator('.search .ui4-x-search').tap();
+
+    // the sheet add box holding text: the tap closes it, the text comes back when Add opens again
+    const sheet = page.locator('.msheet:visible', { has: page.locator('button.sh-add') }).first();
+    const name = (await sheet.getAttribute('aria-label'))!;
+    const sh = page.locator(`.msheet[aria-label="${name}"]`);
+    await sh.locator('button.sh-add').tap();
+    await sh.locator('form.sh-add input').pressSequentially('Draft words');
+    const lp2 = (await landPoint(page))!;
+    await tapAt(cdp, lp2.x, lp2.y);
+    await page.waitForTimeout(400);
+    await expect(page.locator('.qadd')).toHaveCount(0);
+    await expect(sh.locator('form.sh-add')).toHaveCount(0);
+    await expect(sh.locator('.sh-draft')).toBeVisible();
+    await shot(page, 'draft');
+    await sh.locator('button.sh-add').tap();
+    await expect(sh.locator('form.sh-add input')).toHaveValue('Draft words');
+    // Cancel throws it away
+    await sh.locator('.sh-add-cancel').tap();
+    await expect(sh.locator('.sh-draft')).toHaveCount(0);
+    await tapAt(cdp, lp2.x, lp2.y);
+    await expect(page.locator('.qadd')).toBeVisible(T);
+  });
+
+  test('one finger dragged on an in-map sheet pans the map', async ({ page }) => {
+    await openMapFP(page);
+    const cdp = await page.context().newCDPSession(page);
+    await flyTo(page, 'Projects');
+    await expect(page.locator('.msheet:visible').first()).toBeVisible(T);
+    const p = await page.evaluate(() => {
+      for (const s of document.querySelectorAll<HTMLElement>('.msheet')) {
+        if (getComputedStyle(s).visibility === 'hidden') continue;
+        const h = s.querySelector('.sh-head .sh-t');
+        const r = h!.getBoundingClientRect();
+        if (r.width) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      }
+      return null;
+    });
+    expect(p, 'a sheet on screen').not.toBeNull();
+    const before = await page.evaluate(() => ({ ...(window as A).__atlas.rig.target }));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p!, id: 1 }] });
+    for (let i = 1; i <= 10; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: p!.x - i * 12, y: p!.y + i * 6, id: 1 }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(300);
+    const after = await page.evaluate(() => ({ ...(window as A).__atlas.rig.target }));
+    expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(20);
     await expect(page.locator('.map[data-dragging="1"]')).toHaveCount(0);
   });
 });

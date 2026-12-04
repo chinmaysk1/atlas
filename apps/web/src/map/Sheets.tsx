@@ -17,6 +17,7 @@ import type { World } from '../world/World';
 import type { ZoomLevel } from '../world/types';
 import { Icon } from './icons';
 import { safeRect } from './scene';
+import { useDismiss, useDraft } from './drafts';
 import { NoteSheet } from './NoteSheet';
 import type { AttachFocus } from './ui6/Attachments';
 import { placeWithNote, type Rect } from './ui6/place';
@@ -360,9 +361,21 @@ function PlaceSheet({
   const s = useStore();
   const p = s.places[id];
   const items = ordered(itemsOf(s, id));
-  const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [kind, setKind] = useState<'note' | 'task'>('note');
+  // PHONE PASS: the add box and its text outlive remounts (zoom, live data) and taps outside (drafts.ts)
+  const [adding, setAdding] = useDraft(`sheet-add:${id}`, false);
+  const [draft, setDraft] = useDraft(`sheet-text:${id}`, '');
+  const [kind, setKind] = useDraft<'note' | 'task'>(`sheet-kind:${id}`, 'note');
+  useDismiss(() => setAdding(false), adding);
+  // PHONE PASS: a list that can scroll keeps its own one-finger scroll; otherwise a drag on the sheet pans the map
+  const listRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => el.classList.toggle('can-scroll', el.scrollHeight > el.clientHeight + 1));
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  });
   // UI4 #9: edit a row's title in place
   const [editing, setEditing] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
@@ -482,7 +495,7 @@ function PlaceSheet({
       </header>
       {p.placeholder && <p className="sh-cap">Model coming on the next agent run</p>}
       <Locations nodeId={id} compact />
-      <div className="sh-list">
+      <div className="sh-list" ref={listRef}>
         {items.length === 0 && !adding && (
           <p className="sh-empty">{s.loaded[id] ? 'Nothing here yet.' : 'Loading…'}</p>
         )}
@@ -667,6 +680,7 @@ function PlaceSheet({
         <button className="sh-add" onClick={() => setAdding(true)}>
           <Icon.plus />
           Add
+          {draft.trim() && <span className="sh-draft">Draft</span>}
         </button>
       )}
     </section>
@@ -710,7 +724,17 @@ function RowEdit({
         onBlur={() => done(true)}
         aria-label={`Edit ${label.toLowerCase()}`}
         maxLength={300}
+        enterKeyHint="done"
       />
+      <button
+        className="sh-edit-ok"
+        aria-label="Save edit"
+        title="Save (Enter)"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => done(true)}
+      >
+        <Icon.check />
+      </button>
       <button
         className="sh-edit-x"
         aria-label="Cancel edit"

@@ -233,10 +233,14 @@ button:focus-visible {
   }
   .field input {
     font-size: 16px;
-    height: 40px;
+    height: 44px;
   }
   button {
     height: 42px;
+    font-size: 15px;
+  }
+  .card button {
+    height: 46px; /* PHONE PASS: finger-sized */
     font-size: 15px;
   }
 }

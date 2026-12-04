@@ -23,9 +23,10 @@ import { Picker } from './ui6/Picker';
 import { LocationsPopover } from './ui6/Locations';
 import { UndoBar } from './ui6/UndoBar';
 import { placeMenuAt, setPlaceActions } from './ui6/actions';
-import { openMenu } from './ui4/overlay';
+import { closeMenu, openMenu } from './ui4/overlay';
 import { useLast, usePresence } from './ui4/presence';
 import { installZoomGestures } from './drag/gestures';
+import { actionInProgress, dismissActions } from './drafts';
 import './map.css';
 import './cards.css';
 import './p2.css';
@@ -372,8 +373,27 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     });
   }, [phone, startMove]);
 
+  // PHONE PASS: was something in progress when the finger went down (typing, search, an add box, a menu)?
+  // Then the tap only gets you out of it (typed text stays as a draft); nothing new opens.
+  const busyAtDown = useRef(false);
+  useEffect(() => {
+    const root = rootRef.current!;
+    const down = (e: PointerEvent) => {
+      if (e.target === canvasRef.current) busyAtDown.current = actionInProgress();
+    };
+    root.addEventListener('pointerdown', down, true);
+    return () => root.removeEventListener('pointerdown', down, true);
+  }, []);
+
   // a tap on the map: on a thing -> add to it; on open land -> make something new there; drag pans (the camera's job)
   tapRef.current = (t: TapInfo) => {
+    if (busyAtDown.current && !movingRef.current) {
+      busyAtDown.current = false;
+      dismissActions();
+      closeMenu();
+      setQuick(null);
+      return;
+    }
     const mv = movingRef.current;
     if (mv) {
       setMoving(null);

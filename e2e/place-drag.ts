@@ -93,9 +93,9 @@ export async function setupDrag(page: Page, want: 'sea' | 'mountain', exclude: s
     const res = await page.evaluate(async (q) => {
       const me = await (await fetch('/api/me')).json();
       const r = await fetch(`/api/nodes/${q.id}/move`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': me.csrfToken }, body: JSON.stringify({ parentId: q.parent, x: q.x, z: q.z, fit: true }) });
-      return `${r.status} ${(await r.text()).slice(0, 200)}`;
+      return r.status;
     }, st);
-    console.log('STAGE', JSON.stringify(st), res);
+    expect(res, 'staging move saved').toBe(200);
     await openMap(page);
     found = await find();
   }
@@ -181,3 +181,47 @@ export async function landAt(page: Page, x: number, z: number) {
 }
 
 export const haptics = (page: Page) => page.evaluate(() => ((window as A).__atlasHaptics ?? []).map((h: A) => h.pattern as string));
+
+/**
+ * PHONE PASS layout check: inside the first visible `panel`, every field and button (outside scrolling
+ * lists) sits inside the panel and inside the visible screen (above the keyboard), and the `confirm`
+ * button (if given) exists and is at least `minH` px tall. Returns the problems found ([] = fine).
+ */
+export async function layoutIssues(page: Page, panel: string, confirm?: string, minH = 44): Promise<string[]> {
+  return page.evaluate(
+    ([sel, conf, mh]) => {
+      const out: string[] = [];
+      const p = [...document.querySelectorAll<HTMLElement>(sel as string)].find((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
+      if (!p) return [`no visible ${sel}`];
+      const pr = p.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const W = innerWidth, H = vv ? vv.offsetTop + vv.height : innerHeight;
+      const t = 1.5;
+      if (pr.left < -t || pr.top < -t || pr.right > W + t || pr.bottom > H + t) out.push(`${sel} off screen ${Math.round(pr.left)},${Math.round(pr.top)},${Math.round(pr.right)},${Math.round(pr.bottom)}`);
+      // a panel that scrolls itself: its rows may run past its bottom (they scroll into view)
+      const ps = getComputedStyle(p);
+      const pScroll = /(auto|scroll)/.test(ps.overflowY) && p.scrollHeight > p.clientHeight + 1;
+      const scrolls = (el: Element) => {
+        for (let n = el.parentElement; n && n !== p; n = n.parentElement) {
+          const s = getComputedStyle(n);
+          if (/(auto|scroll)/.test(s.overflowY + s.overflowX) && (n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1)) return true;
+        }
+        return false;
+      };
+      for (const el of p.querySelectorAll<HTMLElement>('input:not([type="checkbox"]):not([type="color"]):not([type="file"]), textarea, select, button')) {
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden' || scrolls(el)) continue;
+        const name = `${el.tagName.toLowerCase()}.${el.className || el.getAttribute('aria-label') || ''}`;
+        if (r.left < pr.left - t || r.right > pr.right + t || (!pScroll && (r.top < pr.top - t || r.bottom > pr.bottom + t))) out.push(`${name} sticks out of ${sel}`);
+        if (r.left < -t || r.right > W + t || (!pScroll && (r.top < -t || r.bottom > H + t))) out.push(`${name} off screen`);
+      }
+      if (conf) {
+        const c = p.querySelector<HTMLElement>(conf as string);
+        if (!c) out.push(`no confirm ${conf}`);
+        else if (c.getBoundingClientRect().height < (mh as number) - 0.5) out.push(`confirm ${conf} is ${Math.round(c.getBoundingClientRect().height)} px tall`);
+      }
+      return out;
+    },
+    [panel, confirm ?? '', minH] as const,
+  );
+}

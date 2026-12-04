@@ -246,6 +246,23 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
               aria-label={isTask ? 'Task details' : 'Note'}
               placeholder="Write here. **bold**, *italic*, - lists"
             />
+          ) : null}
+          {editing ? (
+            // PHONE PASS: typing saves by itself; a visible Done ends editing (never keyboard-only)
+            <div className="ns-editbar">
+              <span>{hint === 'Saving…' ? 'Saving…' : 'Saved as you type'}</span>
+              <button
+                type="button"
+                className="ns-done"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  commit();
+                  setEditing(false);
+                }}
+              >
+                Done
+              </button>
+            </div>
           ) : (
             <button className="ns-read" onClick={() => setEditing(true)} title="Click to edit">
               <Md text={node.bodyMd} empty={isTask ? 'Add details' : 'Write something'} />

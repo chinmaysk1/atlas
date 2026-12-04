@@ -7,6 +7,7 @@ import type { World } from '../world/World';
 import { safeRect } from './scene';
 import { createItem, createPlace, placeName, toast } from './store';
 import { CloseX } from './ui4/CloseX';
+import { useDraft } from './drafts';
 
 export type Quick =
   | { mode: 'item'; target: string; ground: { x: number; z: number } | null; x: number; y: number }
@@ -16,14 +17,19 @@ export function QuickAdd({ q, world, phone, onClose, onMade, state = 'open' }: {
   const ref = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const dot = useRef<HTMLDivElement>(null);
-  const [text, setText] = useState('');
-  const [kind, setKind] = useState<'note' | 'task'>('note');
+  const isItem = q.mode === 'item';
+  // PHONE PASS: what was typed stays as a draft when the box closes by a tap outside (Cancel clears it)
+  const dkey = `quick:${q.mode}:${isItem ? q.target : (q.parent ?? '')}`;
+  const [text, setText] = useDraft(dkey, '');
+  const [kind, setKind] = useDraft<'note' | 'task'>(`${dkey}:kind`, 'note');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const isItem = q.mode === 'item';
+  const cancel = () => {
+    setText('');
+    onClose();
+  };
 
   useEffect(() => {
-    setText('');
     setErr('');
     setBusy(false);
     if (ref.current) delete ref.current.dataset.focused;
@@ -75,6 +81,7 @@ export function QuickAdd({ q, world, phone, onClose, onMade, state = 'open' }: {
     if (!t || busy) return;
     if (q.mode === 'item') {
       createItem({ placeId: q.target, kind, title: t });
+      setText('');
       if (world?.zoomLevel === 'region') toast(`Added to ${where}`);
       onClose();
       return;
@@ -84,6 +91,7 @@ export function QuickAdd({ q, world, phone, onClose, onMade, state = 'open' }: {
     const r = await createPlace({ kind: q.mode, title: t, parentId: q.mode === 'place' ? q.parent : null, x: q.ground.x, z: q.ground.z });
     setBusy(false);
     if (typeof r === 'string') return setErr(r);
+    setText('');
     onMade?.(r.id);
     onClose();
   };
@@ -104,7 +112,7 @@ export function QuickAdd({ q, world, phone, onClose, onMade, state = 'open' }: {
       >
         <div className="qa-top">
           <p className="qa-h">{title}</p>
-          <CloseX label="Cancel" onClick={onClose} />
+          <CloseX label="Cancel" onClick={cancel} />
         </div>
         <div className="qa-row">
           <input
@@ -114,7 +122,7 @@ export function QuickAdd({ q, world, phone, onClose, onMade, state = 'open' }: {
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.stopPropagation();
-                onClose();
+                cancel();
               }
             }}
             placeholder={isItem ? (kind === 'note' ? 'Write a note' : 'Write a task') : q.mode === 'area' ? 'Name, e.g. Garden' : 'Name, e.g. Groceries'}
@@ -135,6 +143,15 @@ export function QuickAdd({ q, world, phone, onClose, onMade, state = 'open' }: {
           )}
         </div>
         {(busy || err) && <p className={`qa-s${err ? ' err' : ''}`}>{err || 'Making room…'}</p>}
+        {/* PHONE PASS: a visible Save (never keyboard-only) and Cancel */}
+        <div className="qa-bar">
+          <button type="button" className="qa-cancel" onMouseDown={(e) => e.preventDefault()} onClick={cancel}>
+            Cancel
+          </button>
+          <button type="submit" className="qa-save" disabled={!text.trim() || busy} onMouseDown={(e) => e.preventDefault()}>
+            {isItem ? 'Save' : q.mode === 'area' ? 'Make area' : 'Make place'}
+          </button>
+        </div>
       </form>
     </>
   );

@@ -63,4 +63,46 @@ test.describe('free placement (desktop)', () => {
     await page.screenshot({ path: `${shots}/terrace-desktop.png` });
     expect(errors).toEqual([]);
   });
+
+  test('a click outside an action in progress only closes it (text kept as a draft); the next click creates', async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(() => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const w = (window as any).__atlas;
+      w.flyTo([...w.placed.values()].find((p: { e: { name: string } }) => p.e.name === 'Projects').e.id, 300);
+    });
+    await page.waitForTimeout(1500);
+    const land = await page.evaluate(() => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const w = (window as any).__atlas;
+      for (let y = innerHeight * 0.3; y < innerHeight * 0.8; y += 14)
+        for (let x = innerWidth * 0.3; x < innerWidth * 0.8; x += 14) {
+          if (document.elementFromPoint(x, y)?.tagName !== 'CANVAS') continue;
+          const g = w.groundAt(x, y);
+          if (g && w.terrain.relAt(g.x, g.z) > 3 && !w.hitTest(x, y)) return { x, y };
+        }
+      return null;
+    });
+    expect(land).not.toBeNull();
+    // search with text
+    await page.locator('.search input').click();
+    await page.locator('.search input').pressSequentially('half typed');
+    await page.mouse.click(land!.x, land!.y);
+    await page.waitForTimeout(300);
+    await expect(page.locator('.qadd')).toHaveCount(0);
+    await expect(page.locator('.sdrop')).toHaveCount(0, { timeout: 5000 });
+    await expect(page.locator('.search input')).toHaveValue('half typed');
+    await page.mouse.click(land!.x, land!.y);
+    await expect(page.locator('.qadd')).toBeVisible();
+    // the quick box holding text: a click outside closes it; reopening the same box brings the text back
+    await page.locator('.qadd input').pressSequentially('Greenhouse');
+    await page.mouse.click(land!.x, land!.y); // the spot itself (the box sits beside it)
+    await page.waitForTimeout(300);
+    await expect(page.locator('.qadd:not([data-state="closing"])')).toHaveCount(0);
+    await page.mouse.click(land!.x, land!.y);
+    await expect(page.locator('.qadd input')).toHaveValue('Greenhouse');
+    await page.locator('.qadd .qa-cancel').click();
+    await page.mouse.click(land!.x, land!.y);
+    await expect(page.locator('.qadd input')).toHaveValue('');
+  });
 });

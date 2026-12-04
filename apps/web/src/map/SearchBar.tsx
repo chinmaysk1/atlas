@@ -9,6 +9,7 @@ import { addWithHome, breadcrumb, createItemWithLinks, getState, isPlaceKind, us
 import { CloseX } from './ui4/CloseX';
 import { useLast, usePresence } from './ui4/presence';
 import { Icon6 } from './ui6/icons';
+import { useDismiss } from './drafts';
 
 const RECENT_KEY = 'atlas.recent.v1';
 type Recent = Pick<SearchResult, 'id' | 'kind' | 'title' | 'placeId' | 'breadcrumb'>;
@@ -133,6 +134,12 @@ export function SearchBar({
   }, [open, act, rows, adding, onHighlight]);
   useEffect(() => () => onHighlight(null), [onHighlight]);
 
+  // PHONE PASS: a tap outside closes the list or the add card; the typed text stays in the bar
+  useDismiss(() => {
+    setOpen(false);
+    setAdding(null);
+    input.current?.blur();
+  });
   const close = () => {
     setQ('');
     setOpen(false);

@@ -7,7 +7,11 @@ import { getState, pinLinks, snippet, useStore } from './store';
 /** Screen box in-map panels must stay inside: clear of search, back chip, tray, zoom and settings. */
 export function safeRect(phone: boolean) {
   const w = innerWidth, h = innerHeight;
-  return phone ? { l: 12, t: 116, r: w - 12, b: h - 12 } : { l: 16, t: 112, r: w - 70, b: h - 66 };
+  if (!phone) return { l: 16, t: 112, r: w - 70, b: h - 66 };
+  // PHONE PASS: with the keyboard up (visualViewport shrinks), boxes stay above it
+  const vv = window.visualViewport;
+  const b = vv ? Math.min(h - 12, vv.offsetTop + vv.height - 8) : h - 12;
+  return { l: 12, t: 116, r: w - 12, b: Math.max(b, 116 + 120) };
 }
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 export const pinEl = (pinId: string | null) => (pinId ? document.querySelector<HTMLElement>(`.pin[data-pin="${pinId}"]`) : null);

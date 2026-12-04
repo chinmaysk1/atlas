@@ -12,6 +12,8 @@ export interface ZoomTarget {
   forwardPointer(phase: 'down' | 'move' | 'up', e: PointerEvent): void;
   /** No finger is on the screen any more: forget every touch pointer (a lost pointerup must not linger). */
   endTouches?(): void;
+  /** A place is being dragged (its finger's moves belong to the drag, not the camera). */
+  readonly draggingPlace?: string | null;
   readonly canvas: HTMLCanvasElement;
 }
 
@@ -48,6 +50,15 @@ export function wheelRoute(
   return 'map';
 }
 
+/** On the phone, a finger that lands on an in-map sheet (not a control, not a scrollable list) pans the map. */
+export function sheetPans(el: Element | null): boolean {
+  if (!el || !matchMedia('(max-width: 699px), (pointer: coarse)').matches) return false;
+  const sheet = el.closest('.msheet');
+  if (!sheet || el.closest('button, input, textarea, select, a, label, [contenteditable="true"], form, .sh-edit')) return false;
+  const list = el.closest('.sh-list');
+  return !(list && list.scrollHeight > list.clientHeight + 1);
+}
+
 /** Installs the root listeners. Returns a cleanup function. */
 export function installZoomGestures(
   root: HTMLElement,
@@ -80,6 +91,13 @@ export function installZoomGestures(
     const t = getTarget();
     if (!t) return;
     touches.set(e.pointerId, { e, onCanvas: e.target === t.canvas, forwarded: false });
+    // PHONE PASS: one finger dragged on an in-map sheet pans the map (like iOS Maps), unless it is on a
+    // control or in a list that can scroll; a tap still taps, a long press on the name still lifts the place
+    if (touches.size === 1 && sheetPans(e.target as Element | null)) {
+      touches.get(e.pointerId)!.forwarded = true;
+      t.forwardPointer('down', e);
+      return;
+    }
     if (touches.size < 2) return;
     for (const f of touches.values()) {
       if (f.onCanvas || f.forwarded) continue;
@@ -93,6 +111,7 @@ export function installZoomGestures(
     if (!f) return;
     f.e = e;
     if (!f.forwarded) return;
+    if (getTarget()?.draggingPlace) return; // the held place follows this finger now
     e.preventDefault();
     e.stopPropagation(); // a forwarded finger is the map's now (no sheet drag, no label hover)
     getTarget()?.forwardPointer('move', e);

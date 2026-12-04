@@ -91,3 +91,155 @@
   bottom: calc(82px + env(safe-area-inset-bottom, 0px));
   max-width: calc(100vw - 32px);
 }
+
+/* ---- PHONE PASS: every box has a visible Save and Cancel, finger-sized on the phone ---- */
+.qa-bar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+.qa-cancel,
+.qa-save {
+  all: unset;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 30px;
+  text-align: center;
+  cursor: pointer;
+}
+.qa-cancel {
+  color: var(--mute, #8a8f98);
+}
+.qa-save {
+  background: var(--accent, #0a84ff);
+  color: #fff;
+}
+.qa-save:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.qadd.phone .qa-row {
+  flex-wrap: wrap;
+}
+.qadd.phone .qa-row input {
+  flex-basis: 100%;
+  height: 44px;
+}
+.qadd.phone .qa-row .seg.mini {
+  width: 100%;
+  height: 36px;
+}
+.qadd.phone .qa-cancel,
+.qadd.phone .qa-save,
+.sheets.phone .sh-add-cancel,
+.sheets.phone .sh-add-save {
+  flex: 1;
+  height: 44px;
+  line-height: 44px;
+  font-size: 15px;
+}
+.sheets.phone form.sh-add.on input {
+  height: 44px;
+}
+/* a waiting draft is marked on the Add button */
+.sh-draft {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent, #0a84ff) 14%, transparent);
+  color: var(--accent, #0a84ff);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+/* a row title edited in place: Save next to Cancel */
+.sh-edit-ok {
+  all: unset;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--accent, #0a84ff);
+  cursor: pointer;
+}
+.sh-edit-ok svg {
+  width: 12px;
+  height: 12px;
+}
+.sheets.phone .sh-edit-ok,
+.sheets.phone .sh-edit-x {
+  width: 44px;
+  height: 44px;
+}
+/* a one-finger drag on an in-map sheet pans the map (gestures.ts): the browser must not claim it */
+.map.phone .msheet,
+.map.phone .msheet * {
+  touch-action: none;
+}
+.map.phone .msheet .sh-list.can-scroll,
+.map.phone .msheet .sh-list.can-scroll * {
+  touch-action: pan-y;
+}
+
+/* ---- PHONE PASS: finger-sized tap targets. Small icon controls keep their look but get a 44 px hit area;
+   text buttons, menu rows and list rows are at least 44 px tall. ---- */
+.map.phone :is(.sh-ib, .ns-ib, .ui4-x, .ib, .ns-clear, .cb, .sh-edit-x, .sh-edit-ok, .info) {
+  position: relative;
+}
+.map.phone :is(.sh-ib, .ns-ib, .ui4-x, .ib, .ns-clear, .cb, .lbl-more, .sh-edit-x, .sh-edit-ok, .info)::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+.map.phone :is(.btn, .ui4-menu [role='menuitem'], .ui6-pk-row, .sr, .ns-btn, .ns-done, button.sh-add) {
+  min-height: 44px;
+}
+.map.phone .btn {
+  font-size: 15px;
+}
+.map.phone .sh-row {
+  min-height: 44px;
+}
+/* note sheet: Done while editing */
+.ns-editbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--mute);
+  font-size: 12px;
+}
+.ns-done,
+.nsheet .ns-done {
+  all: unset;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--accent, #0a84ff);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 30px;
+  cursor: pointer;
+}
+.map.phone .ns-done {
+  height: 44px;
+  line-height: 44px;
+  padding: 0 20px;
+  font-size: 15px;
+}
+/* tapped controls answer at once */
+.map.phone :is(button, [role='button'], [role='menuitem'], .sh-row):active {
+  opacity: 0.7;
+}
