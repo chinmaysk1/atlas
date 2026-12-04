@@ -68,7 +68,7 @@ export async function setupDrag(page: Page, want: 'sea' | 'mountain', exclude: s
           for (let r = 400; r <= (mr as number); r += 50)
             for (let a = 0; a < 48; a++) {
               const x = p.x + Math.cos((a / 48) * Math.PI * 2) * r, z = p.z + Math.sin((a / 48) * Math.PI * 2) * r;
-              if (ok(x, z) && (!best || r < best.r)) best = { id: p.e.id, name: p.e.name, x, z, r, px: p.x, pz: p.z };
+              if (ok(x, z) && (!best || r < best.r)) best = { id: p.e.id, name: p.e.name, parent: p.e.parent ?? null, x, z, r, px: p.x, pz: p.z };
             }
         if (best) return { plan: best, stage: null };
         // none close enough: stage one first, on dry land 450-900 m from such a spot (near the grown land)
@@ -88,8 +88,11 @@ export async function setupDrag(page: Page, want: 'sea' | 'mountain', exclude: s
       [want, exclude, maxR] as const,
     );
   let found = await find();
+  let orig: { id: string; x: number; z: number } | null = null;
   if (!found.plan && found.stage) {
     const st = found.stage;
+    const at = await serverPos(page, st.id);
+    if (at) orig = { id: st.id, ...at };
     const res = await page.evaluate(async (q) => {
       const me = await (await fetch('/api/me')).json();
       const r = await fetch(`/api/nodes/${q.id}/move`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': me.csrfToken }, body: JSON.stringify({ parentId: q.parent, x: q.x, z: q.z, fit: true }) });
@@ -110,7 +113,9 @@ export async function setupDrag(page: Page, want: 'sea' | 'mountain', exclude: s
       ([p, k]) => {
         const w = (window as A).__atlas;
         const mx = (p.x + p.px) / 2, mz = (p.z + p.pz) / 2;
-        w.rig.flyTo({ target: { x: mx, y: w.terrain.groundY(mx, mz), z: mz, clone() { return this; } }, dist: Math.min(2900, Math.max(1500, p.r * 1.6)), polar: 0.5, az: (k * Math.PI) / 4 }, 1);
+        if (w.selected) w.select(null);
+        w.rig.stop();
+        w.rig.set({ target: { x: mx, y: w.terrain.groundY(mx, mz), z: mz }, dist: Math.min(2900, Math.max(1500, p.r * 1.6)), polar: 0.5, az: (k * Math.PI) / 4 });
         return null;
       },
       [plan!, turn] as const,
@@ -155,7 +160,19 @@ export async function setupDrag(page: Page, want: 'sea' | 'mountain', exclude: s
       }
     return { place: at, spot: best, level: w.level };
   }, plan!);
-  return { ...plan!, ...pts };
+  // where to put it back afterwards: before any staging move
+  const home = orig && orig.id === plan!.id ? { px: orig.x, pz: orig.z } : {};
+  return { ...plan!, ...pts, ...home, from0: { x: plan!.px, z: plan!.pz } };
+}
+
+/** Puts a place back where it was (so later specs find the map as they expect). */
+export async function putBack(page: Page, q: { id: string; parent: string | null; px: number; pz: number }) {
+  const status = await page.evaluate(async (v) => {
+    const me = await (await fetch('/api/me')).json();
+    const r = await fetch(`/api/nodes/${v.id}/move`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': me.csrfToken }, body: JSON.stringify({ parentId: v.parent, x: v.px, z: v.pz }) });
+    return r.status;
+  }, q);
+  expect(status, 'put back').toBe(200);
 }
 
 /** Where the server has a place now. */

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
-import { haptics, landAt, layoutIssues, openMap as openMapFP, serverPos, setupDrag } from './place-drag';
+import { haptics, landAt, layoutIssues, openMap as openMapFP, putBack, serverPos, setupDrag } from './place-drag';
 
 const codeFile = join(
   process.env.ATLAS_E2E_DATA ?? join(tmpdir(), 'atlas-e2e-data'),
@@ -393,7 +393,7 @@ test.describe('iphone move by press and hold', () => {
     expect(from, 'the place label (or its sheet name) is on screen').not.toBeNull();
     await page.evaluate(() => ((window as A).__atlasHaptics = []));
     await holdAndDrag(page, cdp, from!, sea.spot, `${shots}/lifted-phone.png`);
-    await expect.poll(async () => (await serverPos(page, sea.id))?.x ?? 0, { timeout: 15_000 }).not.toBeCloseTo(sea.px, 0);
+    await expect.poll(async () => (await serverPos(page, sea.id))?.x ?? 0, { timeout: 15_000 }).not.toBeCloseTo(sea.from0.x, 0);
     const saved = (await serverPos(page, sea.id))!;
     // the label sits a little above the anchor: the drop lands near the finger
     expect(Math.hypot(saved.x - sea.spot.gx, saved.z - sea.spot.gz)).toBeLessThan(300);
@@ -407,6 +407,7 @@ test.describe('iphone move by press and hold', () => {
     await page.screenshot({ path: `${shots}/island-phone.png` });
     expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
     expect(errors).toEqual([]);
+    await putBack(page, sea);
   });
 
   test('a drop on a steep mountain succeeds and levels a terrace', async ({ page }) => {
@@ -416,13 +417,14 @@ test.describe('iphone move by press and hold', () => {
     const from = await labelPoint(page, mt.id);
     expect(from, 'the place label (or its sheet name) is on screen').not.toBeNull();
     await holdAndDrag(page, cdp, from!, mt.spot);
-    await expect.poll(async () => (await serverPos(page, mt.id))?.x ?? 0, { timeout: 15_000 }).not.toBeCloseTo(mt.px, 0);
+    await expect.poll(async () => (await serverPos(page, mt.id))?.x ?? 0, { timeout: 15_000 }).not.toBeCloseTo(mt.from0.x, 0);
     const m = (await serverPos(page, mt.id))!;
     await page.waitForTimeout(1200);
     const t = await landAt(page, m.x, m.z);
     expect(t.rel).toBeGreaterThan(2);
     expect(t.bumpy, 'level under the place').toBeLessThan(1.5);
     await page.screenshot({ path: `${shots}/terrace-phone.png` });
+    await putBack(page, mt);
   });
 
   test('a second finger during the hold cancels the pickup and pinches instead', async ({ page }) => {
@@ -448,7 +450,7 @@ test.describe('iphone move by press and hold', () => {
     expect(await dist(page)).toBeLessThan(a * 0.85);
     expect(await haptics(page)).not.toContain('pickup');
     const p = (await serverPos(page, sea.id))!;
-    expect(Math.hypot(p.x - sea.px, p.z - sea.pz)).toBeLessThan(1);
+    expect(Math.hypot(p.x - sea.from0.x, p.z - sea.from0.z)).toBeLessThan(1);
     await expect(page.locator('.map[data-dragging="1"]')).toHaveCount(0);
   });
 });

@@ -153,13 +153,16 @@ export function Sheets({
       }
       const nt = noteRef.current;
       const ne = noteEl.current;
-      // the place with the open note goes first: it needs room for both sheets
+      // PHONE PASS: a sheet you are typing in (its add box or a row edit is open) is never hidden
+      const busy = (el: HTMLElement) => !!el.querySelector('form.sh-add, .sh-edit');
+      // the place with the open note goes first: it needs room for both sheets; then a sheet in use
       cand.sort((a, b) =>
         a.id === nt?.placeId
           ? -1
           : b.id === nt?.placeId
             ? 1
-            : Math.hypot(a.ax - cx, a.ay - cy) - Math.hypot(b.ax - cx, b.ay - cy),
+            : Number(busy(b.el)) - Number(busy(a.el)) ||
+              Math.hypot(a.ax - cx, a.ay - cy) - Math.hypot(b.ax - cx, b.ay - cy),
       );
       // place: nearest the middle first; each takes the first side with room
       const rects: [number, number, number, number][] = [...hudRects(phone)];
@@ -231,6 +234,12 @@ export function Sheets({
             break;
           }
           if (hit) break;
+        }
+        if (!hit && busy(c.el)) {
+          // no free room: it stays on screen next to its place anyway (over whatever is there)
+          const x = Math.min(Math.max(c.ax - c.w / 2, S.l), S.r - c.w);
+          const y = Math.min(Math.max(c.ay + 14, S.t), S.b - c.h);
+          hit = { x, y, side: 'below' };
         }
         if (!hit) {
           setVis(c.el, 'hidden');

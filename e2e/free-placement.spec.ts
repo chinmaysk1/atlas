@@ -2,7 +2,7 @@
 // by the server, land above the sea afterwards); one dragged onto a steep mountain gets a level terrace.
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { landAt, openMap, serverPos, setupDrag } from './place-drag';
+import { landAt, openMap, putBack, serverPos, setupDrag } from './place-drag';
 
 const shots = 'docs/private/free-placement';
 
@@ -36,7 +36,7 @@ test.describe('free placement (desktop)', () => {
     expect(before.rel).toBeLessThan(0);
     // grab the place by its model
     await mouseDrag(page, sea.place!, sea.spot);
-    await expect.poll(async () => (await serverPos(page, sea.id))?.x ?? 0, { timeout: 15_000 }).not.toBeCloseTo(sea.px, 0);
+    await expect.poll(async () => (await serverPos(page, sea.id))?.x ?? 0, { timeout: 15_000 }).not.toBeCloseTo(sea.from0.x, 0);
     const saved = (await serverPos(page, sea.id))!;
     expect(Math.hypot(saved.x - sea.spot.gx, saved.z - sea.spot.gz)).toBeLessThan(60);
     // the island (risen, chunks rebuilt) and the place standing on it
@@ -52,7 +52,7 @@ test.describe('free placement (desktop)', () => {
     expect(mt.place, 'a pixel on the place model').not.toBeNull();
     expect(mt.spot.d).toBeLessThan(120);
     await mouseDrag(page, mt.place!, mt.spot);
-    await expect.poll(async () => (await serverPos(page, mt.id))?.x ?? 0, { timeout: 15_000 }).not.toBeCloseTo(mt.px, 0);
+    await expect.poll(async () => (await serverPos(page, mt.id))?.x ?? 0, { timeout: 15_000 }).not.toBeCloseTo(mt.from0.x, 0);
     const m = (await serverPos(page, mt.id))!;
     expect(Math.hypot(m.x - mt.spot.gx, m.z - mt.spot.gz)).toBeLessThan(60);
     await page.waitForTimeout(1200);
@@ -62,6 +62,9 @@ test.describe('free placement (desktop)', () => {
     expect(terr.bumpy, 'level under the place').toBeLessThan(1.5);
     await page.screenshot({ path: `${shots}/terrace-desktop.png` });
     expect(errors).toEqual([]);
+    // later specs expect the seeded layout
+    await putBack(page, sea);
+    await putBack(page, mt);
   });
 
   test('a click outside an action in progress only closes it (text kept as a draft); the next click creates', async ({ page }) => {
