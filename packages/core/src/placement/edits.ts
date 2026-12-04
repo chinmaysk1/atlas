@@ -92,7 +92,11 @@ export interface LandItem {
   parent?: string;
   x: number;
   z: number;
+  /** Footprint radius (m) of what stands there; default its level's base footprint. */
+  foot?: number;
 }
+
+const footOf = (it: LandItem) => it.foot ?? levelFootprint(it.kind);
 
 /** Height above the local sea of the bare terrain (no edits): the real ground minus the grown sea. */
 export function bareRel(land: Land, growth: readonly Growth[], top: number): (x: number, z: number) => number {
@@ -121,13 +125,13 @@ export function deriveIslands(items: readonly LandItem[], rel: (x: number, z: nu
   const wet = new Map<string, boolean>();
   const wetOf = (it: LandItem) => {
     let w = wet.get(it.id);
-    if (w === undefined) wet.set(it.id, (w = isWet(rel, it.x, it.z, levelFootprint(it.kind))));
+    if (w === undefined) wet.set(it.id, (w = isWet(rel, it.x, it.z, footOf(it))));
     return w;
   };
   const out: Island[] = [];
   for (const it of items) {
     if (!wetOf(it)) continue;
-    let foot: number = levelFootprint(it.kind);
+    let foot = footOf(it);
     if (it.kind !== 'place') {
       // what it holds: every wet descendant within reach shares this island
       const stack = [...(kids.get(it.id) ?? [])];
@@ -136,7 +140,7 @@ export function deriveIslands(items: readonly LandItem[], rel: (x: number, z: nu
         stack.push(...(kids.get(c.id) ?? []));
         const d = Math.hypot(c.x - it.x, c.z - it.z);
         if (d > 2600 || !wetOf(c)) continue;
-        foot = Math.max(foot, d + levelFootprint(c.kind) * 1.15);
+        foot = Math.max(foot, d + footOf(c) * 1.15);
       }
     }
     const r = islandRadiusFor(foot);
