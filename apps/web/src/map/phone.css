@@ -200,7 +200,7 @@
   height: max(100%, 44px);
   transform: translate(-50%, -50%);
 }
-.map.phone :is(.btn, .ui4-menu [role='menuitem'], .ui6-pk-row, .sr, .ns-btn, .ns-done, button.sh-add) {
+.map.phone :is(.btn, .ui4-menu [role='menuitem'], .ui6-pk-row, .sr, .ns-btn, .ns-done) {
   min-height: 44px;
 }
 .map.phone .btn {
@@ -208,6 +208,19 @@
 }
 .map.phone .sh-row {
   min-height: 44px;
+}
+/* a sheet's Add keeps its compact look (sheets must stay small to fit beside their places); its hit
+   area reaches 44 px downward, past the sheet's bottom edge, never over the last row */
+.map.phone .msheet button.sh-add {
+  position: relative;
+}
+.map.phone .msheet button.sh-add::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: max(100%, 44px);
 }
 /* note sheet: Done while editing */
 .ns-editbar {
