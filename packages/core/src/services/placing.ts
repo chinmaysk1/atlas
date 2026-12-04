@@ -1,7 +1,9 @@
 // Where new areas and places go on the island (server side). Reads the baked placement grid (land.bin,
 // the same heights the web engine and the P1 layout use) and the grown state (every live place row with a
-// growth radius lowers the sea around it). Two entry points:
-//   fitSpot   a spot the user clicked: checked (land, flat, free) and moved to the nearest good spot;
+// growth radius lowers the sea around it) plus the raised islands (FREE-PLACEMENT, derived from where
+// things are, the same way the web engine derives them). Two entry points:
+//   fitSpot   a spot the user clicked or dropped on: anywhere on the map (the land adapts), only nudged
+//             to keep clear of other things (the shared `dropSpot` rule);
 //   autoSpot  no spot given: the similarity layout (`placeOne`) next to similar and linked things.
 // Pure reads; the caller writes in its own transaction. Existing places never move.
 import { existsSync, readFileSync } from 'node:fs';
@@ -11,14 +13,18 @@ import { gunzipSync } from 'node:zlib';
 import { isNull } from 'drizzle-orm';
 import { assetJobs, landmarks, links, nodes, places } from '../db/schema';
 import {
+  bareRel,
+  deriveIslands,
+  dropBounds,
+  dropSpot,
   gridLand,
-  groundUnder,
-  hash01,
+  landWithIslands,
   levelFootprint,
   placeOne,
-  seaLevel,
   type Growth,
+  type Island,
   type Land,
+  type LandItem,
   type PlacedItem,
   type PlaceItem,
   type Spot,
@@ -31,6 +37,8 @@ export interface Terrain {
   land: Land;
   /** Sea level far from every grown area (above the highest peak). */
   top: number;
+  /** Half-size (m) of the square things may be put in. */
+  half: number;
 }
 
 let cached: Terrain | null | undefined;
@@ -53,12 +61,13 @@ export function loadTerrain(): Terrain | null {
   if (!dir) return (cached = null);
   const ix = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8')) as {
     peak: number;
+    root: number;
     land: { file: string; x0: number; z0: number; cell: number; nx: number; nz: number };
   };
   const raw = gunzipSync(readFileSync(join(dir, ix.land.file)));
   const i16 = new Int16Array(raw.buffer, raw.byteOffset, raw.byteLength / 2);
   const heights = Float32Array.from(i16, (v) => v / 10);
-  cached = { land: gridLand({ ...ix.land, heights }), top: ix.peak + 15 };
+  cached = { land: gridLand({ ...ix.land, heights }), top: ix.peak + 15, half: dropBounds(ix.root ?? 32768) };
   return cached;
 }
 
@@ -67,13 +76,19 @@ export const AREA_GROW_R = 2800;
 export const PLACE_GROW_R = 1100;
 /** Footprint radius of an area for spacing (room for its districts). */
 const AREA_R = 1100;
-/** A clicked new area keeps at least this far from other areas' anchors (the island-zoom hit radius is ~0.45 x 3.4 km). */
-const AREA_GAP_CLICK = 1500;
 
 export interface MapState {
   items: PlacedItem[];
   growth: Growth[];
+  /** Raised islands under things put in the sea (derived from positions, like the map does). */
+  islands: Island[];
   byId: Map<string, PlacedItem>;
+}
+
+/** The islands for a set of placed items over the grown terrain. */
+export function islandsFor(t: Terrain, items: readonly PlacedItem[], growth: readonly Growth[]): Island[] {
+  const land: LandItem[] = items.filter((i) => i.kind !== 'landmark').map((i) => ({ id: i.id, kind: i.kind as LandItem['kind'], parent: i.parent, x: i.x, z: i.z }));
+  return deriveIslands(land, bareRel(t.land, growth, t.top));
 }
 
 /** Everything on the map as placement items (areas, districts, places, landmarks) plus the grown land. */
@@ -135,64 +150,24 @@ export async function loadMap(x: Exec): Promise<MapState> {
       items.push({ id: `lm:${l.id}`, kind: 'landmark', title: row.asset, parent: ownerId, radius: l.radius, x: l.x, z: l.z });
     }
   }
-  return { items, growth, byId: new Map(items.map((i) => [i.id, i])) };
+  const t = loadTerrain();
+  return { items, growth, islands: t ? islandsFor(t, items, growth) : [], byId: new Map(items.map((i) => [i.id, i])) };
 }
 
-/** Land as it is now: ground height above the local (grown) sea. */
-export function visibleLand(t: Terrain, growth: readonly Growth[]): Land {
-  return { height: (x, z) => t.land.height(x, z) - seaLevel(x, z, growth, t.top) };
+/** Land as it is now: ground height above the local (grown) sea, with the raised islands. */
+export function visibleLand(t: Terrain, growth: readonly Growth[], islands: readonly Island[] = []): Land {
+  return landWithIslands(bareRel(t.land, growth, t.top), islands);
 }
 
 const MAX_SLOPE = 0.16;
 
-function clearOf(s: Spot, r: number, kind: 'area' | 'place', items: PlacedItem[], selfParent?: string): boolean {
-  for (const p of items) {
-    const d = Math.hypot(s.x - p.x, s.z - p.z);
-    if (p.kind === 'area') {
-      if (kind === 'area' && d < AREA_GAP_CLICK) return false;
-      continue;
-    }
-    if (kind === 'area') {
-      if (d < p.radius + 260) return false;
-      continue;
-    }
-    // a district is mostly its landmark: keep clear of it, but its own places may sit close by
-    const gap = p.kind === 'district' && p.id === selfParent ? 10 : 20;
-    if (d < p.radius + r + gap) return false;
-  }
-  return true;
-}
-
 /**
- * Checks a clicked spot for a new area or place and moves it to the nearest good spot: dry land
- * (areas may also take real land under the sea: they grow it), flat, clear of everything else.
- * Returns null if nothing suitable is near.
+ * A spot the user clicked or dropped on for a new or moved area or place: anywhere on the map (sea,
+ * coast, mountain: the land adapts with an island or a terrace), nudged to the nearest spot clear of
+ * everything else. Null when it is off the map or nothing near it is free.
  */
-/** True if (x, z) is dry land that has grown (UI6: a district dropped where no full-size spot is free). */
-export function dryLand(t: Terrain, map: MapState, x: number, z: number): boolean {
-  return visibleLand(t, map.growth).height(x, z) >= 3;
-}
-
 export function fitSpot(t: Terrain, map: MapState, kind: 'area' | 'place', want: Spot, radius: number, parentId?: string): Spot | null {
-  const vis = visibleLand(t, map.growth);
-  const land = kind === 'area' ? t.land : vis;
-  const probe = kind === 'area' ? 140 : radius;
-  const maxR = kind === 'area' ? 1800 : 520;
-  const step = kind === 'area' ? 60 : Math.max(10, radius * 0.4);
-  for (let r = 0; r <= maxR; r += step) {
-    const n = r === 0 ? 1 : Math.max(10, Math.round((2 * Math.PI * r) / step));
-    const a0 = hash01(`${want.x}|${want.z}`) * Math.PI * 2;
-    for (let i = 0; i < n; i++) {
-      const a = a0 + (i / n) * Math.PI * 2;
-      const s = { x: want.x + Math.cos(a) * r, z: want.z + Math.sin(a) * r };
-      const g = groundUnder(land, s, probe);
-      if (!g.ok || g.slope > MAX_SLOPE) continue;
-      if (kind === 'place' && vis.height(s.x, s.z) < 3) continue;
-      if (!clearOf(s, radius, kind, map.items, parentId)) continue;
-      return { x: Math.round(s.x), z: Math.round(s.z) };
-    }
-  }
-  return null;
+  return dropSpot(t.half, map.items, kind, want, radius, parentId);
 }
 
 export interface AutoResult extends Spot {
@@ -211,11 +186,17 @@ export function autoSpot(t: Terrain, map: MapState, item: Omit<PlaceItem, 'id'>,
     const s = placeOne(it, map.items, t.land, { areaGap: 2400, maxSlope: 0.18 });
     return s ? { x: Math.round(s.x), z: Math.round(s.z), growRadiusM: AREA_GROW_R } : null;
   }
-  const vis = visibleLand(t, map.growth);
+  const vis = visibleLand(t, map.growth, map.islands);
   const up = placeOne(it, map.items, vis, { maxSlope: MAX_SLOPE });
   if (up) return { x: Math.round(up.x), z: Math.round(up.z), growRadiusM: null };
   const under = placeOne(it, map.items, t.land, { maxSlope: MAX_SLOPE });
-  return under ? { x: Math.round(under.x), z: Math.round(under.z), growRadiusM: PLACE_GROW_R } : null;
+  if (under) return { x: Math.round(under.x), z: Math.round(under.z), growRadiusM: PLACE_GROW_R };
+  // FREE-PLACEMENT: nothing on land suits (e.g. its area stands on a raised island): next to the parent,
+  // clear of everything; its island rises (and the area's island grows to hold it)
+  const parent = item.parent ? map.byId.get(item.parent) : undefined;
+  if (!parent) return null;
+  const s = dropSpot(t.half, map.items, 'place', { x: parent.x + (parent.kind === 'area' ? levelFootprint('area') : parent.radius) + item.radius + 30, z: parent.z }, item.radius, parent.id);
+  return s ? { ...s, growRadiusM: null } : null;
 }
 
 /** Footprint radius of a new place's (or area's) model: its level's base footprint (kit, custom or placeholder alike). */

@@ -4,9 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { assetJobs, attachments, landmarks, links, nodes, places, revisions, sources } from '../db/schema';
 import { attachmentCounts, attachmentOut, listAttachments, removeFiles } from './attachments';
-import { KIT, kitFor } from '../placement';
+import { KIT, inBounds, kitFor } from '../placement';
 import { MAX_LOCATIONS } from '../api/locations';
-import { AREA_GROW_R, autoSpot, dryLand, fitSpot, loadMap, loadTerrain, newPlaceRadius } from './placing';
+import { AREA_GROW_R, autoSpot, fitSpot, loadMap, loadTerrain, newPlaceRadius, type Terrain } from './placing';
 import { groupIds, shiftGroup } from './groupMove';
 import { applyKnownLandmarksTx } from './known';
 import {
@@ -220,9 +220,9 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
       const map = await loadMap(t.tx);
       const kind = input.kind === 'area' ? 'area' : 'place';
       if (x !== undefined && z !== undefined) {
-        // a spot the user clicked: land, flat, free, else the nearest spot that is
+        // a spot the user clicked: anywhere on the map (the land adapts), nudged clear of other things
         const s = fitSpot(terrain, map, kind, { x, z }, radius ?? 40, parent?.id);
-        if (!s) throw conflict('no_room', 'No open, flat land near there. Try another spot.');
+        if (!s) throw noSpot(terrain, x, z);
         x = s.x;
         z = s.z;
       } else if (x === undefined && z === undefined) {
@@ -444,6 +444,11 @@ export async function revertNodeTx(t: TxCtx, id: string, revisionId: string): Pr
 
 /* ------------------------------------------------------------------ move */
 
+/** Why a clicked or dropped spot was refused: off the map, or (rarely) nothing free near it. */
+function noSpot(t: Terrain, x: number, z: number) {
+  return inBounds(t.half, x, z) ? conflict('no_room', 'That spot is full. Drop it a little further away.') : conflict('off_map', 'That’s off the map. Drop it closer to the island.');
+}
+
 export async function moveNodeTx(t: TxCtx, id: string, raw: unknown): Promise<MutationResult> {
   const input = parseInput(moveNodeInput, raw);
   const row = await mustLive(t.tx, id);
@@ -452,7 +457,8 @@ export async function moveNodeTx(t: TxCtx, id: string, raw: unknown): Promise<Mu
   if ((input.x === undefined) !== (input.z === undefined)) throw badRequest('invalid', 'Give both x and z');
   const prevPlace = await getPlace(t.tx, id);
   if (input.fit && prevPlace && input.x !== undefined && input.z !== undefined) {
-    // a drop on the map: land, flat, free (of everything but itself and what's in it), else the nearest spot that is
+    // a drop on the map: anywhere on it (sea: an island rises; a slope: a terrace), nudged clear of
+    // everything but itself and what's in it
     const terrain = loadTerrain();
     if (terrain) {
       const map = await loadMap(t.tx);
@@ -460,8 +466,8 @@ export async function moveNodeTx(t: TxCtx, id: string, raw: unknown): Promise<Mu
       const mine = row.kind === 'place' ? new Set([id]) : await groupIds(t, id); // UI6: an area/district moves with everything in it
       const others = { ...map, items: map.items.filter((i) => !mine.has(i.id) && i.parent !== id) };
       const s = fitSpot(terrain, others, row.kind === 'area' ? 'area' : 'place', { x: input.x, z: input.z }, me?.radius ?? 40, row.parentId ?? undefined);
-      // a district that finds no free spot of its full size still goes where it was dropped, if that's dry land
-      if (!s && !(row.kind === 'district' && dryLand(terrain, map, input.x, input.z))) throw conflict('no_room', 'No open, flat land near there. Try another spot.');
+      // a district that finds no free spot of its full size still goes where it was dropped
+      if (!s && !(row.kind === 'district' && inBounds(terrain.half, input.x, input.z))) throw noSpot(terrain, input.x, input.z);
       if (s) {
         input.x = s.x;
         input.z = s.z;
