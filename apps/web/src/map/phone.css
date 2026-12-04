@@ -86,3 +86,8 @@
 .map.phone .pp-h.keys-h {
   display: none;
 }
+/* phone: hints sit above the bottom bar (settings, undo), never over it */
+.map.phone .move-hint {
+  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  max-width: calc(100vw - 32px);
+}

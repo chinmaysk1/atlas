@@ -8,7 +8,7 @@
 // so there is no cap on how many and no per-frame cost; a chunk is rebuilt only when an edit touching
 // it changes. Only the drag preview (one edit) and island rise animations are evaluated in the shader.
 import * as THREE from 'three';
-import { gridLand, islandsAt, ISLAND_PLATEAU, ISLAND_SHELF, ISLAND_WARP, terraceAt, type Island, type Land } from '@atlas/core/placement';
+import { gridLand, islandsAt, ISLAND_NOISE, ISLAND_PLATEAU, ISLAND_SHELF, ISLAND_WARP, terraceAt, type Island, type Land } from '@atlas/core/placement';
 import type { Palette } from './palettes';
 import { MAX_GROWTH, SEA_GLSL, seaLevel, type Growth } from './sea';
 
@@ -107,7 +107,7 @@ uniform int uNRise;
 float islandP(vec2 xz, vec4 s, float h) {
   float d0 = length(xz - s.xy), r = s.z, core = r * ${ISLAND_PLATEAU.toFixed(3)};
   if (d0 >= r * ${(1 + ISLAND_WARP * 0.5).toFixed(3)}) return ${NO_ISL.toFixed(1)};
-  float d = d0 + seaWarp(xz) * r * ${ISLAND_WARP.toFixed(3)} * smoothstep(0., 1., (d0 - core * .6) / core);
+  float d = d0 + seaWarp(xz * (${ISLAND_NOISE.toFixed(1)} / r)) * r * ${ISLAND_WARP.toFixed(3)} * smoothstep(0., 1., (d0 - core * .6) / core);
   if (d >= r) return ${NO_ISL.toFixed(1)};
   return h - (h + ${ISLAND_SHELF.toFixed(1)}) * smoothstep(0., 1., (d - core) / (r - core));
 }

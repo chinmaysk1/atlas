@@ -33,7 +33,9 @@ export const ISLAND_SHELF = 30;
 /** Fraction of an island's radius that is level plateau (before the coast warp). */
 export const ISLAND_PLATEAU = 0.5;
 /** How irregular an island's coast is, as a fraction of its radius. */
-export const ISLAND_WARP = 0.32;
+export const ISLAND_WARP = 0.42;
+/** The coast's noise is scaled to the island (a small island gets coves too, not a circle): noise units per radius. */
+export const ISLAND_NOISE = 1100;
 /** Largest island radius (m). */
 export const ISLAND_MAX_R = 3200;
 /** Below this (m above the sea) a footprint point counts as wet. */
@@ -52,7 +54,8 @@ export function islandAt(s: Island, x: number, z: number): number {
   if (d2 >= reach * reach) return -Infinity;
   const d0 = Math.sqrt(d2), core = s.r * ISLAND_PLATEAU;
   // the plateau stays round (things stand on it); only the flanks wander
-  const d = d0 + warpNoise(x, z) * s.r * ISLAND_WARP * smooth((d0 - core * 0.6) / core);
+  const q = ISLAND_NOISE / s.r;
+  const d = d0 + warpNoise(x * q, z * q) * s.r * ISLAND_WARP * smooth((d0 - core * 0.6) / core);
   if (d >= s.r) return -Infinity;
   const t = (d - core) / (s.r - core);
   return s.h - (s.h + ISLAND_SHELF) * smooth(t);

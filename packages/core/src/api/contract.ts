@@ -486,7 +486,7 @@ export const moveNodeInput = z.object({
   /** For places: where the user dropped it on the map. */
   x: z.number().optional(),
   z: z.number().optional(),
-  /** P3: check the drop spot (land, flat, free) and use the nearest good spot. */
+  /** P3 / FREE-PLACEMENT: check the drop spot (on the map, clear of other things) and use the nearest free spot. */
   fit: z.boolean().optional(),
 });
 export type MoveNodeInput = z.infer<typeof moveNodeInput>;

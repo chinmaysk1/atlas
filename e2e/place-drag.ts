@@ -47,39 +47,93 @@ export async function places(page: Page): Promise<{ id: string; name: string; x:
  * the place's screen point and the spot's. Picks the place whose nearest such spot is closest.
  */
 export async function setupDrag(page: Page, want: 'sea' | 'mountain', exclude: string[] = []) {
-  const plan = await page.evaluate(
-    ([kind, skip]) => {
-      const w = (window as A).__atlas, t = w.terrain, half = w.dropHalf;
-      const all = [...w.placed.values()] as A[];
-      const free = (x: number, z: number) => all.every((p) => Math.hypot(p.x - x, p.z - z) > 320);
-      const ok = (x: number, z: number) => {
-        if (Math.abs(x) > half - 500 || Math.abs(z) > half - 500 || !free(x, z)) return false;
-        const h = t.land.height(x, z);
-        if (kind === "sea") return h < -30 && t.relAt(x, z) < -5;
-        const s = Math.max(Math.abs(t.land.height(x + 60, z) - t.land.height(x - 60, z)), Math.abs(t.land.height(x, z + 60) - t.land.height(x, z - 60))) / 120;
-        return t.relAt(x, z) > 25 && s > 0.3;
-      };
-      let best: A = null;
-      for (const p of all) {
-        if (p.e.kind !== 'place' || (skip as string[]).includes(p.e.id) || !w.riding.some((r: A) => r.owner === p.e.id)) continue;
-        for (let r = 400; r <= 2300; r += 50)
-          for (let a = 0; a < 48; a++) {
-            const x = p.x + Math.cos((a / 48) * Math.PI * 2) * r, z = p.z + Math.sin((a / 48) * Math.PI * 2) * r;
-            if (ok(x, z) && (!best || r < best.r)) best = { id: p.e.id, name: p.e.name, x, z, r, px: p.x, pz: p.z };
+  // a phone screen fits less: the spot must be closer to the place
+  const maxR = (await page.evaluate(() => innerWidth)) < 700 ? 1000 : 2300;
+  const find = () =>
+    page.evaluate(
+      ([kind, skip, mr]) => {
+        const w = (window as A).__atlas, t = w.terrain, half = w.dropHalf;
+        const all = [...w.placed.values()] as A[];
+        const free = (x: number, z: number) => all.every((p) => Math.hypot(p.x - x, p.z - z) > 320);
+        const ok = (x: number, z: number) => {
+          if (Math.abs(x) > half - 500 || Math.abs(z) > half - 500 || !free(x, z)) return false;
+          const h = t.land.height(x, z);
+          if (kind === 'sea') return h < 0 && t.relAt(x, z) < -15;
+          const s = Math.max(Math.abs(t.land.height(x + 60, z) - t.land.height(x - 60, z)), Math.abs(t.land.height(x, z + 60) - t.land.height(x, z - 60))) / 120;
+          return t.relAt(x, z) > 25 && s > 0.3;
+        };
+        const movable = all.filter((p) => p.e.kind === 'place' && !(skip as string[]).includes(p.e.id) && w.riding.some((r: A) => r.owner === p.e.id));
+        let best: A = null;
+        for (const p of movable)
+          for (let r = 400; r <= (mr as number); r += 50)
+            for (let a = 0; a < 48; a++) {
+              const x = p.x + Math.cos((a / 48) * Math.PI * 2) * r, z = p.z + Math.sin((a / 48) * Math.PI * 2) * r;
+              if (ok(x, z) && (!best || r < best.r)) best = { id: p.e.id, name: p.e.name, x, z, r, px: p.x, pz: p.z };
+            }
+        if (best) return { plan: best, stage: null };
+        // none close enough: stage one first, on dry land 450-900 m from such a spot (near the grown land)
+        const p = movable[0];
+        if (!p) return { plan: null, stage: null };
+        for (let r = 600; r <= 8000; r += 100)
+          for (let a = 0; a < 64; a++) {
+            const x = p.x + Math.cos((a / 64) * Math.PI * 2) * r, z = p.z + Math.sin((a / 64) * Math.PI * 2) * r;
+            if (!ok(x, z)) continue;
+            for (let b = 0; b < 96; b++) {
+              const sd = 450 + (b % 4) * 150, sx = x + Math.cos((b / 96) * Math.PI * 2) * sd, sz = z + Math.sin((b / 96) * Math.PI * 2) * sd;
+              if (free(sx, sz) && t.relAt(sx, sz) > 5 && Math.abs(sx) < half - 500 && Math.abs(sz) < half - 500) return { plan: null, stage: { id: p.e.id, parent: p.e.parent ?? null, x: Math.round(sx), z: Math.round(sz) } };
+            }
           }
-      }
-      return best;
-    },
-    [want, exclude] as const,
-  );
+        return { plan: null, stage: null };
+      },
+      [want, exclude, maxR] as const,
+    );
+  let found = await find();
+  if (!found.plan && found.stage) {
+    const st = found.stage;
+    const res = await page.evaluate(async (q) => {
+      const me = await (await fetch('/api/me')).json();
+      const r = await fetch(`/api/nodes/${q.id}/move`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': me.csrfToken }, body: JSON.stringify({ parentId: q.parent, x: q.x, z: q.z, fit: true }) });
+      return `${r.status} ${(await r.text()).slice(0, 200)}`;
+    }, st);
+    console.log('STAGE', JSON.stringify(st), res);
+    await openMap(page);
+    found = await find();
+  }
+  const plan = found.plan;
   expect(plan, `a place with a ${want} spot nearby`).not.toBeNull();
-  // look at the midpoint, close enough that places can be dragged (district zoom), both in view
-  await page.evaluate((p) => {
-    const w = (window as A).__atlas;
-    const mx = (p.x + p.px) / 2, mz = (p.z + p.pz) / 2;
-    w.rig.flyTo({ target: { x: mx, y: w.terrain.groundY(mx, mz), z: mz, clone() { return this; } }, dist: Math.min(2900, Math.max(1500, p.r * 1.6)), polar: 0.55, az: w.rig.az }, 300);
-  }, plan!);
-  await settle(page, 1200);
+  // look at the midpoint, close enough that places can be dragged (district zoom), turned so both fit
+  // (a phone screen is narrow: the place and the spot go top and bottom), clear of the auto-pan edges
+  const inView = (q: { x: number; y: number } | null, vw: { w: number; h: number }) => !!q && q.x > 80 && q.x < vw.w - 80 && q.y > 180 && q.y < vw.h - 120;
+  const vw = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+  for (const turn of [0, 1, 2, 3, 4, 5, 6, 7]) {
+    const fit = await page.evaluate(
+      ([p, k]) => {
+        const w = (window as A).__atlas;
+        const mx = (p.x + p.px) / 2, mz = (p.z + p.pz) / 2;
+        w.rig.flyTo({ target: { x: mx, y: w.terrain.groundY(mx, mz), z: mz, clone() { return this; } }, dist: Math.min(2900, Math.max(1500, p.r * 1.6)), polar: 0.5, az: (k * Math.PI) / 4 }, 1);
+        return null;
+      },
+      [plan!, turn] as const,
+    );
+    void fit;
+    await settle(page, 400);
+    const ends = await page.evaluate((p) => {
+      const w = (window as A).__atlas;
+      const a = w.screenOf(p.id);
+      // the spot's screen point: nearest grid pixel whose ground is the spot
+      let best: A = null;
+      for (let y = 100; y < innerHeight - 60; y += 12)
+        for (let x = 40; x < innerWidth - 40; x += 12) {
+          const g = w.groundAt(x, y);
+          if (!g) continue;
+          const d = Math.hypot(g.x - p.x, g.z - p.z);
+          if (!best || d < best.d) best = { x, y, d };
+        }
+      return { a, b: best && best.d < 150 ? best : null };
+    }, plan!);
+    if (inView(ends.a, vw) && inView(ends.b, vw)) break;
+  }
+  await settle(page, 800);
   const pts = await page.evaluate((p) => {
     const w = (window as A).__atlas;
     const c = w.screenOf(p.id);
@@ -92,8 +146,8 @@ export async function setupDrag(page: Page, want: 'sea' | 'mountain', exclude: s
       }
     // the spot's screen point: search the screen for the pixel whose ground is nearest the spot
     let best: A = null;
-    for (let y = 120; y < innerHeight - 80; y += 6)
-      for (let x = 60; x < innerWidth - 60; x += 6) {
+    for (let y = 180; y < innerHeight - 120; y += 6)
+      for (let x = 80; x < innerWidth - 80; x += 6) {
         const g = w.groundAt(x, y);
         if (!g) continue;
         const d = Math.hypot(g.x - p.x, g.z - p.z);

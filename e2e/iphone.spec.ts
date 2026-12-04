@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
+import { haptics, landAt, openMap as openMapFP, serverPos, setupDrag } from './place-drag';
 
 const codeFile = join(
   process.env.ATLAS_E2E_DATA ?? join(tmpdir(), 'atlas-e2e-data'),
@@ -341,5 +342,113 @@ test.describe('iphone taps', () => {
       ).toBeGreaterThan(1);
       await flyTo(page, 'Projects');
     }
+  });
+});
+
+// FREE-PLACEMENT on the phone: press and hold a place (its label), it lifts with a haptic, follows the same
+// finger, and drops where the finger lets go (haptic). Deep sea raises an island, a mountain gets a terrace.
+// Every test finds its own place and spot from wherever earlier tests left things.
+test.describe('iphone move by press and hold', () => {
+  // eslint-disable-next-line no-empty-pattern
+  test.beforeEach(({}, info) => test.skip(info.project.name !== 'iphone', 'iPhone emulation only'));
+  test.setTimeout(300_000);
+  const shots = 'docs/private/free-placement';
+
+  /** The screen point of a place's label, or its in-map sheet's name when the sheet shows instead (the top element there). */
+  const labelPoint = (page: Page, id: string) =>
+    page.evaluate((pid) => {
+      for (const sel of [`.labels .lbl[data-id="${pid}"]:not(.hide)`, `.msheet[data-place="${pid}"] .sh-head .sh-t`]) {
+        const el = document.querySelector<HTMLElement>(sel);
+        if (!el) continue;
+        const b = el.getBoundingClientRect();
+        for (const [fx, fy] of [[0.5, 0.5], [0.3, 0.5], [0.7, 0.5]]) {
+          const x = b.left + b.width * fx!, y = b.top + b.height * fy!;
+          const top = document.elementFromPoint(x, y);
+          if (top?.closest(`.lbl[data-id="${pid}"], .msheet[data-place="${pid}"] .sh-head`) && !top.closest('button')) return { x, y };
+        }
+      }
+      return null;
+    }, id);
+
+  async function holdAndDrag(page: Page, cdp: CDPSession, from: { x: number; y: number }, to: { x: number; y: number }, shot?: string) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...from, id: 1 }] });
+    await page.waitForTimeout(520); // past the hold: it lifts
+    await expect(page.locator('.map[data-dragging="1"]')).toBeAttached();
+    for (let i = 1; i <= 24; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + ((to.x - from.x) * i) / 24, y: from.y + ((to.y - from.y) * i) / 24, id: 1 }] });
+      await page.waitForTimeout(16);
+      if (shot && i === 18) await page.screenshot({ path: shot });
+    }
+    await page.waitForTimeout(120);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+
+  test('press and hold a label, drag with one finger: deep sea raises an island (haptics at lift and drop)', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await openMapFP(page);
+    const cdp = await page.context().newCDPSession(page);
+    const sea = await setupDrag(page, 'sea');
+    const from = await labelPoint(page, sea.id);
+    expect(from, 'the place label (or its sheet name) is on screen').not.toBeNull();
+    await page.evaluate(() => ((window as A).__atlasHaptics = []));
+    await holdAndDrag(page, cdp, from!, sea.spot, `${shots}/lifted-phone.png`);
+    await expect.poll(async () => (await serverPos(page, sea.id))?.x ?? 0, { timeout: 15_000 }).not.toBeCloseTo(sea.px, 0);
+    const saved = (await serverPos(page, sea.id))!;
+    // the label sits a little above the anchor: the drop lands near the finger
+    expect(Math.hypot(saved.x - sea.spot.gx, saved.z - sea.spot.gz)).toBeLessThan(300);
+    await expect.poll(async () => (await landAt(page, saved.x, saved.z)).rel, { timeout: 8000 }).toBeGreaterThan(2);
+    expect((await landAt(page, saved.x, saved.z)).island).toBe(true);
+    const h = await haptics(page);
+    expect(h).toContain('pickup');
+    expect(h).toContain('drop');
+    expect(h.indexOf('pickup')).toBeLessThan(h.indexOf('drop'));
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${shots}/island-phone.png` });
+    expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  test('a drop on a steep mountain succeeds and levels a terrace', async ({ page }) => {
+    await openMapFP(page);
+    const cdp = await page.context().newCDPSession(page);
+    const mt = await setupDrag(page, 'mountain');
+    const from = await labelPoint(page, mt.id);
+    expect(from, 'the place label (or its sheet name) is on screen').not.toBeNull();
+    await holdAndDrag(page, cdp, from!, mt.spot);
+    await expect.poll(async () => (await serverPos(page, mt.id))?.x ?? 0, { timeout: 15_000 }).not.toBeCloseTo(mt.px, 0);
+    const m = (await serverPos(page, mt.id))!;
+    await page.waitForTimeout(1200);
+    const t = await landAt(page, m.x, m.z);
+    expect(t.rel).toBeGreaterThan(2);
+    expect(t.bumpy, 'level under the place').toBeLessThan(1.5);
+    await page.screenshot({ path: `${shots}/terrace-phone.png` });
+  });
+
+  test('a second finger during the hold cancels the pickup and pinches instead', async ({ page }) => {
+    await openMapFP(page);
+    const cdp = await page.context().newCDPSession(page);
+    const sea = await setupDrag(page, 'sea');
+    const from = await labelPoint(page, sea.id);
+    expect(from).not.toBeNull();
+    await page.evaluate(() => ((window as A).__atlasHaptics = []));
+    const a = await dist(page);
+    const f1 = { ...from!, id: 1 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [f1] });
+    await page.waitForTimeout(150);
+    for (let i = 0; i <= 12; i++) {
+      const d = 60 + i * 10;
+      const pts = [{ x: from!.x - d / 2, y: from!.y, id: 1 }, { x: from!.x + d / 2, y: from!.y, id: 2 }];
+      await cdp.send('Input.dispatchTouchEvent', { type: i === 0 ? 'touchStart' : 'touchMove', touchPoints: pts });
+      await page.waitForTimeout(40);
+    }
+    await page.waitForTimeout(500); // well past the hold time: still no lift
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(400);
+    expect(await dist(page)).toBeLessThan(a * 0.85);
+    expect(await haptics(page)).not.toContain('pickup');
+    const p = (await serverPos(page, sea.id))!;
+    expect(Math.hypot(p.x - sea.px, p.z - sea.pz)).toBeLessThan(1);
+    await expect(page.locator('.map[data-dragging="1"]')).toHaveCount(0);
   });
 });

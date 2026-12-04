@@ -2314,10 +2314,13 @@ export class World {
   forwardPointer(phase: 'down' | 'move' | 'up', e: PointerEvent) {
     this.rig.forwardPointer(phase, e);
   }
-  /** No finger is on the screen (iOS lost a pointerup): forget every touch, a held or dragged place drops back too. */
+  /** No finger is on the screen (iOS may lose a pointerup): forget every touch; a dragged place drops where the finger left it. */
   endTouches() {
     this.rig.endTouches();
-    if (this.mv?.touch) this.cancelPlaceDrag();
+    const m = this.mv;
+    if (!m?.touch) return;
+    if (m.live) this.mvUp({ pointerId: m.pid } as PointerEvent);
+    else this.endDrag();
   }
 }
 
