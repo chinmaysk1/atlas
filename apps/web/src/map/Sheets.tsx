@@ -236,9 +236,18 @@ export function Sheets({
           if (hit) break;
         }
         if (!hit && busy(c.el)) {
-          // no free room: it stays on screen next to its place anyway (over whatever is there)
-          const x = Math.min(Math.max(c.ax - c.w / 2, S.l), S.r - c.w);
-          const y = Math.min(Math.max(c.ay + 14, S.t), S.b - c.h);
+          // no free room: it stays on screen near its place anyway (over other sheets, never under the buttons)
+          const hud = hudRects(phone);
+          const cx2 = (x: number) => Math.min(Math.max(x, S.l), S.r - c.w);
+          const cy2 = (y: number) => Math.min(Math.max(y, S.t), S.b - c.h);
+          const tries = [
+            [cx2(c.ax - c.w / 2), cy2(c.ay + 14)],
+            [cx2(c.ax - c.w / 2), cy2(c.ay - 14 - c.h)],
+            [S.l, cy2(c.ay - c.h / 2)],
+            [S.l, S.t],
+          ] as const;
+          const free = tries.find(([x, y]) => !hud.some((q) => x - 6 < q[2] && x + c.w + 6 > q[0] && y - 6 < q[3] && y + c.h + 6 > q[1]));
+          const [x, y] = free ?? tries[0];
           hit = { x, y, side: 'below' };
         }
         if (!hit) {
