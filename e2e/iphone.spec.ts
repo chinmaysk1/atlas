@@ -306,6 +306,12 @@ test.describe('iphone taps', () => {
     // tap a few labels (each flies somewhere and the labels re-render under the finger)
     for (let round = 0; round < 3; round++) {
       const lbl = page.locator('.labels .lbl:not(.hide)').first();
+      // places whose sheets show have no label: try another area's view until a label shows,
+      // wherever earlier tests left places
+      for (const area of ['Personal', 'Academics', 'Projects']) {
+        if (await lbl.isVisible()) break;
+        await flyTo(page, area);
+      }
       await expect(lbl).toBeVisible(T);
       const b = (await lbl.boundingBox())!;
       await page.evaluate(() => ((window as A).__dropUp = true));
