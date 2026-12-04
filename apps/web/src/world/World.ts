@@ -2113,6 +2113,9 @@ export class World {
   forwardPointer(phase: 'down' | 'move' | 'up', e: PointerEvent) {
     this.rig.forwardPointer(phase, e);
   }
+  endTouches() {
+    this.rig.endTouches();
+  }
 }
 
 const hasModel = (e: WorldEntity) => !!(e.model || e.modelUrl || e.placeholder);

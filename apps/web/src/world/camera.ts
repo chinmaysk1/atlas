@@ -144,6 +144,20 @@ export class CameraRig {
     }
   }
 
+  /** No finger is on the screen: drop any touch pointer whose pointerup never came (iOS loses some). */
+  endTouches() {
+    let dropped = false;
+    for (const [id, p] of this.pointers)
+      if (p.type === 'touch') {
+        this.pointers.delete(id);
+        dropped = true;
+      }
+    if (!dropped || this.pointers.size) return;
+    this.mode = 'none';
+    this.grab = null;
+    this.pinch0 = null;
+  }
+
   /** Pointer events forwarded from the overlay (a two-finger pinch that started on a label or sheet). */
   forwardPointer(phase: 'down' | 'move' | 'up', e: PointerEvent) {
     // no pointer capture: the overlay keeps the finger's events and forwards each move once

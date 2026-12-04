@@ -10,11 +10,14 @@
 export interface ZoomTarget {
   wheel(e: WheelEvent): void;
   forwardPointer(phase: 'down' | 'move' | 'up', e: PointerEvent): void;
+  /** No finger is on the screen any more: forget every touch pointer (a lost pointerup must not linger). */
+  endTouches?(): void;
   readonly canvas: HTMLCanvasElement;
 }
 
 /** Panels whose plain-wheel scrolling belongs to them (they never zoom the map on a plain wheel). */
-export const PANEL_SELECTOR = '.tray, .settings, .nsheet, .ui6-picker, .ui4-menu, .sdrop, .search, .qadd, .peek, .sheet, .zoom, .back, .toasts, .move-hint, .nogl';
+export const PANEL_SELECTOR =
+  '.tray, .settings, .nsheet, .ui6-picker, .ui4-menu, .sdrop, .search, .qadd, .peek, .sheet, .zoom, .back, .toasts, .move-hint, .nogl';
 
 /** True if `el` (or a parent up to `root`) can still scroll in the wheel's direction. */
 export function canScroll(el: Element | null, root: Element, dx: number, dy: number): boolean {
@@ -31,7 +34,12 @@ export function canScroll(el: Element | null, root: Element, dx: number, dy: num
 }
 
 /** What a wheel event should do: 'map' (preventDefault + zoom the map), 'native' (let it scroll) or 'block' (preventDefault only). */
-export function wheelRoute(e: Pick<WheelEvent, 'ctrlKey' | 'metaKey' | 'deltaX' | 'deltaY'>, target: Element | null, root: Element, canvas: Element): 'map' | 'native' | 'block' | 'canvas' {
+export function wheelRoute(
+  e: Pick<WheelEvent, 'ctrlKey' | 'metaKey' | 'deltaX' | 'deltaY'>,
+  target: Element | null,
+  root: Element,
+  canvas: Element,
+): 'map' | 'native' | 'block' | 'canvas' {
   if (target === canvas) return 'canvas';
   if (e.ctrlKey) return 'map';
   const dominantY = Math.abs(e.deltaY) >= Math.abs(e.deltaX);
@@ -41,7 +49,10 @@ export function wheelRoute(e: Pick<WheelEvent, 'ctrlKey' | 'metaKey' | 'deltaX' 
 }
 
 /** Installs the root listeners. Returns a cleanup function. */
-export function installZoomGestures(root: HTMLElement, getTarget: () => ZoomTarget | null): () => void {
+export function installZoomGestures(
+  root: HTMLElement,
+  getTarget: () => ZoomTarget | null,
+): () => void {
   const onWheel = (e: WheelEvent) => {
     const t = getTarget();
     if (!t) {
@@ -92,6 +103,20 @@ export function installZoomGestures(root: HTMLElement, getTarget: () => ZoomTarg
     touches.delete(e.pointerId);
     if (f.forwarded) getTarget()?.forwardPointer('up', e);
   };
+  // iOS drops the pointerup of a finger whose element was removed or re-rendered under it (tapping a label
+  // re-renders it), which left a ghost finger: every later one-finger pan became a pinch. Touch events
+  // always carry the true number of fingers on the screen, so trust them and drop the oldest ghosts.
+  const reconcile = (e: TouchEvent) => {
+    const live = e.touches.length;
+    const t = getTarget();
+    if (!live) t?.endTouches?.();
+    if (touches.size <= live) return;
+    for (const [id, f] of touches) {
+      if (touches.size <= live) break;
+      touches.delete(id);
+      if (f.forwarded) t?.forwardPointer('up', f.e);
+    }
+  };
   // iOS: never let a pinch (or a double tap) zoom the page itself, wherever it starts
   const onDocGesture = (e: Event) => e.preventDefault();
   const onDocTouchMove = (e: TouchEvent) => {
@@ -100,24 +125,30 @@ export function installZoomGestures(root: HTMLElement, getTarget: () => ZoomTarg
   document.addEventListener('gesturestart', onDocGesture, { passive: false });
   document.addEventListener('gesturechange', onDocGesture, { passive: false });
   document.addEventListener('touchmove', onDocTouchMove, { passive: false });
+  for (const ev of ['touchstart', 'touchend', 'touchcancel'] as const)
+    addEventListener(ev, reconcile, { capture: true, passive: true });
 
   root.addEventListener('wheel', onWheel, { passive: false, capture: true });
   addEventListener('wheel', onWinWheel, { passive: false });
-  for (const g of ['gesturestart', 'gesturechange', 'gestureend']) root.addEventListener(g, onGesture, { passive: false });
+  for (const g of ['gesturestart', 'gesturechange', 'gestureend'])
+    root.addEventListener(g, onGesture, { passive: false });
   root.addEventListener('pointerdown', onDown, { capture: true });
   root.addEventListener('pointermove', onMove, { capture: true, passive: false });
-  root.addEventListener('pointerup', onUp, { capture: true });
-  root.addEventListener('pointercancel', onUp, { capture: true });
+  addEventListener('pointerup', onUp, { capture: true });
+  addEventListener('pointercancel', onUp, { capture: true });
   return () => {
     root.removeEventListener('wheel', onWheel, { capture: true });
     removeEventListener('wheel', onWinWheel);
-    for (const g of ['gesturestart', 'gesturechange', 'gestureend']) root.removeEventListener(g, onGesture);
+    for (const g of ['gesturestart', 'gesturechange', 'gestureend'])
+      root.removeEventListener(g, onGesture);
     root.removeEventListener('pointerdown', onDown, { capture: true });
     root.removeEventListener('pointermove', onMove, { capture: true });
-    root.removeEventListener('pointerup', onUp, { capture: true });
-    root.removeEventListener('pointercancel', onUp, { capture: true });
+    removeEventListener('pointerup', onUp, { capture: true });
+    removeEventListener('pointercancel', onUp, { capture: true });
     document.removeEventListener('gesturestart', onDocGesture);
     document.removeEventListener('gesturechange', onDocGesture);
     document.removeEventListener('touchmove', onDocTouchMove);
+    for (const ev of ['touchstart', 'touchend', 'touchcancel'] as const)
+      removeEventListener(ev, reconcile, { capture: true });
   };
 }

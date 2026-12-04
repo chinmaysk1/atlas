@@ -49,7 +49,9 @@
   transition: box-shadow 0.15s;
 }
 .msheet.over {
-  box-shadow: var(--sheet-shadow), 0 0 0 2px var(--accent, #0a84ff);
+  box-shadow:
+    var(--sheet-shadow),
+    0 0 0 2px var(--accent, #0a84ff);
 }
 .sh-head {
   display: flex;
@@ -250,6 +252,74 @@ form.sh-add input:focus,
 .qa-row input:focus {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #0a84ff) 45%, transparent);
 }
+/* the add box: the field on its own row, then kind + Cancel + Save (never keyboard-only) */
+form.sh-add.on {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+form.sh-add.on input {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+.sh-add-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sh-add-bar .seg.mini {
+  width: 84px;
+  flex: none;
+}
+.sh-add-cancel,
+.sh-add-save {
+  all: unset;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  line-height: 26px;
+  cursor: pointer;
+}
+.sh-add-cancel {
+  margin-left: auto;
+  color: var(--mute, #8a8f98);
+}
+.sh-add-save {
+  background: var(--accent, #0a84ff);
+  color: #fff;
+}
+.sh-add-save:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* phone: finger-sized controls */
+.sheets.phone form.sh-add.on input {
+  height: 36px;
+}
+.sheets.phone .sh-add-bar {
+  flex-wrap: wrap;
+}
+.sheets.phone .sh-add-bar .seg.mini {
+  width: 100%;
+  height: 32px;
+}
+.sheets.phone .sh-add-cancel,
+.sheets.phone .sh-add-save {
+  flex: 1;
+  height: 36px;
+  line-height: 36px;
+  font-size: 14px;
+}
+.sheets.phone .sh-add-cancel {
+  margin-left: 0;
+  background: var(--field);
+  color: var(--fg);
+}
 .sheets.phone .msheet {
   width: 172px;
   border-radius: 11px;
@@ -292,7 +362,9 @@ form.sh-add input:focus,
   height: 12px;
   border-radius: 50%;
   background: var(--accent, #0a84ff);
-  box-shadow: 0 0 0 3px #fff, 0 1px 4px rgba(0, 0, 0, 0.3);
+  box-shadow:
+    0 0 0 3px #fff,
+    0 1px 4px rgba(0, 0, 0, 0.3);
   pointer-events: none;
   z-index: 25;
 }
