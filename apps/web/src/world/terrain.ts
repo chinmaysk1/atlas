@@ -3,24 +3,43 @@
 //
 // The island grows: chunks hold the whole source island's heights, and the vertex shader lifts only
 // what is above the local sea level (sea.ts), so land rises out of the water as areas are added.
-// Flat pads under landmarks are applied in the shader too, since places are laid out at runtime.
+// FREE-PLACEMENT: the land adapts to what is put on it. Terraces (level pads under every model, on any
+// slope) and raised islands (under things put in the sea) are baked into the chunk meshes on the CPU,
+// so there is no cap on how many and no per-frame cost; a chunk is rebuilt only when an edit touching
+// it changes. Only the drag preview (one edit) and island rise animations are evaluated in the shader.
 import * as THREE from 'three';
-import { gridLand, type Land } from '@atlas/core/placement';
+import { gridLand, islandsAt, ISLAND_PLATEAU, ISLAND_SHELF, ISLAND_WARP, terraceAt, type Island, type Land } from '@atlas/core/placement';
 import type { Palette } from './palettes';
 import { MAX_GROWTH, SEA_GLSL, seaLevel, type Growth } from './sea';
 
 export const EX = 1.12; // vertical exaggeration on land
 /** World Y of land that stands `rel` meters above the local sea. */
 export const toY = (rel: number) => (rel > 0 ? rel * EX : 0);
-export const MAX_FLATS = 32;
+/** Island rise animations the shader takes at once (more just appear). */
+const MAX_RISE = 8;
+/** "No island here" in the per-vertex island attribute. */
+const NO_ISL = -1e4;
 
-/** A flat pad: terrain within r blends to height h by r + blend. */
+/** A flat pad (a terrace): terrain within r blends to height h by r + blend. */
 export interface Flat {
   x: number;
   z: number;
   r: number;
   blend: number;
   h: number;
+  /** The least blend it was made with (steep ground widens it). */
+  b0?: number;
+}
+
+/** A drag preview: the terrace or island the dragged thing would get where it is now. */
+export type LandPreview = { mode: 'terrace'; x: number; z: number; r: number; blend: number; h: number } | { mode: 'island'; x: number; z: number; r: number; h: number };
+
+/** An island rising out of the sea: everything within r is lowered by `drop` m (eases to 0). */
+export interface Rise {
+  x: number;
+  z: number;
+  r: number;
+  drop: number;
 }
 
 export interface TerrainIndex {
@@ -56,46 +75,72 @@ interface NodeData {
   heights: Float32Array | null;
   state: 'idle' | 'loading' | 'ready' | 'error';
   lastUsed: number;
+  /** Heights with the edits applied (cached until an edit touching this node changes). */
+  ed?: Edited;
 }
+
+interface Edited {
+  /** The raw heights these were made from. */
+  src: Float32Array;
+  /** Heights with terraces. */
+  h: Float32Array;
+  /** Island height above the sea per grid point (NO_ISL where none), or null. */
+  isl: Float32Array | null;
+  /** Heights for normals and curvature (what shows: islands lifted onto the sea), or null = h. */
+  eff: Float32Array | null;
+}
+
+const editKey = (a: { x: number; z: number; r: number; h: number; blend?: number }) => `${a.x.toFixed(2)}|${a.z.toFixed(2)}|${a.r.toFixed(2)}|${(a.blend ?? 0).toFixed(2)}|${a.h.toFixed(2)}`;
 
 async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
   const ds = new DecompressionStream('gzip');
   return new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
 }
 
-const FLAT_GLSL = /* glsl */ `
-uniform vec4 uFlat[${MAX_FLATS}];
-uniform float uFlatH[${MAX_FLATS}];
-uniform int uNFlat;
-float flatten(vec2 xz, float h) {
-  for (int i = 0; i < ${MAX_FLATS}; i++) {
-    if (i >= uNFlat) break;
-    vec4 f = uFlat[i];
-    float w = 1. - smoothstep(f.z, f.z + f.w, length(xz - f.xy));
-    h = mix(h, uFlatH[i], w);
-  }
-  return h;
+// the drag preview (one terrace or island) and island rise animations; islandP mirrors core's islandAt
+const EDIT_GLSL = /* glsl */ `
+uniform vec4 uPrev;
+uniform float uPrevH;
+uniform int uPrevMode;
+uniform vec4 uRise[${MAX_RISE}];
+uniform int uNRise;
+float islandP(vec2 xz, vec4 s, float h) {
+  float d0 = length(xz - s.xy), r = s.z, core = r * ${ISLAND_PLATEAU.toFixed(3)};
+  if (d0 >= r * ${(1 + ISLAND_WARP * 0.5).toFixed(3)}) return ${NO_ISL.toFixed(1)};
+  float d = d0 + seaWarp(xz) * r * ${ISLAND_WARP.toFixed(3)} * smoothstep(0., 1., (d0 - core * .6) / core);
+  if (d >= r) return ${NO_ISL.toFixed(1)};
+  return h - (h + ${ISLAND_SHELF.toFixed(1)}) * smoothstep(0., 1., (d - core) / (r - core));
 }
 `;
 
 const VERT = /* glsl */ `
 ${SEA_GLSL}
-${FLAT_GLSL}
+${EDIT_GLSL}
 attribute float skirt;
 attribute float ao;
+attribute float isl;
 uniform float uEX;
 uniform float uYOff;
 varying vec3 vW;
 varying vec3 vN;
 varying float vDepth;
 varying float vH;
+varying float vIsl;
 varying float vAO;
 void main() {
   vAO = ao;
   vec4 w = modelMatrix * vec4(position, 1.);
-  float h = flatten(w.xz, w.y);
-  float rel = h - seaLevel(w.xz);
+  // terraces and islands are baked in (position.y, isl); only the drag preview and rises are added here
+  float h = w.y, il = isl;
+  for (int i = 0; i < ${MAX_RISE}; i++) {
+    if (i >= uNRise) break;
+    if (length(w.xz - uRise[i].xy) < uRise[i].z) il -= uRise[i].w;
+  }
+  if (uPrevMode == 1) h = mix(h, uPrevH, 1. - smoothstep(uPrev.z, uPrev.z + uPrev.w, length(w.xz - uPrev.xy)));
+  else if (uPrevMode == 2) il = max(il, islandP(w.xz, uPrev, uPrevH));
+  float rel = max(h - seaLevel(w.xz), il);
   vH = h;
+  vIsl = il;
   w.y = (rel > 0. ? rel * uEX : 0.) - skirt + uYOff;
   vW = w.xyz;
   vN = normal;
@@ -126,9 +171,10 @@ varying vec3 vW;
 varying vec3 vN;
 varying float vDepth;
 varying float vH;
+varying float vIsl;
 varying float vAO;
 void main() {
-  float rel = vH - seaLevel(vW.xz);
+  float rel = max(vH - seaLevel(vW.xz), vIsl);
   // a painted letter laid on the hillside (the P): lives in the ground shading, so it is never buried or floating
   vec2 dd = vW.xz - uDecal.xy;
   vec2 duv = vec2(dd.x * uDecal.z - dd.y * uDecal.w, dd.x * uDecal.w + dd.y * uDecal.z) / uDecalS.xy + .5;
@@ -194,7 +240,7 @@ export class Terrain {
   index!: TerrainIndex;
   private base = '';
   private nodes = new Map<string, NodeData>();
-  private meshes = new Map<string, { mesh: THREE.Mesh; used: number }>();
+  private meshes = new Map<string, { mesh: THREE.Mesh; used: number; n: NodeData; q: number; stale?: boolean }>();
   private inflight = 0;
   private indexBuf!: THREE.BufferAttribute;
   private frustum = new THREE.Frustum();
@@ -210,6 +256,13 @@ export class Terrain {
   land: Land = { height: () => -100 };
   private growth: Growth[] = [];
   private flats: Flat[] = [];
+  private islands: Island[] = [];
+  private rises: Rise[] = [];
+  private preview: LandPreview | null = null;
+  /** World rects (x0, z0, x1, z1) whose edits changed since the last frame: their chunks get rebuilt. */
+  private dirty: [number, number, number, number][] = [];
+  /** Per-frame time (ms) for rebuilding chunks an edit changed. */
+  editBudgetMs = 8;
   private top = 700;
 
   constructor() {
@@ -217,9 +270,11 @@ export class Terrain {
       uGrow: { value: Array.from({ length: MAX_GROWTH }, () => new THREE.Vector4()) },
       uNGrow: { value: 0 },
       uTop: { value: 700 },
-      uFlat: { value: Array.from({ length: MAX_FLATS }, () => new THREE.Vector4()) },
-      uFlatH: { value: new Array<number>(MAX_FLATS).fill(0) },
-      uNFlat: { value: 0 },
+      uPrev: { value: new THREE.Vector4() },
+      uPrevH: { value: 0 },
+      uPrevMode: { value: 0 },
+      uRise: { value: Array.from({ length: MAX_RISE }, () => new THREE.Vector4()) },
+      uNRise: { value: 0 },
       uYOff: { value: 0 },
       uEX: { value: EX },
       uLand: { value: new THREE.Color() },
@@ -256,6 +311,7 @@ export class Terrain {
     og.translate(0, -600, 0);
     og.setAttribute('skirt', new THREE.BufferAttribute(new Float32Array(og.attributes.position!.count), 1));
     og.setAttribute('ao', new THREE.BufferAttribute(new Float32Array(og.attributes.position!.count), 1));
+    og.setAttribute('isl', new THREE.BufferAttribute(new Float32Array(og.attributes.position!.count).fill(NO_ISL), 1));
     this.outer = new THREE.Mesh(og, outerMat);
     this.outer.frustumCulled = false;
     this.outer.renderOrder = 10; // after the terrain, so early depth test skips covered pixels
@@ -319,16 +375,74 @@ export class Terrain {
     return this.top;
   }
 
-  /** Flat pads under landmarks and scenes. */
+  /** Terraces under every model (any number): chunks they touch are rebuilt when one changes. */
   setFlats(list: Flat[]) {
-    this.flats = list.slice(0, MAX_FLATS);
+    this.markChanged(this.flats, list, (f) => f.r + f.blend);
+    this.flats = list.slice();
+  }
+
+  /** Raised islands (any number), baked like the terraces. */
+  setIslands(list: Island[]) {
+    this.markChanged(this.islands, list, (s) => s.r * (1 + ISLAND_WARP * 0.5));
+    this.islands = list.slice();
+  }
+
+  get islandList(): readonly Island[] {
+    return this.islands;
+  }
+
+  /** Islands rising right now (the shader lowers them by `drop`). */
+  setRises(list: Rise[]) {
+    this.rises = list.slice(0, MAX_RISE);
+    const u = this.material.uniforms, arr = u.uRise!.value as THREE.Vector4[];
+    this.rises.forEach((r, i) => arr[i]!.set(r.x, r.z, r.r, r.drop));
+    u.uNRise!.value = this.rises.length;
+  }
+
+  /** The drag preview: the terrace or island the dragged thing would get (null: none). */
+  setPreview(p: LandPreview | null) {
+    this.preview = p;
     const u = this.material.uniforms;
-    const arr = u.uFlat!.value as THREE.Vector4[], hs = u.uFlatH!.value as number[];
-    this.flats.forEach((f, i) => {
-      arr[i]!.set(f.x, f.z, f.r, f.blend);
-      hs[i] = f.h;
-    });
-    u.uNFlat!.value = this.flats.length;
+    u.uPrevMode!.value = p ? (p.mode === 'terrace' ? 1 : 2) : 0;
+    if (!p) return;
+    (u.uPrev!.value as THREE.Vector4).set(p.x, p.z, p.r, p.mode === 'terrace' ? p.blend : 0);
+    u.uPrevH!.value = p.h;
+  }
+
+  /** Marks the ground under edits that were added, removed or changed. */
+  private markChanged<T extends { x: number; z: number; r: number; h: number; blend?: number }>(old: readonly T[], next: readonly T[], reach: (e: T) => number) {
+    const a = new Set(old.map(editKey)), b = new Set(next.map(editKey));
+    for (const e of old) if (!b.has(editKey(e))) this.dirty.push([e.x - reach(e), e.z - reach(e), e.x + reach(e), e.z + reach(e)]);
+    for (const e of next) if (!a.has(editKey(e))) this.dirty.push([e.x - reach(e), e.z - reach(e), e.x + reach(e), e.z + reach(e)]);
+  }
+
+  /** Heights of a node with the terraces and islands that touch it (cached per node). */
+  private edited(n: NodeData): Edited {
+    const src = n.heights!;
+    if (n.ed && n.ed.src === src) return n.ed;
+    const G = this.index.cells + 3, step = n.size / this.index.cells;
+    const x0 = n.x0 - step, z0 = n.z0 - step, x1 = n.x0 + n.size + 2 * step, z1 = n.z0 + n.size + 2 * step;
+    const near = (x: number, z: number, r: number) => x + r > x0 && x - r < x1 && z + r > z0 && z - r < z1;
+    const fl = this.flats.filter((f) => near(f.x, f.z, f.r + f.blend));
+    const il = this.islands.filter((s) => near(s.x, s.z, s.r * (1 + ISLAND_WARP * 0.5)));
+    if (!fl.length && !il.length) return (n.ed = { src, h: src, isl: null, eff: null });
+    const h = fl.length ? new Float32Array(G * G) : src;
+    const isl = il.length ? new Float32Array(G * G) : null;
+    const eff = isl ? new Float32Array(G * G) : null;
+    for (let r = 0; r < G; r++)
+      for (let c = 0; c < G; c++) {
+        const i = r * G + c, x = n.x0 + (c - 1) * step, z = n.z0 + (r - 1) * step;
+        if (fl.length) h[i] = terraceAt(src[i]!, fl, x, z);
+        if (isl && eff) {
+          const v = islandsAt(il, x, z);
+          isl[i] = v > NO_ISL ? v : NO_ISL;
+          // what shows is the island standing on the sea: shade it like ground at that height (and keep
+          // the deep floor around it from bending the coast's normals)
+          const sea = seaLevel(x, z, this.growth, this.top);
+          eff[i] = Math.max(h[i]!, v + sea, sea - ISLAND_SHELF - 5);
+        }
+      }
+    return (n.ed = { src, h, isl, eff });
   }
 
   /** Mean placement-grid height over a disc (for pad heights; independent of what has streamed in). */
@@ -340,6 +454,22 @@ export class Terrain {
         n++;
       }
     return s / n;
+  }
+
+  /**
+   * A level terrace for a footprint of radius r at (x, z): at the footprint's mean height (never under the
+   * real sea), blending back into the ground over at least b0 m, wider on steep ground so a pad cut into a
+   * mountainside eases in instead of standing as a step.
+   */
+  terrace(x: number, z: number, r: number, b0: number): Flat {
+    let lo = Infinity, hi = -Infinity;
+    for (let a = 0; a < 12; a++) {
+      const h = this.land.height(x + Math.cos((a / 12) * Math.PI * 2) * r * 1.3, z + Math.sin((a / 12) * Math.PI * 2) * r * 1.3);
+      lo = Math.min(lo, h);
+      hi = Math.max(hi, h);
+    }
+    const slope = (hi - lo) / Math.max(1, 2.6 * r);
+    return { x, z, r, b0, blend: Math.max(b0, Math.min(r * 3, r * slope * 1.8)), h: Math.max(4, this.padHeight(x, z, r)) };
   }
 
   /** Ground pads: center, size, heading (rotY), color. */
@@ -394,7 +524,8 @@ export class Terrain {
         x0: -this.index.root / 2 + i * size,
         z0: -this.index.root / 2 + j * size,
         min: -40,
-        max: Math.max(0, mm[1]) * EX + 10,
+        // + room for a raised island or a terrace standing a little above the baked peak here
+        max: Math.max(0, mm[1]) * EX + 40,
         heights: null,
         state: 'idle',
         lastUsed: 0,
@@ -458,14 +589,23 @@ export class Terrain {
 
   /** Builds a 64-cell mesh for a node: the whole node at stride 2, or one quadrant at stride 1. */
   private buildMesh(n: NodeData, quad: number): THREE.Mesh {
-    const N = RENDER_CELLS, V = N + 1, G = this.index.cells + 3, h = n.heights!;
+    const m = new THREE.Mesh(this.buildGeometry(n, quad), this.material);
+    m.matrixAutoUpdate = false;
+    return m;
+  }
+
+  private buildGeometry(n: NodeData, quad: number): THREE.BufferGeometry {
+    const N = RENDER_CELLS, V = N + 1, G = this.index.cells + 3;
+    // terraces baked into the heights; islands as their own attribute (lifted above the sea in the shader)
+    const ed = this.edited(n), h = ed.h, nh = ed.eff ?? h, isg = ed.isl;
     const stride = quad === 4 ? 2 : 1;
     const oc = quad === 4 ? 0 : (quad % 2) * 64, or = quad === 4 ? 0 : Math.floor(quad / 2) * 64;
     const step = n.size / this.index.cells;
     const pos = new Float32Array((V * V + 4 * V) * 3), nor = new Float32Array((V * V + 4 * V) * 3), sk = new Float32Array(V * V + 4 * V), ao = new Float32Array(V * V + 4 * V);
+    const isl = new Float32Array(V * V + 4 * V).fill(NO_ISL);
     // curvature over ~60 m: + in valleys and creeks, - on ridges
     const kc = Math.max(1, Math.min(G - 2, Math.round(60 / step)));
-    const hc = (r: number, c: number) => h[Math.min(G - 1, Math.max(0, r)) * G + Math.min(G - 1, Math.max(0, c))]!;
+    const hc = (r: number, c: number) => nh[Math.min(G - 1, Math.max(0, r)) * G + Math.min(G - 1, Math.max(0, c))]!;
     let ymax = 0;
     for (let r = 0; r < V; r++)
       for (let c = 0; c < V; c++) {
@@ -475,14 +615,15 @@ export class Terrain {
         const hv = h[sr * G + sc]!;
         const k = (r * V + c) * 3;
         pos[k] = x; pos[k + 1] = hv; pos[k + 2] = z;
-        ymax = Math.max(ymax, hv * EX);
+        if (isg) isl[r * V + c] = isg[sr * G + sc]!;
+        ymax = Math.max(ymax, hv * EX, isl[r * V + c]! * EX);
         // normals over the same spacing as the drawn grid, so detail the mesh can't show doesn't alias
         const c0 = Math.max(0, sc - stride), c1 = Math.min(G - 1, sc + stride), r0 = Math.max(0, sr - stride), r1 = Math.min(G - 1, sr + stride);
-        const dx = ((h[sr * G + c1]! - h[sr * G + c0]!) * EX) / ((c1 - c0) * step);
-        const dz = ((h[r1 * G + sc]! - h[r0 * G + sc]!) * EX) / ((r1 - r0) * step);
+        const dx = ((nh[sr * G + c1]! - nh[sr * G + c0]!) * EX) / ((c1 - c0) * step);
+        const dz = ((nh[r1 * G + sc]! - nh[r0 * G + sc]!) * EX) / ((r1 - r0) * step);
         const l = Math.hypot(dx, 1, dz);
         nor[k] = -dx / l; nor[k + 1] = 1 / l; nor[k + 2] = -dz / l;
-        const lap = (hc(sr, sc - kc) + hc(sr, sc + kc) + hc(sr - kc, sc) + hc(sr + kc, sc)) / 4 - hv;
+        const lap = (hc(sr, sc - kc) + hc(sr, sc + kc) + hc(sr - kc, sc) + hc(sr + kc, sc)) / 4 - nh[sr * G + sc]!;
         ao[r * V + c] = Math.max(-1, Math.min(1, lap / 5));
       }
     const depth = Math.max(4, step * stride * 3);
@@ -493,6 +634,7 @@ export class Terrain {
         nor[s] = nor[vi * 3]!; nor[s + 1] = nor[vi * 3 + 1]!; nor[s + 2] = nor[vi * 3 + 2]!;
         sk[V * V + ei * V + k] = depth;
         ao[V * V + ei * V + k] = ao[vi]!;
+        isl[V * V + ei * V + k] = isl[vi]!;
       });
     });
     const g = new THREE.BufferGeometry();
@@ -500,14 +642,46 @@ export class Terrain {
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('skirt', new THREE.BufferAttribute(sk, 1));
     g.setAttribute('ao', new THREE.BufferAttribute(ao, 1));
+    g.setAttribute('isl', new THREE.BufferAttribute(isl, 1));
     g.setIndex(this.indexBuf);
     const span = (n.size / (quad === 4 ? 1 : 2));
     const cx = n.x0 + oc * step + span / 2, cz = n.z0 + or * step + span / 2;
     g.boundingBox = new THREE.Box3(new THREE.Vector3(cx - span / 2, -depth - 2, cz - span / 2), new THREE.Vector3(cx + span / 2, ymax + 10, cz + span / 2));
     g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
-    const m = new THREE.Mesh(g, this.material);
-    m.matrixAutoUpdate = false;
-    return m;
+    return g;
+  }
+
+  /** Chunks under edits that changed: drop their cached heights and mark their meshes for a rebuild. */
+  private applyDirty() {
+    if (!this.dirty.length) return;
+    const rects = this.dirty;
+    this.dirty = [];
+    const hit = (n: NodeData) => rects.some(([x0, z0, x1, z1]) => n.x0 < x1 && n.x0 + n.size > x0 && n.z0 < z1 && n.z0 + n.size > z0);
+    for (const n of this.nodes.values()) if (n.ed && hit(n)) n.ed = undefined;
+    for (const e of this.meshes.values()) if (hit(e.n)) e.stale = true;
+  }
+
+  /** Rebuilds stale meshes in view (closest first) within the edit budget; the old one shows until then. */
+  private rebuildStale(cam: THREE.Vector3, now: number) {
+    const stale = [...this.meshes.entries()].filter(([, e]) => e.stale);
+    if (!stale.length) return;
+    stale.sort((a, b) => Number(b[1].used === now) - Number(a[1].used === now) || this.distTo(a[1].n, cam) - this.distTo(b[1].n, cam));
+    const t0 = performance.now();
+    for (const [k, e] of stale) {
+      if (performance.now() - t0 > this.editBudgetMs && e.used !== now) break;
+      if (performance.now() - t0 > this.editBudgetMs * 3) break;
+      if (!e.n.heights) {
+        // its heights were dropped: rebuilt from fresh data when it is wanted again
+        this.group.remove(e.mesh);
+        e.mesh.geometry.dispose();
+        this.meshes.delete(k);
+        continue;
+      }
+      const old = e.mesh.geometry;
+      e.mesh.geometry = this.buildGeometry(e.n, e.q);
+      old.dispose();
+      e.stale = false;
+    }
   }
 
   /** Per-frame level-of-detail selection. */
@@ -518,6 +692,7 @@ export class Terrain {
     const want: NodeData[] = [];
     const build: NodeData[] = [];
     let drawn = 0;
+    this.applyDirty();
     // Mesh building is the main-thread cost: spend at most a few ms per frame on it.
     const t0 = performance.now(), budget = this.buildBudgetMs;
     const canBuild = () => performance.now() - t0 < budget;
@@ -526,7 +701,7 @@ export class Terrain {
       const key = `${n.key}|${q}`;
       let e = this.meshes.get(key);
       if (!e) {
-        e = { mesh: this.buildMesh(n, q), used: now };
+        e = { mesh: this.buildMesh(n, q), used: now, n, q };
         this.meshes.set(key, e);
         this.group.add(e.mesh);
       }
@@ -567,6 +742,7 @@ export class Terrain {
     const root = this.node(0, 0, 0);
     if (root?.state === 'ready') visit(root);
     this.drawn = drawn;
+    this.rebuildStale(cam, now);
     // prebuild whole-node meshes for children that just arrived (closest first)
     build.sort((a, b) => this.distTo(a, cam) - this.distTo(b, cam));
     for (const n of build) {
@@ -620,20 +796,25 @@ export class Terrain {
     return (h[iz * G + ix]! * (1 - u) + h[iz * G + ix + 1]! * u) * (1 - v) + (h[(iz + 1) * G + ix]! * (1 - u) + h[(iz + 1) * G + ix + 1]! * u) * v;
   }
 
-  /** Raw height with the flat pads applied (as the shader does). */
+  /** Raw height with the terraces (and a terrace preview) applied, as the chunks show it. */
   heightAt(x: number, z: number): number {
-    let h = this.rawHeightAt(x, z);
-    for (const f of this.flats) {
-      const d = Math.hypot(x - f.x, z - f.z);
-      const t = Math.min(1, Math.max(0, (d - f.r) / Math.max(1e-3, f.blend)));
-      h += (f.h - h) * (1 - t * t * (3 - 2 * t));
-    }
-    return h;
+    const h = terraceAt(this.rawHeightAt(x, z), this.flats, x, z);
+    const p = this.preview;
+    return p?.mode === 'terrace' ? terraceAt(h, [p], x, z) : h;
+  }
+
+  /** Island height above the sea at a point (with rises and an island preview), -Infinity if none. */
+  islandAt(x: number, z: number): number {
+    let v = islandsAt(this.islands, x, z);
+    for (const r of this.rises) if (Math.hypot(x - r.x, z - r.z) < r.r) v -= r.drop;
+    const p = this.preview;
+    if (p?.mode === 'island') v = Math.max(v, islandsAt([p], x, z));
+    return v;
   }
 
   /** Height above the local sea (m, negative = under water). */
   relAt(x: number, z: number): number {
-    return this.heightAt(x, z) - seaLevel(x, z, this.growth, this.top);
+    return Math.max(this.heightAt(x, z) - seaLevel(x, z, this.growth, this.top), this.islandAt(x, z));
   }
 
   /** World Y of the ground (exaggerated), never below the sea surface. */

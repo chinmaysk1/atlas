@@ -108,7 +108,7 @@ export interface TapInfo {
   y: number;
   /** World ground point (m), if the click met the ground or the sea. */
   ground: { x: number; z: number } | null;
-  /** The ground there is dry land. */
+  /** Something can go there (FREE-PLACEMENT: anywhere on the map, sea and slopes too; the land adapts). */
   land: boolean;
   level: ZoomLevel;
   /** Open land: the district (or area) it belongs to. */
@@ -137,7 +137,7 @@ export interface WorldEvents {
 export interface PlaceDrag {
   id: string;
   phase: 'start' | 'move' | 'end' | 'cancel';
-  /** The ground under the pointer is dry land (a valid drop). */
+  /** The spot under the pointer is on the map (a valid drop: the land adapts to it). */
   ok: boolean;
   /** Ground point under the pointer (world m). */
   ground: { x: number; z: number } | null;

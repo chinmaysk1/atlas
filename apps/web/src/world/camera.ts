@@ -144,6 +144,17 @@ export class CameraRig {
     }
   }
 
+  /** Slides the view by about (dx, dy) screen pixels of ground (auto-pan while a dragged place nears an edge). */
+  panScreen(dx: number, dy: number) {
+    const k = (this.dist / Math.max(1, this.el.clientHeight)) * 1.15;
+    const r = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).setY(0).normalize();
+    const f = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 2).negate().setY(0).normalize();
+    this.fly = null;
+    this.target.x += (r.x * dx - f.x * dy) * k;
+    this.target.z += (r.z * dx - f.z * dy) * k;
+    this.clampTarget();
+  }
+
   /** Pointer events forwarded from the overlay (a two-finger pinch that started on a label or sheet). */
   forwardPointer(phase: 'down' | 'move' | 'up', e: PointerEvent) {
     // no pointer capture: the overlay keeps the finger's events and forwards each move once

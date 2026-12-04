@@ -10,8 +10,9 @@ import { islandStyleFromPalette, resolveIslandStyle, type IslandStyle } from './
 import { Pins, type PinDef } from './pins';
 import { SoftArcs } from './softArcs';
 import { seaLevel, type Growth } from './sea';
-import { levelFootprint } from '@atlas/core/placement';
-import { Terrain, type Flat } from './terrain';
+import { bareRel, deriveIslands, dropBounds, inBounds, ISLAND_SHELF, levelFootprint, type Island, type LandItem } from '@atlas/core/placement';
+import { haptic, isHapticEvent } from '../haptics';
+import { Terrain, type Flat, type LandPreview } from './terrain';
 import { Trees } from './trees';
 import type { Accents, HoverInfo, Insets, PaletteId, PlaceDrag, WorldData, WorldEntity, WorldEvents, WorldPin, WorldStats, ZoomLevel } from './types';
 import './world.css';
@@ -172,7 +173,8 @@ export class World {
     };
     this.labels.visible = (id) => this.labelVisible(id);
     this.labels.onPress = (id, e) => {
-      if (e.pointerType !== 'touch' && e.button === 0 && this.canDrag(id)) this.pressPlace(id, e);
+      // mouse: press and move; touch: press and hold (it lifts, then follows the same finger)
+      if ((e.pointerType === 'touch' || e.button === 0) && this.canDrag(id)) this.pressPlace(id, e);
     };
     this.rig.claim = this.claimPointer;
     this.pins.onClick = (pinId, placeId) => this.emit('pin', { pinId, placeId });
@@ -328,7 +330,7 @@ export class World {
     const box = new THREE.Box3().setFromObject(o);
     const sz = box.getSize(new THREE.Vector3());
     const rad = Math.max(sz.x, sz.z) * 0.5;
-    ride.flat = { x, z, r: rad * 1.02, blend: Math.max(60, rad * 0.6), h: Math.max(4, this.terrain.padHeight(x, z, rad)) };
+    ride.flat = this.terrain.terrace(x, z, rad * 1.02, Math.max(60, rad * 0.6));
     return ride.flat;
   }
 
@@ -467,7 +469,7 @@ export class World {
     this.addGlow(holder, new THREE.Box3().setFromObject(merged));
     if (shadowBox) this.addBlob(holder, shadowBox.applyMatrix4(g.matrixWorld));
     const rad = Math.hypot(recipe.pad.w, recipe.pad.d) * 0.5 * k;
-    const flat = { x: p.x, z: p.z, r: rad, blend: Math.max(60, rad * 0.5), h: Math.max(4, this.terrain.padHeight(p.x, p.z, rad)) };
+    const flat = this.terrain.terrace(p.x, p.z, rad, Math.max(60, rad * 0.5));
     this.riding.push({ o: holder, owner: e.id, area: this.areaOf(e.id), x: p.x, z: p.z, pop: -1, rad: Math.max(recipe.pad.w, recipe.pad.d) * 0.5 * k, flat });
     this.groupOf(e.id, p.x, p.z);
     return flat;
@@ -529,22 +531,81 @@ export class World {
         continue;
       }
       // fixed size at every zoom; only content (items held) changes it, in gentle steps
-      r.o.scale.setScalar((k >= 1 ? 1 : Math.max(0.001, easeOutBack(k))) * (this.groups.get(r.owner)?.k ?? 1));
+      // FREE-PLACEMENT: a place being dragged is lifted (a little bigger, up off the ground, its shadow left below)
+      const lk = this.lift.ids.has(r.owner) ? this.lift.k : 0;
+      const sc = (k >= 1 ? 1 : Math.max(0.001, easeOutBack(k))) * (this.groups.get(r.owner)?.k ?? 1);
+      r.o.scale.setScalar(sc * (1 + 0.14 * lk));
       const [x, z] = this.sizedXZ(r.owner, r.x, r.z);
-      r.o.position.set(x, this.terrain.groundY(x, z), z);
+      const lifted = lk * Math.max(8, (r.rad ?? 30) * 0.4);
+      r.o.position.set(x, this.terrain.groundY(x, z) + lifted, z);
+      if (lk || r.o.userData.lifted) {
+        r.o.userData.lifted = lk > 0;
+        for (const b of r.o.children) if (b.userData.base && this.blobs.includes(b as THREE.Mesh)) b.position.y = (b.userData.base as THREE.Vector3).y - lifted / Math.max(0.001, r.o.scale.y);
+      }
     }
     for (const p of this.placed.values()) p.y = this.terrain.groundY(p.x, p.z);
     this.updateDecal();
   }
 
+  // ---------- free placement: islands under things in the sea ----------
+  private islandKey = '';
+  private islandsReady = false;
+  private riseAnims: { s: Island; t0: number; ms: number }[] = [];
+  /** Set while a drop the user previewed lands: its island is already showing, so it doesn't rise again. */
+  private landInstant = false;
+
+  /** Height above the grown sea of the bare terrain (every area's growth counted as done, like the server). */
+  private bare() {
+    return bareRel(this.terrain.land, [...this.growth.values()].map((g) => ({ ...g, p: 1 })), this.terrain.seaTop);
+  }
+
+  /** Footprint radius (m, in 10 m steps) of what stands at an entity: its models as drawn, at least its level's base. */
+  private footOf(id: string): number {
+    const p = this.placed.get(id)!;
+    let r: number = levelFootprint(p.e.kind);
+    const k = this.groups.get(id)?.k ?? 1;
+    for (const q of this.riding) if (q.owner === id && !q.lm && q.rad) r = Math.max(r, q.rad * k);
+    return Math.ceil(r / 10) * 10;
+  }
+
+  /** Derives the islands from where things are (core's rule, the same the server uses); new ones rise. */
+  private syncIslands() {
+    const items: LandItem[] = [...this.placed.values()].map((p) => ({ id: p.e.id, kind: p.e.kind, parent: p.e.parent, x: p.x, z: p.z, foot: this.footOf(p.e.id) }));
+    const key = items.map((i) => `${i.id}:${i.x.toFixed(1)},${i.z.toFixed(1)},${i.foot}`).join('|') + [...this.growth.values()].map((g) => `${g.x},${g.z},${g.r}`).join('|');
+    if (key === this.islandKey) return;
+    this.islandKey = key;
+    const next = deriveIslands(items, this.bare());
+    const had = new Set(this.terrain.islandList.map((s) => `${s.x}|${s.z}|${s.r}`));
+    const now = performance.now();
+    if (this.islandsReady && !this.landInstant)
+      // only a really new island rises (one that just moved a little, e.g. the server nudged a drop, or grew, does not)
+      for (const s of next) if (!had.has(`${s.x}|${s.z}|${s.r}`) && !this.terrain.islandList.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < Math.max(o.r, s.r) * 0.5)) this.riseAnims.push({ s, t0: now, ms: 1500 });
+    this.islandsReady = true;
+    this.terrain.setIslands(next);
+    this.syncRises(now);
+  }
+
+  /** Island rise animations -> the terrain (each starts just under the sea and eases up). */
+  private syncRises(now: number): boolean {
+    this.riseAnims = this.riseAnims.filter((a) => now - a.t0 < a.ms);
+    this.terrain.setRises(this.riseAnims.map((a) => ({ x: a.s.x, z: a.s.z, r: a.s.r * 1.2, drop: (a.s.h + ISLAND_SHELF + 2) * (1 - ease(Math.min(1, (now - a.t0) / a.ms))) })));
+    return this.riseAnims.length > 0;
+  }
+
+  /** Half-size of the square things may be put in (drops elsewhere are refused). */
+  get dropHalf(): number {
+    return dropBounds(this.terrain.index.root);
+  }
+
   /** Flat pads under every model, at their current content size. */
   private syncFlats() {
+    this.syncIslands();
     const list: Flat[] = [];
     for (const r of this.riding) {
       if (!r.flat) continue;
       const k = this.groups.get(r.owner)?.k ?? 1;
       const [x, z] = this.sizedXZ(r.owner, r.flat.x, r.flat.z);
-      list.push(k === 1 ? r.flat : { x, z, r: r.flat.r * k, blend: r.flat.blend * k, h: Math.max(4, this.terrain.padHeight(x, z, r.flat.r * k)) });
+      list.push(k === 1 ? r.flat : this.terrain.terrace(x, z, r.flat.r * k, (r.flat.b0 ?? r.flat.blend) * k));
     }
     this.terrain.setFlats(list);
   }
@@ -1164,8 +1225,8 @@ export class World {
     const r = this.opts.canvas.getBoundingClientRect();
     const id = this.hitTest(e.clientX, e.clientY);
     const g = this.groundAt(e.clientX, e.clientY);
-    // a blank world: anywhere counts; the server moves a new area to the nearest real land (under the sea) and grows it
-    const land = !!g && (this.blank || this.terrain.relAt(g.x, g.z) > 0.5);
+    // FREE-PLACEMENT: anywhere on the map counts (sea: an island rises; slope: a terrace)
+    const land = !!g && (this.blank || inBounds(this.dropHalf, g.x, g.z));
     this.emit('tap', {
       id,
       x: e.clientX - r.left,
@@ -1445,6 +1506,7 @@ export class World {
         g.p = a.from + (1 - a.from) * ease(t);
         if (t >= 1) done.push(a.id);
       }
+      if (this.riseAnims.length) this.syncRises(now);
       this.growAnims = this.growAnims.filter((a) => !done.includes(a.id));
       this.syncGrowth();
       this.updateRiding(now);
@@ -1457,7 +1519,21 @@ export class World {
         this.afterGrowth(false);
         for (const id of done) this.emit('grown', id);
       }
-    } else if (this.riding.some((r) => r.pop > 1)) this.updateRiding(now);
+    } else if (this.riseAnims.length) {
+      // FREE-PLACEMENT: an island rising out of the sea; models on it ride up and pop in
+      const live = this.syncRises(now);
+      this.updateRiding(now);
+      if (++this.growFrame % 5 === 0) this.labels.ground((x, z) => this.terrain.groundY(x, z));
+      if (!live) this.afterGrowth(false);
+    } else if (this.lift.k !== this.lift.target || this.riding.some((r) => r.pop > 1)) this.updateRiding(now);
+    // the lifted look of a dragged place eases in and out (fast: it must feel like picking it up)
+    if (this.lift.k !== this.lift.target) {
+      this.lift.k += (this.lift.target - this.lift.k) * Math.min(1, dt / (this.lift.target ? 45 : 70));
+      if (Math.abs(this.lift.k - this.lift.target) < 0.01) {
+        this.lift.k = this.lift.target;
+        if (!this.lift.k) this.lift.ids.clear();
+      }
+    }
     // content size: groups ease toward their target
     let resized = false, settled = false;
     for (const g of this.groups.values()) {
@@ -1481,6 +1557,7 @@ export class World {
       }
     }
 
+    this.edgePan(dt);
     this.rig.update(now, dt, this.size);
     const cam = this.rig.camera, dist = this.rig.dist;
     this.terrain.update(cam, now);
@@ -1723,7 +1800,7 @@ export class World {
       if (r.owner === id) {
         r.x += dx;
         r.z += dz;
-        if (r.flat) r.flat = { ...r.flat, x: r.flat.x + dx, z: r.flat.z + dz, h: Math.max(4, this.terrain.padHeight(r.flat.x + dx, r.flat.z + dz, r.flat.r)) };
+        if (r.flat) r.flat = this.terrain.terrace(r.flat.x + dx, r.flat.z + dz, r.flat.r, r.flat.b0 ?? r.flat.blend);
         if (r.o.userData.scene) r.o.position.x += dx;
       }
     const g = this.groups.get(id);
@@ -1846,7 +1923,7 @@ export class World {
     const box = new THREE.Box3().setFromObject(o);
     const sz = box.getSize(new THREE.Vector3());
     const rad = Math.max(sz.x, sz.z) * 0.5;
-    const flat = { x: p.x, z: p.z, r: rad * 1.1, blend: Math.max(40, rad * 0.8), h: Math.max(4, this.terrain.padHeight(p.x, p.z, rad)) };
+    const flat = this.terrain.terrace(p.x, p.z, rad * 1.1, Math.max(40, rad * 0.8));
     this.riding.push({ o: holder, owner: e.id, area: this.areaOf(e.id), x: p.x, z: p.z, pop: -1, flat });
     this.groupOf(e.id, p.x, p.z);
     this.lmObjects.push({ owner: e.id, o });
@@ -1861,8 +1938,33 @@ export class World {
     this.quietHover = false;
   }
 
-  // ---------- ui4: press-and-drag a place to move it ----------
-  private mv: { id: string; pid: number; x0: number; y0: number; live: boolean; from: { x: number; z: number }; at: { x: number; z: number } | null; ok: boolean; touch: boolean; timer: number; group: { id: string; x: number; z: number }[]; grab: { x: number; z: number } } | null = null;
+  // ---------- ui4 + FREE-PLACEMENT: press-and-drag a place to move it ----------
+  // Mouse: press on a model, label or sheet name and move. Touch (the phone is the main device): press and
+  // hold a model, label or sheet header (~0.35 s); it lifts with a haptic tick and follows the same finger;
+  // let go to drop it (haptic). A second finger before the lift cancels it and pinches instead. Anywhere on
+  // the map is fine: the land previews the island (sea) or terrace (slope) it will get.
+  private mv: {
+    id: string;
+    pid: number;
+    x0: number;
+    y0: number;
+    live: boolean;
+    from: { x: number; z: number };
+    at: { x: number; z: number } | null;
+    ok: boolean;
+    touch: boolean;
+    timer: number;
+    group: { id: string; x: number; z: number }[];
+    grab: { x: number; z: number };
+    /** Last pointer position (auto-pan keeps the place under it). */
+    last: { x: number; y: number };
+    /** What the land does at the current spot (a change ticks a haptic). */
+    mode: 'island' | 'terrace' | 'none' | 'off';
+    bare: ((x: number, z: number) => number) | null;
+  } | null = null;
+  /** The lifted look of the dragged group (eases in on pickup, out after the drop). */
+  private lift = { k: 0, target: 0, ids: new Set<string>() };
+  private previewTimer = 0;
 
   /** The place, district or area whose model is under a screen point, if it can be dragged from here. */
   private placeModelAt(cx: number, cy: number): string | null {
@@ -1877,7 +1979,7 @@ export class World {
 
   /** The camera asks before it pans: a press on a place's model drags the place instead (touch: after a long press). */
   private claimPointer = (e: PointerEvent): boolean => {
-    if (this.mv) return true;
+    if (this.mv) return this.mv.live || e.pointerId === this.mv.pid;
     if (e.pointerType === 'touch') {
       const id = this.placeModelAt(e.clientX, e.clientY);
       if (id) this.pressPlace(id, e);
@@ -1890,6 +1992,9 @@ export class World {
     return true;
   };
 
+  /** How long a finger holds still on a place before it lifts (iOS home screen feel). */
+  static readonly HOLD_MS = 380;
+
   private pressPlace(id: string, e: PointerEvent) {
     const p = this.placed.get(id);
     if (!p || this.mv) return;
@@ -1898,31 +2003,43 @@ export class World {
     // UI6: keep the grab offset (a big area pressed by its label or a landmark doesn't jump to the pointer)
     const g0 = p.e.kind === 'place' ? null : this.groundAt(e.clientX, e.clientY);
     const grab = g0 && Math.hypot(g0.x - p.x, g0.z - p.z) < 4000 ? { x: p.x - g0.x, z: p.z - g0.z } : { x: 0, z: 0 };
-    this.mv = { id, pid: e.pointerId, x0: e.clientX, y0: e.clientY, live: false, from: { x: p.x, z: p.z }, at: null, ok: false, touch, timer: touch ? window.setTimeout(() => this.goLive(), 450) : 0, group, grab };
+    this.mv = {
+      id, pid: e.pointerId, x0: e.clientX, y0: e.clientY, live: false, from: { x: p.x, z: p.z }, at: null, ok: false, touch,
+      timer: touch ? window.setTimeout(() => this.goLive(), World.HOLD_MS) : 0, group, grab, last: { x: e.clientX, y: e.clientY }, mode: 'none', bare: null,
+    };
     addEventListener('pointermove', this.mvMove, { passive: false });
     addEventListener('pointerup', this.mvUp);
     addEventListener('pointercancel', this.mvCancelEv);
     addEventListener('keydown', this.mvKey, true);
     addEventListener('contextmenu', this.mvCtx, true);
     addEventListener('pointerdown', this.mvDown, true);
+    // iOS: no text selection, callout or page scroll while the finger is held on a place
+    if (touch) addEventListener('touchmove', this.mvTouchMove, { passive: false });
   }
 
   private goLive() {
     const m = this.mv;
     if (!m || m.live) return;
     m.live = true;
+    m.bare = this.bare();
     if (m.touch) {
       this.rig.release(m.pid);
-      navigator.vibrate?.(12);
+      haptic('pickup');
     }
     try {
       this.opts.canvas.setPointerCapture(m.pid);
     } catch {
       /* the pointer may already be up */
     }
+    clearTimeout(this.previewTimer);
+    this.lift.ids = new Set(m.group.map((g) => g.id));
+    this.lift.target = 1;
     this.setHover(null);
     this.opts.canvas.style.cursor = 'grabbing';
+    getSelection()?.removeAllRanges();
     this.emitDrag('start');
+    // the place is already under the finger: show the land it would get right where it is
+    this.dragAt(m.last.x, m.last.y);
   }
 
   private emitDrag(phase: PlaceDrag['phase']) {
@@ -1930,45 +2047,117 @@ export class World {
     if (m) this.emit('placeDrag', { id: m.id, phase, ok: m.ok, ground: m.at ? { ...m.at } : null });
   }
 
+  private mvTouchMove = (e: TouchEvent) => {
+    if (this.mv && e.cancelable) e.preventDefault();
+  };
+
   private mvMove = (e: PointerEvent) => {
     const m = this.mv;
     if (!m || e.pointerId !== m.pid) return;
+    m.last = { x: e.clientX, y: e.clientY };
     if (!m.live) {
       const d = Math.hypot(e.clientX - m.x0, e.clientY - m.y0);
       if (m.touch) {
-        if (d > 8) this.endDrag(); // it was a pan
+        if (d > 10) this.endDrag(); // it was a pan
         return;
       }
       if (d <= 5) return;
       this.goLive();
+      return;
     }
     e.preventDefault();
-    const p0 = this.groundAt(e.clientX, e.clientY);
-    if (!p0) return;
+    this.dragAt(e.clientX, e.clientY);
+  };
+
+  /** Moves the dragged group under a screen point, previewing the island or terrace it would get there. */
+  private dragAt(cx: number, cy: number) {
+    const m = this.mv;
+    if (!m?.live) return;
+    const p0 = this.groundAt(cx, cy);
+    if (!p0) {
+      m.ok = false;
+      this.emitDrag('move');
+      return;
+    }
     const g = { x: p0.x + m.grab.x, z: p0.z + m.grab.z };
     m.at = g;
-    // an area may also go onto real land still under the sea (its land grows there); everything else needs dry land
-    const rel = this.terrain.relAt(g.x, g.z);
-    m.ok = this.placed.get(m.id)?.e.kind === 'area' ? Math.max(rel, this.terrain.land.height(g.x, g.z)) > 0.5 : rel > 0.5;
+    // FREE-PLACEMENT: anywhere on the map (core's rule); only off the map is refused
+    m.ok = inBounds(this.dropHalf, g.x, g.z);
+    const pv = m.ok ? this.previewFor(m, g) : null;
+    const mode = !m.ok ? 'off' : pv ? (pv.mode === 'island' ? 'island' : 'terrace') : 'none';
+    if (mode !== m.mode) {
+      if (m.mode !== 'none' || mode !== 'terrace') haptic(mode === 'off' ? 'invalid' : 'snap');
+      m.mode = mode;
+    }
+    this.terrain.setPreview(pv);
     this.dragGroupTo(m, g.x, g.z);
     this.emitDrag('move');
-  };
+  }
+
+  /** The island (in the sea) or terrace (on land) the dragged thing would get at g. */
+  private previewFor(m: NonNullable<World['mv']>, g: { x: number; z: number }): LandPreview | null {
+    const dx = g.x - m.from.x, dz = g.z - m.from.z;
+    const items: LandItem[] = m.group.map((q) => {
+      const e = this.placed.get(q.id)!.e;
+      return { id: q.id, kind: e.kind, parent: e.parent, x: q.x + dx, z: q.z + dz, foot: this.footOf(q.id) };
+    });
+    const isl = deriveIslands(items, m.bare ?? this.bare()).find((s) => Math.hypot(s.x - g.x, s.z - g.z) < 1);
+    if (isl) return { mode: 'island', ...isl };
+    const r = this.riding.find((q) => q.owner === m.id && q.flat);
+    if (!r?.flat) return null;
+    const k = this.groups.get(m.id)?.k ?? 1;
+    return { mode: 'terrace', ...this.terrain.terrace(g.x, g.z, r.flat.r * k, (r.flat.b0 ?? r.flat.blend) * k) };
+  }
+
+  /** Auto-pan: a dragged place near a screen edge slides the map that way (per frame). */
+  private edgePan(dt: number) {
+    const m = this.mv;
+    if (!m?.live) return;
+    const r = this.opts.canvas.getBoundingClientRect();
+    const E = this.phone ? 44 : 36, top = this.phone ? 116 : 0;
+    const x = m.last.x - r.left, y = m.last.y - r.top;
+    const ax = x < E ? -(E - x) / E : x > r.width - E ? (x - (r.width - E)) / E : 0;
+    const ay = y < top + E ? -(top + E - y) / E : y > r.height - E ? (y - (r.height - E)) / E : 0;
+    if (!ax && !ay) return;
+    const s = (dt / 16) * 9;
+    this.rig.panScreen(Math.max(-1, Math.min(1, ax)) * s, Math.max(-1, Math.min(1, ay)) * s);
+    this.rig.camera.updateMatrixWorld();
+    this.dragAt(m.last.x, m.last.y);
+  }
 
   private mvUp = (e: PointerEvent) => {
     const m = this.mv;
     if (!m || e.pointerId !== m.pid) return;
     if (!m.live) return this.endDrag();
-    // a click right after the drop must not act on what is under it
-    const swallow = (c: MouseEvent) => c.stopPropagation();
-    addEventListener('click', swallow, { capture: true, once: true });
+    // a click right after the drop must not act on what is under it (the haptic switch's own click is not it)
+    const swallow = (c: MouseEvent) => {
+      if (isHapticEvent(c)) return;
+      c.stopPropagation();
+      removeEventListener('click', swallow, true);
+    };
+    addEventListener('click', swallow, { capture: true });
     setTimeout(() => removeEventListener('click', swallow, true), 0);
     if (m.at && m.ok) {
-      // back to where it was, then a full move (pads, pins, trees, land) to the drop spot; the UI saves it
+      haptic('drop');
+      // back to where it was, then a full move (pads, pins, trees, land) to the drop spot; the UI saves it.
+      // The island or terrace it gets is the one the preview showed: no second rise.
       this.dragGroupTo(m, m.from.x, m.from.z);
       const ix = this.terrain.index;
       const dx = m.at.x - m.from.x, dz = m.at.z - m.from.z;
-      for (const g of m.group) this.moveEntity(g.id, ix.origin.lat - (g.z + dz) / ix.mPerDegLat, ix.origin.lon + (g.x + dx) / ix.mPerDegLon);
-    } else this.dragGroupTo(m, m.from.x, m.from.z);
+      this.landInstant = true;
+      try {
+        for (const g of m.group) this.moveEntity(g.id, ix.origin.lat - (g.z + dz) / ix.mPerDegLat, ix.origin.lon + (g.x + dx) / ix.mPerDegLon);
+      } finally {
+        this.landInstant = false;
+      }
+      // the baked land replaces the preview within a few frames
+      this.previewTimer = window.setTimeout(() => !this.mv?.live && this.terrain.setPreview(null), 320);
+    } else {
+      haptic('invalid');
+      this.terrain.setPreview(null);
+      this.dragGroupTo(m, m.from.x, m.from.z);
+    }
+    this.lift.target = 0;
     this.emitDrag('end');
     this.endDrag();
   };
@@ -1985,20 +2174,32 @@ export class World {
     this.cancelPlaceDrag();
   };
   private mvCtx = (e: MouseEvent) => {
+    // iOS/Android long-press menus never show over a held place
+    if (this.mv?.touch) e.preventDefault();
     if (!this.mv?.live) return;
     e.preventDefault();
-    this.cancelPlaceDrag();
+    if (!this.mv.touch) this.cancelPlaceDrag();
   };
   private mvDown = (e: PointerEvent) => {
-    if (this.mv?.live && e.button === 2) this.cancelPlaceDrag();
+    const m = this.mv;
+    if (!m) return;
+    // a second finger: a pinch, not a move (before the lift it just cancels the pickup)
+    if (e.pointerType === 'touch' && e.pointerId !== m.pid) {
+      if (m.live) this.cancelPlaceDrag();
+      else this.endDrag();
+      return;
+    }
+    if (m.live && e.button === 2) this.cancelPlaceDrag();
   };
 
-  /** Esc / right click: the place goes back. */
+  /** Esc / right click / a second finger: the place goes back. */
   cancelPlaceDrag() {
     const m = this.mv;
     if (!m) return;
     if (m.live) {
+      this.terrain.setPreview(null);
       this.dragGroupTo(m, m.from.x, m.from.z);
+      this.lift.target = 0;
       this.emitDrag('cancel');
     }
     this.endDrag();
@@ -2026,6 +2227,7 @@ export class World {
     removeEventListener('keydown', this.mvKey, true);
     removeEventListener('contextmenu', this.mvCtx, true);
     removeEventListener('pointerdown', this.mvDown, true);
+    removeEventListener('touchmove', this.mvTouchMove);
   }
 
   /** Live preview while dragging: the place's models, label and arcs follow (pads, pins, trees wait for the drop). */
@@ -2048,10 +2250,8 @@ export class World {
       g.z += dz;
     }
     this.shiftExtras(id, dx, dz, false);
-    this.updateRiding(performance.now(), true);
-    const p2 = this.placed.get(id)!;
-    const [lx, lz] = p2.e.kind !== 'place' && p2.e.labelAt ? this.toXZ(p2.e.labelAt.lat, p2.e.labelAt.lon) : [0, 0];
-    const lab = p2.e.kind !== 'place' && p2.e.labelAt ? { x: lx + x - this.mvOrigin(id).x, z: lz + z - this.mvOrigin(id).z } : { x, z };
+    const [lx, lz] = p.e.kind !== 'place' && p.e.labelAt ? this.toXZ(p.e.labelAt.lat, p.e.labelAt.lon) : [0, 0];
+    const lab = p.e.kind !== 'place' && p.e.labelAt ? { x: lx + x - this.mvOrigin(id).x, z: lz + z - this.mvOrigin(id).z } : { x, z };
     this.labels.moveTo(id, lab.x, lab.z, this.terrain.groundY(lab.x, lab.z));
   }
 
@@ -2061,16 +2261,17 @@ export class World {
     return g ?? { x: this.placed.get(id)!.x, z: this.placed.get(id)!.z };
   }
 
-  /** Live preview of a drag: the pressed entity and everything in it move by the same offset. */
+  /** Live preview of a drag: the pressed entity and everything in it move by the same offset (one ground pass). */
   private dragGroupTo(m: NonNullable<World['mv']>, x: number, z: number) {
     const dx = x - m.from.x, dz = z - m.from.z;
     for (const g of m.group) this.dragEntityTo(g.id, g.x + dx, g.z + dz);
+    this.updateRiding(performance.now(), true);
     this.rebuildSoftArcs();
   }
 
-  /** A press on a sheet's name drags its place too (the sheet carries the place's name). */
+  /** A press on a sheet's name drags its place too (the sheet carries the place's name); touch: press and hold. */
   pressPlaceFromUI(id: string, e: PointerEvent) {
-    if (e.pointerType === 'touch' || e.button !== 0 || !this.canDrag(id)) return;
+    if ((e.pointerType !== 'touch' && e.button !== 0) || !this.canDrag(id)) return;
     this.pressPlace(id, e);
   }
 
