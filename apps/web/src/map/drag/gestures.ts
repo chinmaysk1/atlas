@@ -60,31 +60,46 @@ export function installZoomGestures(root: HTMLElement, getTarget: () => ZoomTarg
   };
   const onGesture = (e: Event) => e.preventDefault();
 
-  // two-finger touch pinch that starts on the overlay (labels, sheets): forward both fingers to the map
-  const touches = new Map<number, PointerEvent>();
-  let forwarding = false;
+  // Two-finger touch pinch: every finger on the screen counts, wherever it landed. Fingers on the canvas reach
+  // the camera by themselves; fingers on the overlay (labels, sheets, panels) are forwarded once a second
+  // finger is down, so a pinch with one finger on the map and one on a label still zooms the map.
+  const touches = new Map<number, { e: PointerEvent; onCanvas: boolean; forwarded: boolean }>();
   const onDown = (e: PointerEvent) => {
     if (e.pointerType !== 'touch') return;
     const t = getTarget();
-    if (!t || e.target === t.canvas || (e.target as Element).closest?.(PANEL_SELECTOR)) return;
-    touches.set(e.pointerId, e);
-    if (touches.size === 2 && !forwarding) {
-      forwarding = true;
-      for (const p of touches.values()) t.forwardPointer('down', p);
+    if (!t) return;
+    touches.set(e.pointerId, { e, onCanvas: e.target === t.canvas, forwarded: false });
+    if (touches.size < 2) return;
+    for (const f of touches.values()) {
+      if (f.onCanvas || f.forwarded) continue;
+      f.forwarded = true;
+      t.forwardPointer('down', f.e);
     }
-    if (forwarding) e.preventDefault();
+    if (touches.get(e.pointerId)?.forwarded) e.preventDefault();
   };
   const onMove = (e: PointerEvent) => {
-    if (!forwarding || !touches.has(e.pointerId)) return;
-    touches.set(e.pointerId, e);
+    const f = touches.get(e.pointerId);
+    if (!f) return;
+    f.e = e;
+    if (!f.forwarded) return;
     e.preventDefault();
+    e.stopPropagation(); // a forwarded finger is the map's now (no sheet drag, no label hover)
     getTarget()?.forwardPointer('move', e);
   };
   const onUp = (e: PointerEvent) => {
-    if (!touches.delete(e.pointerId)) return;
-    if (forwarding) getTarget()?.forwardPointer('up', e);
-    if (!touches.size) forwarding = false;
+    const f = touches.get(e.pointerId);
+    if (!f) return;
+    touches.delete(e.pointerId);
+    if (f.forwarded) getTarget()?.forwardPointer('up', e);
   };
+  // iOS: never let a pinch (or a double tap) zoom the page itself, wherever it starts
+  const onDocGesture = (e: Event) => e.preventDefault();
+  const onDocTouchMove = (e: TouchEvent) => {
+    if (e.touches.length > 1) e.preventDefault();
+  };
+  document.addEventListener('gesturestart', onDocGesture, { passive: false });
+  document.addEventListener('gesturechange', onDocGesture, { passive: false });
+  document.addEventListener('touchmove', onDocTouchMove, { passive: false });
 
   root.addEventListener('wheel', onWheel, { passive: false, capture: true });
   addEventListener('wheel', onWinWheel, { passive: false });
@@ -101,5 +116,8 @@ export function installZoomGestures(root: HTMLElement, getTarget: () => ZoomTarg
     root.removeEventListener('pointermove', onMove, { capture: true });
     root.removeEventListener('pointerup', onUp, { capture: true });
     root.removeEventListener('pointercancel', onUp, { capture: true });
+    document.removeEventListener('gesturestart', onDocGesture);
+    document.removeEventListener('gesturechange', onDocGesture);
+    document.removeEventListener('touchmove', onDocTouchMove);
   };
 }

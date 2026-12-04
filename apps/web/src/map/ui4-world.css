@@ -1,8 +1,17 @@
 /* UI round 4, world agent: arcs, drag-to-link chips, drag-move, gestures. Kept apart from map.css for easy merges. */
 
-/* the page itself never pinch-zooms (the map takes every zoom gesture) */
-html:has(.map) {
+/* the page itself never pinch-zooms or double-tap-zooms (the map takes every zoom gesture). Set on every
+   element, not just html: a scrolling panel starts its own touch-action scope, and with the default
+   (auto) there a pinch over a list zoomed the whole page on iPhone. */
+html:has(.map),
+html:has(.map) * {
   touch-action: pan-x pan-y;
+}
+/* iOS zooms the page when a text field under 16px gets focus: keep fields at 16px on touch screens */
+@media (pointer: coarse) {
+  :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), textarea, select) {
+    font-size: max(16px, 1em) !important;
+  }
 }
 .map .labels .lbl {
   touch-action: none;

@@ -146,7 +146,8 @@ export class CameraRig {
 
   /** Pointer events forwarded from the overlay (a two-finger pinch that started on a label or sheet). */
   forwardPointer(phase: 'down' | 'move' | 'up', e: PointerEvent) {
-    if (phase === 'down') this.down(e);
+    // no pointer capture: the overlay keeps the finger's events and forwards each move once
+    if (phase === 'down') this.down(e, false);
     else if (phase === 'move') this.move(e);
     else this.up(e);
   }
@@ -166,14 +167,16 @@ export class CameraRig {
     return this.ray.ray.intersectPlane(this.plane, p) ? p : null;
   }
 
-  private down = (e: PointerEvent) => {
+  private down = (e: PointerEvent, capture = true) => {
     if (!this.enabled) return;
+    if (this.pointers.has(e.pointerId)) return;
     if (this.pointers.size === 0 && this.claim?.(e)) return;
-    try {
-      this.el.setPointerCapture(e.pointerId);
-    } catch {
-      /* forwarded or synthetic pointer */
-    }
+    if (capture)
+      try {
+        this.el.setPointerCapture(e.pointerId);
+      } catch {
+        /* synthetic pointer */
+      }
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType, button: e.button });
     this.input();
     this.vel.set(0, 0);
@@ -308,17 +311,24 @@ export class CameraRig {
     }
   };
 
+  private gesture0: { dist: number; az: number } | null = null;
   private gesture = (e: Event & { scale?: number; rotation?: number }) => {
-    // Safari trackpad pinch / rotate
+    // Safari TRACKPAD pinch / rotate (macOS). iOS also sends these during a two-finger TOUCH pinch, which the
+    // pointer handlers already drive: ignore them while fingers are down, or they fight the pinch (an old
+    // shared start state made the camera jump all the way in).
     e.preventDefault();
-    if (e.type === 'gesturestart') {
-      this.pinch0 = { d: 1, a: 0, mx: 0, my: 0, dist: this.dist, az: this.az, polar: this.polar, y0: 0 };
+    if (this.pointers.size > 0 || !this.enabled) {
+      this.gesture0 = null;
       return;
     }
-    if (!this.pinch0 || !e.scale) return;
+    if (e.type === 'gesturestart') {
+      this.gesture0 = { dist: this.dist, az: this.az };
+      return;
+    }
+    if (!this.gesture0 || !e.scale) return;
     this.input();
-    this.dist = clamp(this.pinch0.dist / e.scale, this.minDist, this.maxDist);
-    this.az = this.pinch0.az - THREE.MathUtils.degToRad(e.rotation ?? 0);
+    this.dist = clamp(this.gesture0.dist / e.scale, this.minDist, this.maxDist);
+    this.az = this.gesture0.az - THREE.MathUtils.degToRad(e.rotation ?? 0);
   };
 
   private dbl = (e: MouseEvent) => {

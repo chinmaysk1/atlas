@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 
 // ATLAS_E2E_PORT / ATLAS_E2E_PG_PORT / ATLAS_E2E_DATA let a second stack run beside the default one.
 const port = process.env.ATLAS_E2E_PORT ?? '4173';
@@ -38,5 +38,11 @@ export default defineConfig({
     { name: 'phone', testIgnore: /gate\.spec/, use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true } },
     // the P2 gate opens its own desktop and phone contexts side by side
     { name: 'gate', testMatch: /gate\.spec/ },
+    // the user's iPhone (home-screen web app): Chromium with iPhone emulation, real touch input through CDP
+    {
+      name: 'iphone',
+      testMatch: /iphone\.spec/,
+      use: { ...devices['iPhone 13'], browserName: 'chromium', defaultBrowserType: 'chromium' },
+    },
   ],
 });
