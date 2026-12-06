@@ -4,7 +4,7 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { Context } from 'hono';
 import { join } from 'node:path';
-import type { Services } from '@atlas/core';
+import type { Services, TokenPrincipal } from '@atlas/core';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { lockedFor, LIMITS, recordFailure } from '../throttle';
@@ -12,7 +12,14 @@ import { createMcpServer } from './tools';
 
 const MAX_BODY = 30 * 1024 * 1024; // a base64 glb + preview
 
-export function mcpHandler(deps: { db: Db; svc: Services; config: Config; clientIp: (c: Context) => string }) {
+export function mcpHandler(deps: {
+  db: Db;
+  svc: Services;
+  config: Config;
+  clientIp: (c: Context) => string;
+  /** Short-lived tokens that are not in the tokens table (AI mode runs). */
+  extraAuth?: (raw: string) => TokenPrincipal | null;
+}) {
   const { db, svc, config, clientIp } = deps;
   const assetsDir = join(config.dataDir, 'assets');
   return async (c: Context) => {
@@ -27,7 +34,7 @@ export function mcpHandler(deps: { db: Db; svc: Services; config: Config; client
       return c.json({ error: 'locked', retryAfter: wait }, 429);
     }
     const given = /^Bearer\s+(\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1];
-    const who = given ? await svc.tokens.authenticate(given) : null;
+    const who = given ? (deps.extraAuth?.(given) ?? (await svc.tokens.authenticate(given))) : null;
     if (!who) {
       if (given) await recordFailure(db, key, LIMITS.mcp); // only real wrong tokens count, not a missing header
       c.header('WWW-Authenticate', 'Bearer realm="atlas"');

@@ -18,6 +18,8 @@ import { createExtractor } from './files/extract';
 import { tokenRoutes } from './routes/tokens';
 import { importRoutes } from './routes/imports';
 import { mcpHandler } from './mcp/http';
+import { AskHub } from './ask/hub';
+import { askRoutes } from './routes/ask';
 import { errorHandler, type Guards } from './routes/register';
 import type { Env } from './types';
 
@@ -37,6 +39,11 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
   const svc = services ?? createServices(db, undefined, { dataDir: config.dataDir });
   svc.ctx.dataDir ??= config.dataDir;
   const extractor = createExtractor(svc, config.dataDir, (msg, err) => console.error(`[atlas] ${msg}`, err ?? ''));
+  const ask = new AskHub({
+    runnerUrl: config.askRunnerUrl ?? null,
+    secret: config.askSecret ?? null,
+    idleMs: (config.askIdleMinutes ?? 120) * 60_000,
+  });
   const app = new Hono<Env>();
   const cookieName = config.cookieSecure ? '__Host-atlas' : 'atlas';
   const limiter = new RateLimiter(config.rateLimitPerMinute);
@@ -270,18 +277,20 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
   accountRoutes(api, guards, db, config, cookieName);
   tokenRoutes(api, guards, svc, config);
   importRoutes(api, guards, svc, db, clientIp);
+  askRoutes(api, guards, ask);
 
   api.onError(errorHandler);
   api.notFound((c) => c.json({ error: 'not_found' }, 404));
   app.route('/api', api);
 
   // The MCP endpoint: Bearer tokens only (never the session cookie), no CSRF, no CSP needed (not a page).
-  app.all('/mcp', mcpHandler({ db, svc, config, clientIp }));
+  // AI mode's run tokens (memory only) are checked before the stored ones.
+  app.all('/mcp', mcpHandler({ db, svc, config, clientIp, extraAuth: (raw) => ask.authenticate(raw) }));
   // The describe job's file download: Bearer token, the same one it uses for MCP.
   app.get('/agent-files/:id', agentFileRoute({ db, svc, config, clientIp }));
 
   if (config.webDist) app.get('*', staticHandler(config.webDist));
-  return Object.assign(app, { extractor });
+  return Object.assign(app, { extractor, ask });
 }
 
 function tooMany(c: Context, seconds: number) {

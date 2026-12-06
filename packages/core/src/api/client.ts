@@ -5,6 +5,10 @@ import type { z } from 'zod';
 import {
   routes,
   sseEvent,
+  askEvent,
+  type AskEvent,
+  type AskSendInput,
+  type AskSendResult,
   type Activity,
   type Attachment,
   type AttachmentResult,
@@ -181,6 +185,73 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     } catch (err) {
       throw new ApiError(0, 'network', err instanceof Error ? err.message : 'Network error');
     }
+  }
+
+  /** Opens an SSE stream and keeps it open (reconnects with backoff, resumes from the last seen id). */
+  function openStream(path: string, onData: (data: string) => void, o: SubscribeOptions): () => void {
+    let stopped = false;
+    let lastId = o.lastEventId;
+    let attempt = 0;
+    let opened = false;
+    let current: AbortController | null = null;
+
+    const run = async () => {
+      while (!stopped) {
+        const ac = new AbortController();
+        current = ac;
+        let idle: ReturnType<typeof setTimeout> | undefined;
+        const bump = () => {
+          clearTimeout(idle);
+          idle = setTimeout(() => ac.abort(), IDLE_MS);
+        };
+        let failure: unknown;
+        try {
+          const headers: Record<string, string> = { accept: 'text/event-stream', ...options.headers };
+          if (lastId !== undefined) headers['last-event-id'] = String(lastId);
+          const res = await fetchImpl(`${api}${path}`, { headers, credentials: 'same-origin', signal: ac.signal });
+          if (!res.ok || !res.body) throw new ApiError(res.status, `http_${res.status}`);
+          attempt = 0;
+          o.onOpen?.({ reconnected: opened });
+          opened = true;
+          bump();
+          const reader = res.body.getReader();
+          const dec = new TextDecoder();
+          const parser = createSseParser((m) => {
+            if (m.id !== undefined && /^\d+$/.test(m.id)) lastId = Number(m.id);
+            try {
+              onData(m.data);
+            } catch {
+              /* ignore a malformed message */
+            }
+          });
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bump();
+            parser.push(dec.decode(value, { stream: true }));
+          }
+        } catch (err) {
+          failure = err;
+          // 401: signed out; 404: an ask thread that is gone. Neither comes back by retrying.
+          if (err instanceof ApiError && (err.status === 401 || err.status === 404)) stopped = true;
+        } finally {
+          clearTimeout(idle);
+        }
+        if (stopped) {
+          if (failure instanceof ApiError && failure.status === 404) o.onClose?.(failure);
+          break;
+        }
+        o.onClose?.(failure);
+        if (o.reconnect === false) break;
+        attempt++;
+        await new Promise((r) => setTimeout(r, Math.min(10_000, 400 * 2 ** Math.min(attempt, 5))));
+      }
+    };
+    void run();
+    return () => {
+      stopped = true;
+      current?.abort();
+    };
   }
 
   async function call<K extends RouteName>(name: K, req: Partial<RouteRequest<K>> = {}): Promise<RouteResponse<K>> {
@@ -370,66 +441,27 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
      * seen event). Returns a function that closes it.
      */
     subscribe(onEvent: (e: SseEvent) => void, o: SubscribeOptions = {}): () => void {
-      let stopped = false;
-      let lastId = o.lastEventId;
-      let attempt = 0;
-      let opened = false;
-      let current: AbortController | null = null;
+      return openStream('/events', (data) => {
+        const ev = JSON.parse(data) as SseEvent;
+        onEvent(o.validate ? sseEvent.parse(ev) : ev);
+      }, o);
+    },
 
-      const run = async () => {
-        while (!stopped) {
-          const ac = new AbortController();
-          current = ac;
-          let idle: ReturnType<typeof setTimeout> | undefined;
-          const bump = () => {
-            clearTimeout(idle);
-            idle = setTimeout(() => ac.abort(), IDLE_MS);
-          };
-          let failure: unknown;
-          try {
-            const headers: Record<string, string> = { accept: 'text/event-stream', ...options.headers };
-            if (lastId !== undefined) headers['last-event-id'] = String(lastId);
-            const res = await fetchImpl(`${api}/events`, { headers, credentials: 'same-origin', signal: ac.signal });
-            if (!res.ok || !res.body) throw new ApiError(res.status, `http_${res.status}`);
-            attempt = 0;
-            o.onOpen?.({ reconnected: opened });
-            opened = true;
-            bump();
-            const reader = res.body.getReader();
-            const dec = new TextDecoder();
-            const parser = createSseParser((m) => {
-              if (m.id !== undefined && /^\d+$/.test(m.id)) lastId = Number(m.id);
-              try {
-                const ev = JSON.parse(m.data) as SseEvent;
-                onEvent(o.validate ? sseEvent.parse(ev) : ev);
-              } catch {
-                /* ignore a malformed message */
-              }
-            });
-            for (;;) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              bump();
-              parser.push(dec.decode(value, { stream: true }));
-            }
-          } catch (err) {
-            failure = err;
-            if (err instanceof ApiError && err.status === 401) stopped = true;
-          } finally {
-            clearTimeout(idle);
-          }
-          if (stopped) break;
-          o.onClose?.(failure);
-          if (o.reconnect === false) break;
-          attempt++;
-          await new Promise((r) => setTimeout(r, Math.min(10_000, 400 * 2 ** Math.min(attempt, 5))));
-        }
-      };
-      void run();
-      return () => {
-        stopped = true;
-        current?.abort();
-      };
+    /** AI mode: asks a question (a new thread, or a follow-up with `threadId`). The answer arrives on `askSubscribe`. */
+    askSend: (body: AskSendInput): Promise<AskSendResult> => call('askSend', { body }),
+    /** Stops the answer being written; the thread stays. */
+    askCancel: (threadId: string) => call('askCancel', { params: { id: threadId } }),
+    /** Ends the thread (AI mode closed). */
+    askEnd: (threadId: string) => call('askEnd', { params: { id: threadId } }),
+    /**
+     * The thread's live stream: a `snapshot` first, then changes; reconnects and resumes like `subscribe`.
+     * A 404 (the thread expired or was ended) stops it and calls `onClose` with that ApiError.
+     */
+    askSubscribe(threadId: string, onEvent: (e: AskEvent) => void, o: SubscribeOptions = {}): () => void {
+      return openStream(`/ask/${encodeURIComponent(threadId)}/stream`, (data) => {
+        const ev = JSON.parse(data) as AskEvent;
+        onEvent(o.validate ? askEvent.parse(ev) : ev);
+      }, o);
     },
   };
   return client;

@@ -962,6 +962,120 @@ export type SseEventType = SseEvent['type'];
 /** Events a service emits (the bus fills in seq, at and actor). */
 export type NewSseEvent = SseEvent extends infer E ? (E extends unknown ? Omit<E, 'seq' | 'at' | 'actor'> : never) : never;
 
+/* ------------------------------------------------------------------ AI mode (ask) */
+
+/** Which CLI answered: Claude Code (Sonnet) normally, Codex when Claude is at its usage limit. */
+export const askCli = z.enum(['claude', 'codex']);
+export type AskCli = z.infer<typeof askCli>;
+export const ASK_MESSAGE_MAX = 4000;
+export const askSendInput = z.object({
+  /** Leave out to start a new thread; follow-ups pass the thread id they got. */
+  threadId: uuid.optional(),
+  message: z.string().trim().min(1).max(ASK_MESSAGE_MAX),
+});
+export type AskSendInput = z.infer<typeof askSendInput>;
+export const askSendResult = z.object({ threadId: uuid, runId: uuid });
+export type AskSendResult = z.infer<typeof askSendResult>;
+
+/** One step the agent took (a tool call), with a plain label ("Searching", "Adding a place"). */
+export const askStep = z.object({ id: z.string(), tool: z.string(), label: z.string() });
+export type AskStep = z.infer<typeof askStep>;
+export const askMessage = z.object({
+  id: z.string(),
+  role: z.enum(['user', 'assistant']),
+  text: z.string(),
+  /** assistant only: who answered, and the steps it took. */
+  cli: askCli.optional(),
+  steps: z.array(askStep).optional(),
+  /** assistant only: still being written. */
+  pending: z.boolean().optional(),
+  /** assistant only: the run ended in an error (shown plainly in the chat). */
+  error: z.object({ kind: z.string(), message: z.string(), resetAt: isoDate.nullish() }).optional(),
+});
+export type AskMessage = z.infer<typeof askMessage>;
+
+const askBase = { seq: z.number().int(), runId: z.string() };
+/**
+ * GET /api/ask/:id/stream (Server-Sent Events). The first event is `snapshot` (the whole thread so far, the
+ * open answer included); after that only changes. `Last-Event-ID` resumes; a gap too old to replay gets a
+ * fresh snapshot.
+ */
+export const askEvent = z.discriminatedUnion('type', [
+  z.object({ seq: z.number().int(), type: z.literal('snapshot'), messages: z.array(askMessage), running: z.boolean() }),
+  /** A run started (the user's message is included so other tabs see it). */
+  z.object({ ...askBase, type: z.literal('start'), user: askMessage, answerId: z.string() }),
+  /** Which CLI is answering (sent again when it switches to Codex after a usage limit). */
+  z.object({ ...askBase, type: z.literal('cli'), cli: askCli, note: z.string().optional() }),
+  z.object({ ...askBase, type: z.literal('text'), delta: z.string() }),
+  /** A tool call started, or its label got more precise (same id). */
+  z.object({ ...askBase, type: z.literal('step'), step: askStep }),
+  z.object({ ...askBase, type: z.literal('done'), text: z.string(), cli: askCli }),
+  z.object({
+    ...askBase,
+    type: z.literal('error'),
+    /** limit (usage limit, `resetAt` when known), busy, cancelled, failed, unavailable */
+    kind: z.string(),
+    message: z.string(),
+    resetAt: isoDate.nullish(),
+  }),
+]);
+export type AskEvent = z.infer<typeof askEvent>;
+
+const ASK_LABELS: Record<string, string> = {
+  search: 'Searching',
+  get_node: 'Reading',
+  get_context: 'Reading',
+  get_links: 'Reading links',
+  list_tasks: 'Reading tasks',
+  get_activity: 'Reading activity',
+  list_suggestions: 'Reading suggestions',
+  get_world: 'Looking at the map',
+  find_sources: 'Reading sources',
+  read_attachment: 'Reading a file',
+  update_node: 'Editing',
+  move_node: 'Moving',
+  set_status: 'Updating a task',
+  link: 'Linking',
+  unlink: 'Unlinking',
+  merge_nodes: 'Merging',
+  delete_node: 'Deleting',
+  restore_node: 'Restoring',
+  purge_node: 'Deleting for good',
+  bulk_apply: 'Making changes',
+  propose: 'Suggesting',
+  withdraw_suggestion: 'Withdrawing a suggestion',
+  resolve_suggestion: 'Reviewing a suggestion',
+  set_summary: 'Writing a summary',
+};
+const KIND_WORD: Record<string, string> = {
+  area: 'an area',
+  district: 'a district',
+  place: 'a place',
+  project: 'a project',
+  task: 'a task',
+  note: 'a note',
+  idea: 'an idea',
+  someday: 'a someday idea',
+  decision: 'a decision',
+};
+
+/** A plain label for a tool call (`mcp__atlas__create_node` + its input → "Adding a place"). */
+export function askToolLabel(tool: string, input?: unknown): string {
+  const name = tool.replace(/^mcp__atlas__/, '');
+  const args = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  if (name === 'create_node') {
+    const kind = typeof args.kind === 'string' ? args.kind : null;
+    return kind && KIND_WORD[kind] ? `Adding ${KIND_WORD[kind]}` : 'Adding';
+  }
+  if (name === 'propose') {
+    const op = (args.op && typeof args.op === 'object' ? args.op : {}) as Record<string, unknown>;
+    const node = (op.node && typeof op.node === 'object' ? op.node : {}) as Record<string, unknown>;
+    const kind = typeof node.kind === 'string' ? node.kind : null;
+    return op.op === 'create_node' && kind && KIND_WORD[kind] ? `Suggesting ${KIND_WORD[kind]}` : 'Suggesting';
+  }
+  return ASK_LABELS[name] ?? 'Working';
+}
+
 /* ------------------------------------------------------------------ route registry */
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -1296,6 +1410,14 @@ export const routes = {
     res: z.object({ token: tokenInfo }),
   },
   mcpSetup: { method: 'GET', path: '/mcp/setup', auth: true, csrf: false, res: mcpSetup },
+
+  /* AI mode: a question goes to the user's Claude Code on the server; the answer streams on askStream */
+  askSend: { method: 'POST', path: '/ask', auth: true, csrf: true, body: askSendInput, res: askSendResult },
+  /** Stops the answer being written (kills the CLI); the thread stays for follow-ups. */
+  askCancel: { method: 'POST', path: '/ask/:id/cancel', auth: true, csrf: true, params: idParam, res: okResponse },
+  /** Ends the thread (closing AI mode): stops any answer and forgets the conversation. */
+  askEnd: { method: 'DELETE', path: '/ask/:id', auth: true, csrf: true, params: idParam, res: okResponse },
+  askStream: { method: 'GET', path: '/ask/:id/stream', auth: true, csrf: false, params: idParam, res: askEvent, stream: true },
 
   /* live + offline */
   events: { method: 'GET', path: '/events', auth: true, csrf: false, res: sseEvent, stream: true },
