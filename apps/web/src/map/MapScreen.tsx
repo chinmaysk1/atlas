@@ -5,6 +5,8 @@ import { engineEntity, engineLandmark, enginePin, toEngineData, toLatLon } from 
 import type { Accents, PaletteId, TapInfo, ZoomLevel } from '../world/types';
 import { World } from '../world/World';
 import { Icon } from './icons';
+import { Tap } from './HapticTap';
+import { levelTicker } from '../haptics';
 import { SearchBar, type Added } from './SearchBar';
 import { AreaPeek } from './AreaPeek';
 import { PinLinks, PinPreview } from './scene';
@@ -120,6 +122,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     worldRef.current = w;
     const offs = [
       w.on('zoomLevel', setLevel),
+      w.on('zoomLevel', levelTicker()),
       w.on('hover', setHover),
       w.on('select', (id) => {
         setSelected(id);
@@ -536,19 +539,19 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
       <LocationsPopover />
       <UndoBar />
       <div className="zoom">
-        <button className="glass compass" aria-label="Reset to north" title="Reset to north" onClick={() => worldRef.current?.resetNorth()}>
+        <Tap className="glass compass" aria-label="Reset to north" title="Reset to north" onClick={() => worldRef.current?.resetNorth()}>
           <span ref={compassRef} className="needle">
             <Icon.compass />
           </span>
-        </button>
+        </Tap>
         <div className="glass zpill">
-          <button aria-label="Zoom in" onClick={() => worldRef.current?.zoomIn()}>
+          <Tap aria-label="Zoom in" onClick={() => worldRef.current?.zoomIn()}>
             <Icon.plus />
-          </button>
+          </Tap>
           <hr />
-          <button aria-label="Zoom out" onClick={() => worldRef.current?.zoomOut()}>
+          <Tap aria-label="Zoom out" onClick={() => worldRef.current?.zoomOut()}>
             <Icon.minus />
-          </button>
+          </Tap>
         </div>
       </div>
       <SettingsButton
