@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getState, removeNode, renameNode, useStore } from '../store';
 import { CloseX } from './CloseX';
+import { Tap } from '../HapticTap';
 import { closeConfirm, closeMenu, endRename, openMenu, useOverlay } from './overlay';
 import { placeMenuAt } from '../ui6/actions';
 import { useLast, usePresence } from './presence';
@@ -44,7 +45,7 @@ function Menu() {
     <div ref={ref} className="ui4-menu glass-strong" role="menu" aria-label={m.title ?? 'Actions'} data-state={pres.state} onContextMenu={(e) => e.preventDefault()}>
       {m.title && <div className="ui4-menu-h">{m.title}</div>}
       {m.items.map((it) => (
-        <button
+        <Tap
           key={it.label}
           role="menuitem"
           className={it.danger ? 'danger' : ''}
@@ -55,7 +56,7 @@ function Menu() {
         >
           <span className="ic">{it.icon}</span>
           {it.label}
-        </button>
+        </Tap>
       ))}
     </div>
   );
@@ -141,9 +142,9 @@ function RenameBox({ rename }: { rename: { id: string; anchor: () => DOMRect | n
         spellCheck={false}
         enterKeyHint="done"
       />
-      <button type="submit" className="btn pri sm" onMouseDown={(e) => (e.preventDefault(), save())}>
+      <Tap type="submit" className="btn pri sm" onMouseDown={(e) => e.preventDefault()}>
         Save
-      </button>
+      </Tap>
       <CloseX label="Cancel rename" onClick={cancel} />
     </form>
   );
@@ -179,10 +180,10 @@ function Confirm() {
           This {kind} has {parts.join(' and ')}. They go with it. You can undo this right after.
         </p>
         <div className="ui4-confirm-bar">
-          <button className="btn" onClick={closeConfirm}>
+          <Tap className="btn" onClick={closeConfirm}>
             Cancel
-          </button>
-          <button
+          </Tap>
+          <Tap
             ref={del}
             className="btn danger"
             onClick={() => {
@@ -191,7 +192,7 @@ function Confirm() {
             }}
           >
             Delete
-          </button>
+          </Tap>
         </div>
       </div>
     </div>

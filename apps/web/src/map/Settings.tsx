@@ -8,6 +8,7 @@ import { Icon } from './icons';
 import { CloseX } from './ui4/CloseX';
 import { Appearance } from './ui4/Appearance';
 import { hapticsEnabled, setHapticsEnabled } from '../haptics';
+import { Tap } from './HapticTap';
 
 
 const PRIMARY = ['#0a84ff', '#5e5ce6', '#30b0c7', '#ff375f', '#8e8e93'];
@@ -18,7 +19,7 @@ function Swatches({ value, list, onChange, label }: { value: string; list: strin
   return (
     <div className="sw-row" role="radiogroup" aria-label={label}>
       {list.map((c) => (
-        <button key={c} className={`sw-dot${c === value.toLowerCase() ? ' on' : ''}`} style={{ background: c }} role="radio" aria-checked={c === value.toLowerCase()} aria-label={c} onClick={() => onChange(c)} />
+        <Tap key={c} className={`sw-dot${c === value.toLowerCase() ? ' on' : ''}`} style={{ background: c }} role="radio" aria-checked={c === value.toLowerCase()} aria-label={c} onClick={() => onChange(c)} />
       ))}
       <label className={`sw-dot custom${custom ? ' on' : ''}`} style={custom ? { background: value } : undefined} title="Custom">
         <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label={`Custom ${label.toLowerCase()}`} />
@@ -198,6 +199,9 @@ function ImportRow({ open }: { open: boolean }) {
   );
 }
 
+/** `switch` isn't in React's attribute list. */
+const SWITCH = { switch: '' } as Record<string, string>;
+
 /** Haptics on this device (FREE-PLACEMENT phone feel): a switch, saved per device. */
 function HapticsRow() {
   const [on, setOn] = useState(hapticsEnabled);
@@ -207,9 +211,11 @@ function HapticsRow() {
         Haptics
         <small>Little taps when you pick up, drop, add or finish things (on phones)</small>
       </span>
+      {/* a real switch: on iPhone the finger's tap on this row ticks (only while turning haptics on) */}
       <input
         type="checkbox"
         role="switch"
+        {...(on ? {} : SWITCH)}
         checked={on}
         onChange={(e) => {
           setOn(e.target.checked);
@@ -274,9 +280,9 @@ export function SettingsButton(props: {
         <ImportRow open={open} />
         <Tokens open={open} />
       </div>
-      <button className="glass sq" aria-label="Settings" title="Settings" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Tap className="glass sq" aria-label="Settings" title="Settings" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Icon.gear />
-      </button>
+      </Tap>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import type { World } from '../world/World';
 import { safeRect } from './scene';
 import { createItem, createPlace, placeName, toast } from './store';
 import { CloseX } from './ui4/CloseX';
+import { Tap } from './HapticTap';
 import { useDraft } from './drafts';
 
 export type Quick =
@@ -133,24 +134,24 @@ export function QuickAdd({ q, world, phone, onClose, onMade, state = 'open' }: {
           {isItem && (
             <div className="seg mini two" role="tablist" aria-label="Kind">
               <span className="thumb" style={{ transform: `translateX(${kind === 'note' ? 0 : 100}%)` }} />
-              <button type="button" role="tab" aria-selected={kind === 'note'} onMouseDown={(e) => e.preventDefault()} onClick={() => setKind('note')}>
+              <Tap type="button" role="tab" aria-selected={kind === 'note'} onMouseDown={(e) => e.preventDefault()} onClick={() => setKind('note')}>
                 Note
-              </button>
-              <button type="button" role="tab" aria-selected={kind === 'task'} onMouseDown={(e) => e.preventDefault()} onClick={() => setKind('task')}>
+              </Tap>
+              <Tap type="button" role="tab" aria-selected={kind === 'task'} onMouseDown={(e) => e.preventDefault()} onClick={() => setKind('task')}>
                 Task
-              </button>
+              </Tap>
             </div>
           )}
         </div>
         {(busy || err) && <p className={`qa-s${err ? ' err' : ''}`}>{err || 'Making room…'}</p>}
         {/* PHONE PASS: a visible Save (never keyboard-only) and Cancel */}
         <div className="qa-bar">
-          <button type="button" className="qa-cancel" onMouseDown={(e) => e.preventDefault()} onClick={cancel}>
+          <Tap type="button" className="qa-cancel" onMouseDown={(e) => e.preventDefault()} onClick={cancel}>
             Cancel
-          </button>
-          <button type="submit" className="qa-save" disabled={!text.trim() || busy} onMouseDown={(e) => e.preventDefault()}>
+          </Tap>
+          <Tap type="submit" className="qa-save" disabled={!text.trim() || busy} onMouseDown={(e) => e.preventDefault()}>
             {isItem ? 'Save' : q.mode === 'area' ? 'Make area' : 'Make place'}
-          </button>
+          </Tap>
         </div>
       </form>
     </>

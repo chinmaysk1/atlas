@@ -2,6 +2,7 @@
 // the agent took and a "Codex" tag when Codex answered), a working status with Stop, and the follow-up box.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import { Md } from '../md';
+import { Tap } from '../HapticTap';
 import { clearAskError, sendAsk, stopAsk, useAsk, type AskMsg } from './store';
 
 const P = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
@@ -213,13 +214,13 @@ export function AskPanel() {
           spellCheck
         />
         {a.running ? (
-          <button type="button" className="ask-btn stop" aria-label="Stop the answer" title="Stop" onClick={stopAsk}>
+          <Tap type="button" className="ask-btn stop" aria-label="Stop the answer" title="Stop" onClick={stopAsk}>
             <AskIcon.stop />
-          </button>
+          </Tap>
         ) : (
-          <button type="submit" className="ask-btn send" aria-label="Send" title="Send (Enter)" disabled={!text.trim() || busy}>
+          <Tap type="submit" className="ask-btn send" aria-label="Send" title="Send (Enter)" disabled={!text.trim() || busy}>
             <AskIcon.send />
-          </button>
+          </Tap>
         )}
       </form>
     </div>

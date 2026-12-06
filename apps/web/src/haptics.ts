@@ -1,8 +1,17 @@
-// Haptics for the phone (the main way Atlas is used). navigator.vibrate does nothing on iPhone Safari,
-// so on iOS 18+ we use the system switch: a hidden <input type="checkbox" switch> inside a <label>;
-// clicking the label toggles the switch and iOS plays its haptic tick. Android (and anything else with
-// navigator.vibrate) gets a short vibration. Off in Settings ("Haptics"), and off by default when the
-// device asks for reduced motion. Every call is logged on window.__atlasHaptics (tests read it).
+// Haptics for the phone (the main way Atlas is used).
+//
+// iPhone: Safari has no vibration API. The only haptic a web page gets is the system switch's tick, and iOS
+// plays it ONLY when the user's own tap toggles an <input type="checkbox" switch> (directly or through its
+// <label>). A switch clicked from code (input.click(), label.click(), in a tap handler or not) stays silent:
+// tested on the user's iPhone. So every tappable control that should tick carries a hidden switch inside a
+// <label> that covers its tap target (map/HapticTap.tsx: <Tap> and <Hx>); the finger's tap toggles it.
+// Code-driven moments (a press-and-hold pickup, a drop after a drag, a pinch crossing a zoom level) cannot
+// tick on iPhone: a platform limit, left silent on purpose.
+//
+// Android (and anything else with navigator.vibrate): haptic() vibrates. On by default (Reduce Motion
+// doesn't turn it off: haptics are not motion); Settings → Haptics turns it off, which also removes every
+// hidden switch. Every haptic() call is logged on window.__atlasHaptics (tests read it).
+import { useSyncExternalStore } from 'react';
 
 export type HapticPattern = 'pickup' | 'drop' | 'snap' | 'invalid' | 'success' | 'select';
 
@@ -15,36 +24,30 @@ const VIBRATE: Record<HapticPattern, number | number[]> = {
   success: [10, 50, 16],
   select: 8,
 };
-/** iOS: ticks (ms after the call) of the system switch haptic. */
-const TICKS: Record<HapticPattern, number[]> = {
-  pickup: [0],
-  drop: [0],
-  snap: [0],
-  invalid: [0, 110],
-  success: [0, 130],
-  select: [0],
-};
 
 const KEY = 'atlas.haptics';
-let el: HTMLLabelElement | null = null;
 
 declare global {
   interface Window {
     __atlasHaptics?: { pattern: HapticPattern; at: number }[];
+    /** How many hidden switches a tap has toggled (tests read it). */
+    __atlasHx?: number;
   }
 }
 
-/** Whether haptics are on (Settings), default on unless the device asks for reduced motion. */
+const subs = new Set<() => void>();
+let cached: boolean | null = null;
+
+/** Whether haptics are on (Settings). Default on. */
 export function hapticsEnabled(): boolean {
+  if (cached !== null) return cached;
   let v: string | null = null;
   try {
     v = localStorage.getItem(KEY);
   } catch {
     /* storage blocked: use the default */
   }
-  if (v === '1') return true;
-  if (v === '0') return false;
-  return !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return (cached = v !== '0');
 }
 
 export function setHapticsEnabled(on: boolean) {
@@ -53,50 +56,67 @@ export function setHapticsEnabled(on: boolean) {
   } catch {
     /* storage blocked: lasts for this visit only */
   }
+  cached = on;
+  subs.forEach((f) => f());
   if (on) haptic('select');
 }
 
-/** True for the hidden switch's own click (global click handlers ignore it). */
-export function isHapticEvent(e: Event): boolean {
-  return !!(e.target as Element | null)?.closest?.('[data-haptic]');
+/** React: whether haptics are on (re-renders when Settings changes it). */
+export function useHapticsOn(): boolean {
+  return useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    hapticsEnabled,
+    () => true,
+  );
 }
 
-function iosSwitch(): HTMLLabelElement {
-  if (el && el.isConnected) return el;
-  el = document.createElement('label');
-  el.dataset.haptic = '';
-  el.setAttribute('aria-hidden', 'true');
-  el.style.cssText = 'position:fixed;left:-100px;top:0;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none;';
-  const input = document.createElement('input');
-  input.type = 'checkbox';
-  input.setAttribute('switch', '');
-  input.tabIndex = -1;
-  el.append(input);
-  document.body.append(el);
-  return el;
-}
-
-const editing = () => {
-  const a = document.activeElement as HTMLElement | null;
-  return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable);
-};
-
-/** Plays a named haptic (no-op where the device has none, or when turned off). */
+/** Plays a named haptic where the device lets code do it (Android). No-op on iPhone and when turned off. */
 export function haptic(pattern: HapticPattern) {
   if (typeof window === 'undefined' || !hapticsEnabled()) return;
   (window.__atlasHaptics ??= []).push({ pattern, at: Math.round(performance.now()) });
-  if (typeof navigator.vibrate === 'function') {
-    try {
-      if (navigator.vibrate(VIBRATE[pattern])) return;
-    } catch {
-      /* fall through to the iOS switch */
-    }
+  if (typeof navigator.vibrate !== 'function') return; // iPhone: only a real tap on a switch can tick
+  try {
+    navigator.vibrate(VIBRATE[pattern]);
+  } catch {
+    /* not allowed right now (no user activation yet) */
   }
-  // iOS: clicking a label would move focus out of a text field (and close the keyboard): skip then
-  if (editing()) return;
-  const sw = iosSwitch();
-  for (const ms of TICKS[pattern]) {
-    if (ms === 0) sw.click();
-    else setTimeout(() => sw.click(), ms);
-  }
+}
+
+/**
+ * The echo of a tap on a hidden switch: tapping a <label> makes the browser send a second click (and
+ * input/change) to the switch inside it. Only the first click is the user's action.
+ */
+export function isHapticEcho(e: Event): boolean {
+  const t = e.target as Element | null;
+  return !!t && t.nodeName === 'INPUT' && (t as HTMLElement).dataset?.hx !== undefined;
+}
+
+// The echo never reaches the app: stopped at the very start of its trip (window, capture phase), so every
+// button's onClick, outside-click check and document listener sees one click per tap. Stopping propagation
+// does not stop the switch toggling (that is its default action), so the haptic still plays.
+if (typeof window !== 'undefined') {
+  const stop = (e: Event) => {
+    if (!isHapticEcho(e)) return;
+    e.stopImmediatePropagation();
+    if (e.type === 'click') window.__atlasHx = (window.__atlasHx ?? 0) + 1;
+  };
+  for (const type of ['click', 'input', 'change']) window.addEventListener(type, stop, true);
+}
+
+/**
+ * A tick each time the zoom crosses a level (island, district, place, and back). Returns a listener for the
+ * world's zoomLevel event; the first level it hears is the start, not a crossing. On iPhone a pinch can't
+ * tick (it isn't a tap); the +/- buttons tick through their own hidden switches.
+ */
+export function levelTicker(): (level: string) => boolean {
+  let prev: string | null = null;
+  return (level) => {
+    const crossed = prev !== null && level !== prev;
+    prev = level;
+    if (crossed) haptic('select');
+    return crossed;
+  };
 }

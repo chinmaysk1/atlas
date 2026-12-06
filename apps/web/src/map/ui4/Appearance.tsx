@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IslandColors, UiTheme } from '@atlas/core/api';
 import { Icon } from '../icons';
+import { Tap } from '../HapticTap';
 import { updateSettings, useStore } from '../store';
 import { PALETTE_ORDER } from '../../world/palettes';
 import type { PaletteId } from '../../world/types';
@@ -90,9 +91,9 @@ export function Appearance() {
       <div className="seg three pp-seg" role="radiogroup" aria-label="Theme">
         <span className="thumb" style={{ transform: `translateX(${THEMES.findIndex((t) => t.id === theme) * 100}%)` }} />
         {THEMES.map((t) => (
-          <button key={t.id} role="radio" aria-checked={theme === t.id} onClick={() => updateSettings({ theme: t.id })}>
+          <Tap key={t.id} role="radio" aria-checked={theme === t.id} onClick={() => updateSettings({ theme: t.id })}>
             {t.label}
-          </button>
+          </Tap>
         ))}
       </div>
       <div className="pp-h">
@@ -100,20 +101,20 @@ export function Appearance() {
         <Info text={`The 3D island's colors. Auto follows the theme (${autoName(false)} with Light, ${autoName(true)} with Dark).`} />
       </div>
       <div className="ui4-swatches" role="radiogroup" aria-label="Island style">
-        <button className={`ui4-sw${style === 'auto' ? ' on' : ''}`} role="radio" aria-checked={style === 'auto'} onClick={() => pickPreset('auto')} title="Follows the theme">
+        <Tap className={`ui4-sw${style === 'auto' ? ' on' : ''}`} role="radio" aria-checked={style === 'auto'} onClick={() => pickPreset('auto')} title="Follows the theme">
           <span className="dot auto" />
           <span className="n">Auto</span>
-        </button>
+        </Tap>
         {ISLAND_PRESETS.map((p) => (
-          <button key={p.id} className={`ui4-sw${style === p.id ? ' on' : ''}`} role="radio" aria-checked={style === p.id} onClick={() => pickPreset(p.id)} title={p.name}>
+          <Tap key={p.id} className={`ui4-sw${style === p.id ? ' on' : ''}`} role="radio" aria-checked={style === p.id} onClick={() => pickPreset(p.id)} title={p.name}>
             <span className="dot" style={{ background: `conic-gradient(${p.swatch[3]} 0 25%, ${p.swatch[2]} 0 40%, ${p.swatch[0]} 0 72%, ${p.swatch[1]} 0)` }} />
             <span className="n">{p.name}</span>
-          </button>
+          </Tap>
         ))}
-        <button className={`ui4-sw${custom ? ' on' : ''}`} role="radio" aria-checked={custom} onClick={pickCustom} title="Your own colors">
+        <Tap className={`ui4-sw${custom ? ' on' : ''}`} role="radio" aria-checked={custom} onClick={pickCustom} title="Your own colors">
           <span className="dot custom" style={custom ? { background: `conic-gradient(${colors.water} 0 25%, ${colors.sand} 0 40%, ${colors.landLow} 0 72%, ${colors.landHigh} 0)` } : undefined} />
           <span className="n">Custom</span>
-        </button>
+        </Tap>
       </div>
       {custom && (
         <div className="ui4-custom" aria-label="Custom island colors">

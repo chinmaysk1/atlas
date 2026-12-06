@@ -11,7 +11,7 @@ import { Pins, type PinDef } from './pins';
 import { SoftArcs } from './softArcs';
 import { seaLevel, type Growth } from './sea';
 import { bareRel, deriveIslands, dropBounds, inBounds, islandPeak, ISLAND_SHELF, levelFootprint, type Island, type LandItem } from '@atlas/core/placement';
-import { haptic, isHapticEvent } from '../haptics';
+import { haptic } from '../haptics';
 import { Terrain, type Flat, type LandPreview } from './terrain';
 import { Trees } from './trees';
 import type { Accents, HoverInfo, Insets, PaletteId, PlaceDrag, WorldData, WorldEntity, WorldEvents, WorldPin, WorldStats, ZoomLevel } from './types';
@@ -2129,9 +2129,8 @@ export class World {
     const m = this.mv;
     if (!m || e.pointerId !== m.pid) return;
     if (!m.live) return this.endDrag();
-    // a click right after the drop must not act on what is under it (the haptic switch's own click is not it)
+    // a click right after the drop must not act on what is under it
     const swallow = (c: MouseEvent) => {
-      if (isHapticEvent(c)) return;
       c.stopPropagation();
       removeEventListener('click', swallow, true);
     };

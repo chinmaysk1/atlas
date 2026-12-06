@@ -1,10 +1,11 @@
 // UI round 4 (#8): one visible ✕ for every mode and overlay. Esc still works wherever it did.
 import type { PointerEvent as RPE } from 'react';
 import { Icon } from '../icons';
+import { Tap } from '../HapticTap';
 
 export function CloseX({ onClick, label = 'Close', className = '' }: { onClick: () => void; label?: string; className?: string }) {
   return (
-    <button
+    <Tap
       type="button"
       className={`ui4-x ${className}`}
       aria-label={label}
@@ -17,6 +18,6 @@ export function CloseX({ onClick, label = 'Close', className = '' }: { onClick: 
       }}
     >
       <Icon.x />
-    </button>
+    </Tap>
   );
 }

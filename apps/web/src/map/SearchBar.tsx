@@ -13,6 +13,7 @@ import { useDismiss } from './drafts';
 import { AskIcon, AskPanel } from './ask/AskPanel';
 import { endAsk, sendAsk, setAskOn, useAsk } from './ask/store';
 import { haptic } from '../haptics';
+import { Tap } from './HapticTap';
 import './ask/ask.css';
 
 const RECENT_KEY = 'atlas.recent.v1';
@@ -171,7 +172,7 @@ export function SearchBar({
     }
   };
   const toggleAi = () => {
-    haptic('select');
+    haptic('select'); // Android; on iPhone the button's hidden switch ticks
     if (aiOn) {
       endAsk();
       input.current?.blur();
@@ -249,7 +250,7 @@ export function SearchBar({
         )}
         {!aiOn && (open || q) && <CloseX label={q ? 'Clear search' : 'Close search'} onClick={close} className="ui4-x-search" />}
         {thread && <CloseX label="Close AI mode" onClick={toggleAi} className="ui4-x-search ai-x" />}
-        <button
+        <Tap
           type="button"
           className={`ai-toggle${aiOn ? ' on' : ''}`}
           aria-pressed={aiOn}
@@ -260,7 +261,7 @@ export function SearchBar({
           onClick={toggleAi}
         >
           <AskIcon.sparkle />
-        </button>
+        </Tap>
       </div>
       {thread && <AskPanel />}
       {dropP.mounted && (
@@ -489,12 +490,12 @@ function AddCard({ text, onCancel, onAdded, state = 'open' }: { text: string; on
       )}
       <div className="ac-bar">
         {busy && <span className="ac-busy">{busy}</span>}
-        <button className="btn" onClick={onCancel}>
+        <Tap className="btn" onClick={onCancel}>
           Cancel
-        </button>
-        <button className="btn pri" disabled={!title.trim() || !homeOk || busy === 'Making room…'} onClick={() => void add()}>
+        </Tap>
+        <Tap className="btn pri" disabled={!title.trim() || !homeOk || busy === 'Making room…'} onClick={() => void add()}>
           Add
-        </button>
+        </Tap>
       </div>
     </div>
   );

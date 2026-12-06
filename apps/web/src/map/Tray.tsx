@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Activity, Suggestion } from '@atlas/core/api';
 import { ago } from '../data/time';
 import { Icon } from './icons';
+import { Tap } from './HapticTap';
 import { CloseX } from './ui4/CloseX';
 import { usePresence } from './ui4/presence';
 import { approveSuggestion, dismissSuggestion, loadActivity, loadSuggestions, restoreFromActivity, setSuggestionLocations, undoActivity, useStore } from './store';
@@ -55,12 +56,12 @@ function SuggestionRow({ s, onHover, onFocus }: { s: Suggestion; onHover: (place
         <div className="sw2">{s.reason}</div>
         <SuggestionLocations s={s} />
         <div className="sb">
-          <button className="btn sm pri" disabled={busy} onClick={() => void approve()}>
+          <Tap className="btn sm pri" disabled={busy} onClick={() => void approve()}>
             Approve
-          </button>
-          <button className="btn sm" disabled={busy} onClick={() => void run(dismissSuggestion)}>
+          </Tap>
+          <Tap className="btn sm" disabled={busy} onClick={() => void run(dismissSuggestion)}>
             Dismiss
-          </button>
+          </Tap>
         </div>
       </div>
     </div>
@@ -168,16 +169,16 @@ export function TrayButton({ onHighlight, onFocus }: { onHighlight: (placeId: st
   }, [open, onHighlight]);
   return (
     <div className={`tray${open ? ' open' : ''}`} ref={ref}>
-      <button className="glass sq" aria-label="Suggestions and activity" title="Suggestions and activity" onClick={() => setOpen((o) => !o)}>
+      <Tap className="glass sq" aria-label="Suggestions and activity" title="Suggestions and activity" onClick={() => setOpen((o) => !o)}>
         <Icon.tray />
         {st.pendingCount > 0 && <span className="badge">{st.pendingCount}</span>}
-      </button>
+      </Tap>
       <div className="glass-strong panel" role="dialog" aria-label="Suggestions and activity" aria-hidden={!open}>
         <div className="ui4-ptop">
           <div className="seg two">
             <span className="thumb" style={{ transform: `translateX(${tab * 100}%)` }} />
-            <button onClick={() => setTab(0)}>Suggestions</button>
-            <button onClick={() => setTab(1)}>Activity</button>
+            <Tap onClick={() => setTab(0)}>Suggestions</Tap>
+            <Tap onClick={() => setTab(1)}>Activity</Tap>
           </div>
           <CloseX onClick={() => setOpen(false)} />
         </div>
