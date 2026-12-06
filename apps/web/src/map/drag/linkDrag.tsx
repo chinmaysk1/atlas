@@ -7,6 +7,8 @@ import type { World } from '../../world/World';
 import { Icon } from '../icons';
 import { safeRect } from '../scene';
 import { getState, placeName, useStore } from '../store';
+import { gapAt } from './reorder';
+export { gapAt, reorderSort, type RowBox } from './reorder';
 
 export interface LinkDrag {
   item: string;
@@ -19,6 +21,32 @@ export interface LinkDrag {
   live: boolean;
   /** What it would link to: an item id or a place id. */
   over: string | null;
+  /** Reordering: over its own list, the open row it would go before (null: after the last open row). */
+  gap?: { before: string | null; y: number } | null;
+  /** PHONE: lifted by a press and hold (a finger), not a mouse drag. */
+  touch?: boolean;
+}
+
+/**
+ * Over the dragged row's own sheet: where it would go in the list (rows count as far as the list shows them;
+ * above the list is its top, below it the bottom of what shows), or null: outside its sheet, or over the
+ * middle of another row (a link).
+ */
+export function reorderTarget(x: number, y: number, from: string, place: string): { before: string | null; y: number } | null {
+  const sheet = document.querySelector<HTMLElement>(`.msheet[data-place="${place}"]`);
+  const list = sheet?.querySelector<HTMLElement>('.sh-list');
+  if (!sheet || !list) return null;
+  const s = sheet.getBoundingClientRect();
+  if (x < s.left || x > s.right || y < s.top || y > s.bottom) return null;
+  const r = list.getBoundingClientRect();
+  const rows = [...list.querySelectorAll<HTMLElement>('.sh-row[data-item]:not(.done)')]
+    .map((el) => {
+      const b = el.getBoundingClientRect();
+      return { id: el.dataset.item!, top: Math.max(b.top, r.top), bottom: Math.min(b.bottom, r.bottom) };
+    })
+    .filter((b) => b.bottom - b.top > 4);
+  const g = gapAt(rows, Math.min(Math.max(y, r.top), r.bottom), from);
+  return g === 'link' ? null : g;
 }
 
 /** Places a dragged item can link to with a chip: every place, plus districts and areas that hold items. */
@@ -109,6 +137,7 @@ export function LinkDragLayer({ drag, world, phone }: { drag: LinkDrag; world: W
       glow.setAttribute('d', d);
       line.setAttribute('d', d);
       line.classList.toggle('on', !!dr.over);
+      g.style.visibility = dr.gap ? 'hidden' : '';
       end.setAttribute('cx', String(ex));
       end.setAttribute('cy', String(ey));
       end.setAttribute('r', dr.over ? '6' : '4.5');
@@ -199,9 +228,14 @@ export function LinkDragLayer({ drag, world, phone }: { drag: LinkDrag; world: W
           {linked.has(id) && <Icon.check />}
         </div>
       ))}
+      {drag.touch && (
+        <div className="lk-ghost glass-strong" style={{ transform: `translate3d(${Math.round(drag.x)}px,${Math.round(drag.y)}px,0) translate(-50%,-130%)` }} aria-hidden="true">
+          {s.nodes[drag.item]?.title}
+        </div>
+      )}
       <div className="ct-hint glass-strong" role="status">
-        {drag.over ? 'Release to link' : 'Drop on a note, task, place or edge chip'}
-        <span className="lk-esc">Esc cancels</span>
+        {drag.gap ? (phone ? 'Release to move' : 'Release to move it here') : drag.over ? 'Release to link' : phone ? 'Drag to move or link' : 'Drop on a note, task, place or edge chip'}
+        {!phone && <span className="lk-esc">Esc cancels</span>}
         {/* UI4-panels #8: a visible âœ•; dropping on it (nothing to link there) cancels */}
         <span className="ui4-x ui4-x-drop" role="img" aria-label="Drop here to cancel" title="Drop here to cancel (Esc)">
           <Icon.x />

@@ -1,12 +1,14 @@
 // UI6 #2: the note sheet. Clicking a note/task row in a district sheet opens this second sheet flush
 // against that sheet's free side (Sheets.tsx places both every frame). The note is the focus: title,
 // type + status (checkbox, due date), the whole body (markdown, autosave, history), links (Connect…),
-// attachments, and a ⋯ menu (rename, move, connect, delete). Phone: it takes the district sheet's spot.
+// attachments, and a ⋯ menu (rename, move, connect, delete). Phone: a bottom sheet (BottomSheet.ts).
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as RKE } from 'react';
 import type { Node, Revision } from '@atlas/core/api';
 import { atlas } from '../data/api';
 import { ago } from '../data/time';
 import { Icon } from './icons';
+import { Tap } from './HapticTap';
+import { useBottomSheet } from './BottomSheet';
 import { Md } from './md';
 import { itemLinks, kindLabel, patchItem, placeName, removeItem, removeLink, restoreRevision, saving, snippet, useStore } from './store';
 import { CloseX } from './ui4/CloseX';
@@ -39,8 +41,28 @@ export function NoteSheet({ placeId, itemId, phone, onClose, bind, focus }: Note
   useEffect(() => {
     if (gone && s.loaded[placeId]) onClose();
   }, [gone, s.loaded, placeId, onClose]);
+  // PHONE: an Apple Maps–style bottom sheet (BottomSheet.ts); desktop: beside its place's sheet
+  const el = useRef<HTMLElement | null>(null);
+  const bs = useBottomSheet(el, { open: phone, onClose });
+  const ref = useCallback(
+    (e: HTMLElement | null) => {
+      el.current = e;
+      bind(e);
+    },
+    [bind],
+  );
   return (
-    <section ref={bind} className={`nsheet${phone ? ' phone' : ''}${drop.over ? ' drop' : ''}`} data-item={itemId} data-place={placeId} aria-label={node ? `${kindLabel(node)}: ${node.title}` : 'Note'} style={{ visibility: 'hidden' }} onPointerDown={(e) => e.stopPropagation()} {...drop.handlers}>
+    <section ref={ref} className={`nsheet${phone ? ' phone bsheet' : ''}${drop.over ? ' drop' : ''}`} data-item={itemId} data-place={placeId} data-snap={phone ? bs.snap : undefined} aria-label={node ? `${kindLabel(node)}: ${node.title}` : 'Note'} style={{ visibility: 'hidden' }} onPointerDown={(e) => e.stopPropagation()} {...drop.handlers}>
+      {phone && (
+        <Tap
+          className="bs-grab"
+          aria-label={bs.snap === 'full' ? 'Make the note smaller' : 'Make the note bigger'}
+          title="Drag to resize"
+          onClick={() => bs.snapTo(bs.snap === 'peek' ? 'half' : bs.snap === 'half' ? 'full' : 'half')}
+        >
+          <span />
+        </Tap>
+      )}
       {node && !gone ? <NoteBody key={node.id} node={node} phone={phone} onClose={onClose} focus={focus} /> : <p className="ns-empty">Loading…</p>}
       {drop.over && (
         <div className="ns-drop" aria-hidden="true">
@@ -160,9 +182,9 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
     <>
       <header className="ns-head">
         {phone ? (
-          <button className="ns-ib ns-back" aria-label={`Back to ${placeName(node.parentId ?? '')}`} title="Back" onClick={onClose}>
+          <Tap className="ns-ib ns-back" aria-label={`Back to ${placeName(node.parentId ?? '')}`} title="Back" onClick={onClose}>
             <Icon.back />
-          </button>
+          </Tap>
         ) : (
           <span className={`ns-kind k-${isTask ? 'task' : 'note'}`} aria-hidden="true">
             {isTask ? <Icon.task /> : <Icon.note />}
@@ -193,7 +215,7 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
           maxLength={300}
           spellCheck={false}
         />
-        <button
+        <Tap
           className="ns-ib"
           aria-label={`More for “${node.title}”`}
           title="Rename, move, connect, add location, history, delete"
@@ -203,24 +225,24 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
           }}
         >
           <Icon4.more />
-        </button>
+        </Tap>
         {!phone && <CloseX label="Close note" onClick={onClose} />}
       </header>
       <div className="ns-meta">
         {isTask ? (
           <>
-            <button className={`ns-status${done ? ' done' : ''}`} aria-pressed={done} onClick={() => patchItem(node.id, { status: done ? 'open' : 'done' })} title={done ? 'Mark open' : 'Mark done'}>
+            <Tap className={`ns-status${done ? ' done' : ''}`} aria-pressed={done} onClick={() => patchItem(node.id, { status: done ? 'open' : 'done' })} title={done ? 'Mark open' : 'Mark done'}>
               <span className="cb">{done && <Icon.check />}</span>
               {done ? 'Done' : 'Open'}
-            </button>
+            </Tap>
             <label className="ns-due" title="Due date">
               <span>Due</span>
               <input type="date" value={dateValue(node.dueAt)} onChange={(e) => patchItem(node.id, { dueAt: dateToIso(e.target.value) })} aria-label="Due date" />
             </label>
             {node.dueAt && (
-              <button className="ns-clear" aria-label="Clear due date" title="Clear due date" onClick={() => patchItem(node.id, { dueAt: null })}>
+              <Tap className="ns-clear" aria-label="Clear due date" title="Clear due date" onClick={() => patchItem(node.id, { dueAt: null })}>
                 <Icon.x />
-              </button>
+              </Tap>
             )}
           </>
         ) : (
@@ -251,7 +273,7 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
             // PHONE PASS: typing saves by itself; a visible Done ends editing (never keyboard-only)
             <div className="ns-editbar">
               <span>{hint === 'Saving…' ? 'Saving…' : 'Saved as you type'}</span>
-              <button
+              <Tap
                 type="button"
                 className="ns-done"
                 onMouseDown={(e) => e.preventDefault()}
@@ -261,7 +283,7 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
                 }}
               >
                 Done
-              </button>
+              </Tap>
             </div>
           ) : (
             <button className="ns-read" onClick={() => setEditing(true)} title="Click to edit">
@@ -275,10 +297,10 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
         <div className="ns-sec">
           <div className="ns-sec-h">
             <span>Links</span>
-            <button className="ns-btn" onClick={(e) => pickerAt('connect', node.id, e.currentTarget)} title="Link this to a note, task or place">
+            <Tap className="ns-btn" onClick={(e) => pickerAt('connect', node.id, e.currentTarget)} title="Link this to a note, task or place">
               <Icon.link />
               Connect…
-            </button>
+            </Tap>
           </div>
           {links.length + placeLinks.length === 0 ? (
             <p className="ns-none">No links yet.</p>
@@ -301,10 +323,10 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
         <div className="ns-sec">
           <div className="ns-sec-h">
             <span>History</span>
-            <button className={`ns-btn${showHist ? ' on' : ''}`} onClick={() => void openHistory()} aria-expanded={showHist}>
+            <Tap className={`ns-btn${showHist ? ' on' : ''}`} onClick={() => void openHistory()} aria-expanded={showHist}>
               <Icon.history />
               {showHist ? 'Hide' : 'Show'}
-            </button>
+            </Tap>
           </div>
           {showHist && (
             <div className="ns-hist" aria-label="History">

@@ -422,6 +422,14 @@ export interface Connection {
   why: string;
 }
 
+/**
+ * A place's items in the user's order (PHONE: long-press a row and drag it): highest `sort` first. New
+ * items get the top sort, so with no reordering this is newest first.
+ */
+export function orderedItems(s: State, placeId: string): Node[] {
+  return itemsOf(s, placeId).sort((a, b) => b.sort - a.sort || Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || (a.id < b.id ? -1 : 1));
+}
+
 /** The live items directly in a place, newest first. */
 export function itemsOf(s: State, placeId: string): Node[] {
   return Object.values(s.nodes)
@@ -505,7 +513,7 @@ const kindWord = (k: NodeKind) => (k === 'task' ? 'task' : k === 'place' ? 'plac
 
 /* ------------------------------------------------------------------ raw writes (optimistic, not recorded) */
 
-type ItemPatch = { title?: string; bodyMd?: string; status?: 'open' | 'done' | 'archived' | null; dueAt?: string | null };
+type ItemPatch = { title?: string; bodyMd?: string; status?: 'open' | 'done' | 'archived' | null; dueAt?: string | null; sort?: number };
 
 function rawPatch(id: string, patch: ItemPatch) {
   const cur = state.nodes[id];
@@ -627,6 +635,10 @@ async function rawMove(id: string, x: number, z: number): Promise<{ x: number; z
 export function createItem(input: { placeId: string; kind: NodeKind; title: string; bodyMd?: string; id?: string }): string {
   const id = input.id ?? uuid();
   const t = now();
+  // on top of its place's list: with the place's items here, the server gets the same sort (so a later
+  // reorder agrees with it); otherwise the server puts it on top itself
+  const known = !!state.loaded[input.placeId];
+  const sort = known ? Math.floor(Math.max(0, ...itemsOf(state, input.placeId).map((n) => n.sort))) + 1 : Date.now();
   const node: Node = {
     id,
     kind: input.kind,
@@ -637,7 +649,7 @@ export function createItem(input: { placeId: string; kind: NodeKind; title: stri
     dueAt: null,
     revisitAt: null,
     parentId: input.placeId,
-    sort: Date.now(),
+    sort,
     slot: null,
     createdBy: 'you',
     createdAt: t,
@@ -645,7 +657,7 @@ export function createItem(input: { placeId: string; kind: NodeKind; title: stri
     deletedAt: null,
   };
   set((s) => putNode({ ...s, nodes: { ...s.nodes, [id]: node } }, node, true));
-  send({ opId: opId(), op: 'create_node', node: { id, kind: input.kind, title: input.title, bodyMd: input.bodyMd, parentId: input.placeId, status: node.status } });
+  send({ opId: opId(), op: 'create_node', node: { id, kind: input.kind, title: input.title, bodyMd: input.bodyMd, parentId: input.placeId, status: node.status, ...(known ? { sort } : {}) } });
   record({ label: `add ${kindWord(input.kind)} ${q(input.title)}`, undo: () => rawDeleteItem(id), redo: () => rawRestoreItem(id) });
   haptic('success');
   return id;
@@ -681,6 +693,16 @@ export function patchItem(id: string, patch: ItemPatch) {
   // typing in a note autosaves every pause; a run of those is one "edit"
   const key = patch.status === undefined && patch.dueAt === undefined ? `edit:${id}` : undefined;
   record({ label, key, undo: () => rawPatch(id, before), redo: () => rawPatch(id, patch) });
+}
+
+/** PHONE: a row dragged to a new spot in its place's list (one undo step). */
+export function reorderItem(id: string, sort: number) {
+  const cur = state.nodes[id];
+  if (!cur || cur.sort === sort) return;
+  const before = cur.sort;
+  rawPatch(id, { sort });
+  haptic('drop');
+  record({ label: `move ${q(cur.title)} in the list`, undo: () => rawPatch(id, { sort: before }), redo: () => rawPatch(id, { sort }) });
 }
 
 /* ------------------------------------------------------------------ LOCATIONS */

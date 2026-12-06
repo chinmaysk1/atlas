@@ -4,18 +4,23 @@
 // onto another row, a sheet's name or a place label to link them. Click a row to open it in the note
 // sheet (UI6), which sits flush against the sheet's free side and follows it.
 import {
+  memo,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type PointerEvent as RPE,
+  type RefObject,
 } from 'react';
 import type { Node } from '@atlas/core/api';
 import { due } from '../data/time';
 import type { World } from '../world/World';
 import type { ZoomLevel } from '../world/types';
 import { Icon } from './icons';
+import { Tap } from './HapticTap';
+import { hudLift, sheetTop } from './BottomSheet';
 import { safeRect } from './scene';
 import { useDismiss, useDraft } from './drafts';
 import { NoteSheet } from './NoteSheet';
@@ -27,9 +32,11 @@ import {
   ensureLoaded,
   getState,
   itemsOf,
+  orderedItems,
   patchItem,
   placeName,
   removeItem,
+  reorderItem,
   snippet,
   toast,
   useStore,
@@ -42,7 +49,10 @@ import { Icon6 } from './ui6/icons';
 import { Locations } from './ui6/Locations';
 import { usePulse } from './ui4/focus';
 // ---- ui4-world: drag-to-link (edge chips, Esc cancels) lives in map/drag/linkDrag.tsx
-import { dropTarget, LinkDragLayer, useDragCancel, type LinkDrag as Drag } from './drag/linkDrag';
+import { dropTarget, LinkDragLayer, reorderSort, reorderTarget, useDragCancel, type LinkDrag as Drag } from './drag/linkDrag';
+import { claimTouch } from './drag/gestures';
+import { edgeScroll } from './drag/reorder';
+import { haptic } from '../haptics';
 
 import { SIDES, type Side } from './ui6/place';
 
@@ -107,6 +117,27 @@ export function Sheets({
   useLayoutEffect(() => () => ro.disconnect(), [ro]);
   const lines = useRef<SVGSVGElement>(null);
   const sides = useRef(new Map<string, Side>());
+  // one stable ref callback per sheet (PlaceSheet is memoized)
+  const binds = useRef(new Map<string, (el: HTMLElement | null) => void>());
+  const bindOf = (id: string) => {
+    let f = binds.current.get(id);
+    if (!f)
+      binds.current.set(
+        id,
+        (f = (el) => {
+          const old = els.current.get(id);
+          if (old && old !== el) {
+            ro.unobserve(old);
+            sizes.current.delete(old);
+          }
+          if (el) {
+            if (old !== el) ro.observe(el);
+            els.current.set(id, el);
+          } else els.current.delete(id);
+        }),
+      );
+    return f;
+  };
   const [drag, setDrag] = useState<Drag | null>(null);
   const cancelDrag = useCallback(() => setDrag(null), []);
   useDragCancel(!!drag?.live, cancelDrag);
@@ -121,6 +152,9 @@ export function Sheets({
     const tick = () => {
       raf = requestAnimationFrame(tick);
       const S = safeRect(phone);
+      // PHONE: the note is a bottom sheet; in-map sheets keep to the map above it
+      const bsTop = phone && noteRef.current ? sheetTop() : Infinity;
+      if (bsTop < S.b + 12) S.b = Math.max(S.t, bsTop - 12);
       const cx = (S.l + S.r) / 2,
         cy = (S.t + S.b) / 2;
       // read: anchors and sizes
@@ -172,7 +206,8 @@ export function Sheets({
         );
       });
       // place: nearest the middle first; each takes the first side with room
-      const rects: [number, number, number, number][] = [...hudRects(phone)];
+      const hud0 = hudNow(phone);
+      const rects: [number, number, number, number][] = [...hud0];
       const shown: string[] = [];
       const paths: string[] = [];
       // what stands at each place (its models), as screen circles a sheet keeps clear of
@@ -184,7 +219,7 @@ export function Sheets({
       };
       let notePlaced = false;
       for (const c of cand) {
-        if (nt && ne && c.id === nt.placeId) {
+        if (nt && ne && c.id === nt.placeId && !phone) {
           const nz = sizes.current.get(ne) ?? { w: ne.offsetWidth, h: ne.offsetHeight };
           const at = placeWithNote(c, nz, phone, S, rings, cover, sides.current.get(c.id), rects);
           if (at) {
@@ -244,7 +279,7 @@ export function Sheets({
         }
         if (!hit && busy(c.el)) {
           // no free room: it stays on screen near its place anyway (over other sheets, never under the buttons)
-          const hud = hudRects(phone);
+          const hud = hud0;
           const cx2 = (x: number) => Math.min(Math.max(x, S.l), S.r - c.w);
           const cy2 = (y: number) => Math.min(Math.max(y, S.t), S.b - c.h);
           const tries = [
@@ -275,7 +310,8 @@ export function Sheets({
         );
         if (!getState().loaded[c.id]) void ensureLoaded(c.id);
       }
-      if (ne && !notePlaced) {
+      if (ne && phone) setVis(ne, 'visible'); // the bottom sheet stays, wherever the map goes
+      else if (ne && !notePlaced) {
         setVis(ne, 'hidden');
         // its place left the screen (or has no room at all): the note closes
         if (nt && noteSeen.current === nt.itemId && !world.rig.flying) {
@@ -283,7 +319,7 @@ export function Sheets({
           closeRef.current();
         }
       }
-      world.setLabelHidden(shown, rects.slice(hudRects(phone).length));
+      world.setLabelHidden(shown, rects.slice(hud0.length));
       const svg = lines.current;
       if (svg) {
         const ps = svg.querySelectorAll('path');
@@ -321,22 +357,13 @@ export function Sheets({
           key={id}
           id={id}
           phone={phone}
-          bind={(el) => {
-            const old = els.current.get(id);
-            if (old && old !== el) {
-              ro.unobserve(old);
-              sizes.current.delete(old);
-            }
-            if (el) {
-              if (old !== el) ro.observe(el);
-              els.current.set(id, el);
-            } else els.current.delete(id);
-          }}
+          bind={bindOf(id)}
           onOpen={onOpen}
           onMove={onMove}
           onAdd={onAdd}
           openItem={note?.placeId === id ? note.itemId : null}
-          drag={drag}
+          // a drag re-renders only the sheets it touches (the one it started in, the one it is over)
+          drag={drag && (drag.place === id || drag.over === id || (!!drag.over && s.nodes[drag.over]?.parentId === id)) ? drag : null}
           setDrag={setDrag}
         />
       ))}
@@ -372,12 +399,15 @@ function sheetFill(s: ReturnType<typeof getState>, id: string): { total: number;
 }
 
 // ---------- one sheet ----------
+/** PHONE: how long a finger holds a row still before it lifts. */
+const HOLD_MS = 350;
+const isDoneTask = (n: Node) => n.kind === 'task' && n.status === 'done';
 const ordered = (items: Node[]) => [
   ...items.filter((n) => !(n.kind === 'task' && n.status === 'done')),
   ...items.filter((n) => n.kind === 'task' && n.status === 'done'),
 ];
 
-function PlaceSheet({
+const PlaceSheet = memo(function PlaceSheet({
   id,
   phone,
   bind,
@@ -400,7 +430,7 @@ function PlaceSheet({
 }) {
   const s = useStore();
   const p = s.places[id];
-  const items = ordered(itemsOf(s, id));
+  const items = ordered(orderedItems(s, id));
   // PHONE PASS: the add box and its text outlive remounts (zoom, live data) and taps outside (drafts.ts)
   const [adding, setAdding] = useDraft(`sheet-add:${id}`, false);
   const [draft, setDraft] = useDraft(`sheet-text:${id}`, '');
@@ -438,10 +468,63 @@ function PlaceSheet({
     );
   };
   const touch = useRef(false);
+  // PHONE: press and hold a row (still, ~350 ms) lifts it; then drag to reorder it in this list, or onto
+  // another row, a sheet or a place to link them. A tap still opens it; a swipe still scrolls or pans.
+  const hold = useRef<{ id: number; timer: ReturnType<typeof setTimeout>; off: () => void } | null>(null);
+  const lifted = useRef(false); // the click that ends a lift must not open the row
+  const unblock = useRef<(() => void) | null>(null);
+  const clearHold = () => {
+    const h = hold.current;
+    hold.current = null;
+    if (!h) return;
+    clearTimeout(h.timer);
+    h.off();
+  };
+  const endDrag = useCallback(() => {
+    unblock.current?.();
+    unblock.current = null;
+    setDrag(null);
+  }, [setDrag]);
+  // a dragged row near (or past) its list's top or bottom edge scrolls the list
+  const dragRef = useRef(drag);
+  dragRef.current = drag;
+  const dragging = !!drag && drag.place === id && drag.live;
+  useEffect(() => {
+    if (!dragging) return;
+    let raf = 0;
+    const step = () => {
+      raf = requestAnimationFrame(step);
+      const d = dragRef.current, el = listRef.current, sec = el?.closest('.msheet');
+      // not before the row has moved (a row lifted near the edge doesn't scroll away under the finger)
+      if (!d || !el || !sec || Math.hypot(d.x - d.x0, d.y - d.y0) < 14) return;
+      const b = sec.getBoundingClientRect();
+      if (d.x < b.left || d.x > b.right || d.y < b.top || d.y > b.bottom + 30) return;
+      const r = el.getBoundingClientRect();
+      const v = edgeScroll(d.y, r.top, r.bottom);
+      if (!v) return;
+      const before = el.scrollTop;
+      el.scrollTop += v;
+      if (el.scrollTop === before) return;
+      const gap = reorderTarget(d.x, d.y, d.item, id);
+      setDrag({ ...d, gap, over: gap ? null : d.over });
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [dragging, id, setDrag]);
+  useEffect(
+    () => () => {
+      if (hold.current) {
+        clearTimeout(hold.current.timer);
+        hold.current.off();
+      }
+      unblock.current?.();
+    },
+    [],
+  );
   const linkCount = (nid: string) =>
     Object.values(s.links).filter((l) => !l.deletedAt && (l.src === nid || l.dst === nid)).length;
   if (!p) return null;
-  const isDone = (n: Node) => n.kind === 'task' && n.status === 'done';
+  const isDone = isDoneTask;
   const doneCount = items.filter(isDone).length;
   const shown = items.filter((n) => !isDone(n) || showDone || leaving[n.id] || openItem === n.id);
   const open = items.filter((n) => n.kind === 'task' && n.status !== 'done').length;
@@ -460,11 +543,46 @@ function PlaceSheet({
     setDraft('');
   };
 
-  // a row: click opens it in the card; a drag (mouse) links it
+  const lift = (pid: number, item: string, row: HTMLElement, x: number, y: number) => {
+    hold.current?.off();
+    hold.current = null;
+    claimTouch(pid); // the map lets go of this finger
+    try {
+      row.setPointerCapture(pid);
+    } catch {
+      /* the finger is already gone */
+    }
+    // nothing scrolls while a row is lifted (the list, the page)
+    const block = (ev: TouchEvent) => ev.cancelable && ev.preventDefault();
+    document.addEventListener('touchmove', block, { passive: false });
+    unblock.current = () => document.removeEventListener('touchmove', block);
+    lifted.current = true;
+    haptic('pickup'); // Android; on iPhone code can't tick (a platform limit)
+    setDrag({ item, place: id, x0: x, y0: y, x, y, live: true, over: null, gap: null, touch: true });
+  };
+
+  // a row: click opens it in the note sheet; a drag (mouse) or a press and hold (finger) moves or links it
   const down = (e: RPE, item: string) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('button.cb, input, .sh-acts')) return;
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button.cb, input, .sh-acts, .sh-edit')) return;
     touch.current = e.pointerType === 'touch';
-    if (touch.current) return; // touch scrolls the list (a tap opens the row); links on phone go through the note sheet's Connect…
+    lifted.current = false;
+    if (touch.current) {
+      if (!e.isPrimary || editing === item) return;
+      clearHold();
+      const row = e.currentTarget as HTMLElement;
+      const { pointerId, clientX, clientY } = e;
+      // watched from the window (capture): the map may be following this finger, and then the row gets no moves
+      const watch = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        if (ev.type !== 'pointermove' || Math.hypot(ev.clientX - clientX, ev.clientY - clientY) > 8) clearHold();
+      };
+      for (const t of ['pointermove', 'pointerup', 'pointercancel']) addEventListener(t, watch as EventListener, true);
+      const off = () => {
+        for (const t of ['pointermove', 'pointerup', 'pointercancel']) removeEventListener(t, watch as EventListener, true);
+      };
+      hold.current = { id: pointerId, off, timer: setTimeout(() => lift(pointerId, item, row, clientX, clientY), HOLD_MS) };
+      return;
+    }
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     setDrag({
       item,
@@ -480,18 +598,25 @@ function PlaceSheet({
   const move = (e: RPE) => {
     if (!drag || drag.place !== id) return;
     const live = drag.live || Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 6;
+    const gap = live ? reorderTarget(e.clientX, e.clientY, drag.item, id) : null;
     setDrag({
       ...drag,
       x: e.clientX,
       y: e.clientY,
       live,
-      over: live ? dropTarget(e.clientX, e.clientY, drag.item) : null,
+      gap,
+      over: live && !gap ? dropTarget(e.clientX, e.clientY, drag.item) : null,
     });
   };
   const up = (e: RPE, item: string) => {
+    if (hold.current?.id === e.pointerId) clearHold();
     if (!drag || drag.place !== id) return;
     if (!drag.live) {
       if (!(e.target as HTMLElement).closest('button.cb, .sh-acts')) onOpen(id, item);
+    } else if (drag.gap) {
+      const list = items.filter((n) => !isDone(n)).map((n) => ({ id: n.id, sort: n.sort }));
+      const sort = reorderSort(list, drag.item, drag.gap.before);
+      if (sort !== null) reorderItem(drag.item, sort);
     } else if (drag.over) {
       const a = getState().nodes[drag.item]?.title ?? '';
       const b = getState().nodes[drag.over]?.title ?? placeName(drag.over);
@@ -501,7 +626,7 @@ function PlaceSheet({
           : `“${a}” and “${b}” are already linked`,
       );
     }
-    setDrag(null);
+    endDrag();
   };
 
   return (
@@ -516,7 +641,7 @@ function PlaceSheet({
         <span className="sh-t">{p.name}</span>
         <span className="sh-m">{meta}</span>
         {!phone && (
-          <button
+          <Tap
             className="sh-ib"
             aria-label={`Move ${p.name}`}
             title={
@@ -527,9 +652,9 @@ function PlaceSheet({
             onClick={() => onMove(id)}
           >
             <Icon.move />
-          </button>
+          </Tap>
         )}
-        <button
+        <Tap
           className="sh-ib"
           aria-label={`More for ${p.name}`}
           title="Add, location, rename, move, connect, delete"
@@ -551,7 +676,7 @@ function PlaceSheet({
           }}
         >
           <Icon4.more />
-        </button>
+        </Tap>
       </header>
       {p.placeholder && <p className="sh-cap">Model coming on the next agent run</p>}
       <Locations nodeId={id} compact />
@@ -567,17 +692,20 @@ function PlaceSheet({
           return (
             <div
               key={n.id}
-              className={`sh-row${task ? ' task' : ''}${done ? ' done' : ''}${openItem === n.id ? ' cur' : ''}${drag?.over === n.id ? ' over' : ''}${drag?.item === n.id && drag.live ? ' from' : ''}${pulse === n.id ? ' ui4-pulse' : ''}${done && leaving[n.id] && !showDone ? ' leaving' : ''}`}
+              className={`sh-row${task ? ' task' : ''}${done ? ' done' : ''}${openItem === n.id ? ' cur' : ''}${drag?.over === n.id ? ' over' : ''}${drag?.item === n.id && drag.live ? (drag.touch ? ' from lifted' : ' from') : ''}${pulse === n.id ? ' ui4-pulse' : ''}${done && leaving[n.id] && !showDone ? ' leaving' : ''}`}
               data-item={n.id}
               onPointerDown={(e) => down(e, n.id)}
               onPointerMove={move}
               onPointerUp={(e) => up(e, n.id)}
-              onPointerCancel={() => setDrag(null)}
-              onClick={(e) =>
-                touch.current &&
-                !(e.target as HTMLElement).closest('button.cb, .sh-acts') &&
-                onOpen(id, n.id)
-              }
+              onPointerCancel={() => {
+                clearHold();
+                if (drag?.place === id) endDrag();
+              }}
+              onClick={(e) => {
+                if (lifted.current) return void (lifted.current = false);
+                if (touch.current && !(e.target as HTMLElement).closest('button.cb, .sh-acts')) onOpen(id, n.id);
+              }}
+              onContextMenu={(e) => touch.current && e.preventDefault()}
               onKeyDown={(e) => {
                 if (e.target !== e.currentTarget) return;
                 if (e.key === 'Enter') onOpen(id, n.id);
@@ -592,17 +720,17 @@ function PlaceSheet({
               title={
                 phone
                   ? n.title
-                  : `${n.title}\nClick to open · drag to link · F2 rename · Del delete`
+                  : `${n.title}\nClick to open · drag to reorder or link · F2 rename · Del delete`
               }
             >
               {task ? (
-                <button
+                <Tap
                   className="cb"
                   aria-label={done ? `Mark “${n.title}” open` : `Mark “${n.title}” done`}
                   onClick={() => check(n.id, done)}
                 >
                   {done && <Icon.check />}
-                </button>
+                </Tap>
               ) : (
                 <span className="sh-ic">
                   <Icon.note />
@@ -627,7 +755,7 @@ function PlaceSheet({
               )}
               {!phone && editing !== n.id && (
                 <span className="sh-acts">
-                  <button
+                  <Tap
                     aria-label={`Edit “${n.title}”`}
                     title="Rename (F2)"
                     onClick={() => {
@@ -636,14 +764,14 @@ function PlaceSheet({
                     }}
                   >
                     <Icon4.pencil />
-                  </button>
-                  <button
+                  </Tap>
+                  <Tap
                     aria-label={`Delete “${n.title}”`}
                     title="Delete (Del)"
                     onClick={() => removeItem(n.id)}
                   >
                     <Icon.trash />
-                  </button>
+                  </Tap>
                 </span>
               )}
               {(s.attachCounts[n.id] ?? 0) > 0 && (
@@ -664,10 +792,11 @@ function PlaceSheet({
             </div>
           );
         })}
+        {drag?.place === id && drag.gap && <GapLine list={listRef} y={drag.gap.y} />}
         {doneCount > 0 && (
-          <button className="sh-done" onClick={() => setShowDone(!showDone)}>
+          <Tap className="sh-done" onClick={() => setShowDone(!showDone)}>
             {showDone ? 'Hide done' : `Show ${doneCount} done`}
-          </button>
+          </Tap>
         )}
       </div>
       {adding ? (
@@ -700,7 +829,7 @@ function PlaceSheet({
                 className="thumb"
                 style={{ transform: `translateX(${kind === 'note' ? 0 : 100}%)` }}
               />
-              <button
+              <Tap
                 type="button"
                 role="tab"
                 aria-selected={kind === 'note'}
@@ -708,8 +837,8 @@ function PlaceSheet({
                 onClick={() => setKind('note')}
               >
                 Note
-              </button>
-              <button
+              </Tap>
+              <Tap
                 type="button"
                 role="tab"
                 aria-selected={kind === 'task'}
@@ -717,9 +846,9 @@ function PlaceSheet({
                 onClick={() => setKind('task')}
               >
                 Task
-              </button>
+              </Tap>
             </div>
-            <button
+            <Tap
               type="button"
               className="sh-add-cancel"
               aria-label="Cancel"
@@ -730,26 +859,33 @@ function PlaceSheet({
               }}
             >
               Cancel
-            </button>
-            <button
+            </Tap>
+            <Tap
               type="submit"
               className="sh-add-save"
               disabled={!draft.trim()}
               onMouseDown={(e) => e.preventDefault()}
             >
               Save
-            </button>
+            </Tap>
           </div>
         </form>
       ) : (
-        <button className="sh-add" onClick={() => setAdding(true)}>
+        <Tap className="sh-add" onClick={() => setAdding(true)}>
           <Icon.plus />
           Add
           {draft.trim() && <span className="sh-draft">Draft</span>}
-        </button>
+        </Tap>
       )}
     </section>
   );
+});
+
+/** Where a dragged row would land in its list (a line between two rows). */
+function GapLine({ list, y }: { list: RefObject<HTMLDivElement | null>; y: number }) {
+  const el = list.current;
+  const top = el ? y - el.getBoundingClientRect().top + el.scrollTop : 0;
+  return <div className="sh-gap" aria-hidden="true" style={{ transform: `translate3d(0,${Math.round(top - 1)}px,0)` }} />;
 }
 
 /** UI4 #9: a row's title, edited in place. Enter or a click away saves, Esc or ✕ cancels. */
@@ -791,7 +927,7 @@ function RowEdit({
         maxLength={300}
         enterKeyHint="done"
       />
-      <button
+      <Tap
         className="sh-edit-ok"
         aria-label="Save edit"
         title="Save (Enter)"
@@ -799,8 +935,8 @@ function RowEdit({
         onClick={() => done(true)}
       >
         <Icon.check />
-      </button>
-      <button
+      </Tap>
+      <Tap
         className="sh-edit-x"
         aria-label="Cancel edit"
         title="Cancel (Esc)"
@@ -808,7 +944,7 @@ function RowEdit({
         onClick={() => done(false)}
       >
         <Icon.x />
-      </button>
+      </Tap>
     </span>
   );
 }
@@ -827,14 +963,25 @@ function hudRects(phone: boolean): Rect[] {
   if (hudCache?.key === key) return hudCache.rects;
   const rects: Rect[] = [];
   if (phone) {
+    // where they rest (measured without the lift they may have from an open bottom sheet)
+    const lift = hudLift() ?? 0;
     for (const sel of ['.settings > .sq', '.zoom', '.compass', '.undo-bar']) {
       const r = document.querySelector(sel)?.getBoundingClientRect();
-      if (r && r.width) rects.push([r.left - 8, r.top - 8, r.right + 8, r.bottom + 8]);
+      if (r && r.width) rects.push([r.left - 8, r.top - 8 + lift, r.right + 8, r.bottom + 8 + lift]);
     }
   }
   // only cache once the HUD is laid out
   if (!phone || rects.length) hudCache = { key, rects };
   return rects;
+}
+
+/** The HUD rects right now: riding up with the phone's bottom sheet, or none while it hides them. */
+function hudNow(phone: boolean): Rect[] {
+  const rest = hudRects(phone);
+  if (!phone) return rest;
+  const lift = hudLift();
+  if (lift === null) return [];
+  return lift ? rest.map(([l, t, r, b]) => [l, t - lift, r, b - lift] as Rect) : rest;
 }
 
 function writeTf(el: HTMLElement, x: number, y: number) {

@@ -59,6 +59,15 @@ export function sheetPans(el: Element | null): boolean {
   return !(list && list.scrollHeight > list.clientHeight + 1);
 }
 
+let claimHook: ((pointerId: number) => void) | null = null;
+/**
+ * The UI takes a finger the map was following (PHONE: a held sheet row lifts): the camera lets go of it at
+ * once and gets none of its later moves.
+ */
+export function claimTouch(pointerId: number) {
+  claimHook?.(pointerId);
+}
+
 /** Installs the root listeners. Returns a cleanup function. */
 export function installZoomGestures(
   root: HTMLElement,
@@ -105,6 +114,12 @@ export function installZoomGestures(
       t.forwardPointer('down', f.e);
     }
     if (touches.get(e.pointerId)?.forwarded) e.preventDefault();
+  };
+  claimHook = (id) => {
+    const f = touches.get(id);
+    if (!f?.forwarded) return;
+    f.forwarded = false;
+    getTarget()?.forwardPointer('up', f.e);
   };
   const onMove = (e: PointerEvent) => {
     const f = touches.get(e.pointerId);
@@ -156,6 +171,7 @@ export function installZoomGestures(
   addEventListener('pointerup', onUp, { capture: true });
   addEventListener('pointercancel', onUp, { capture: true });
   return () => {
+    claimHook = null;
     root.removeEventListener('wheel', onWheel, { capture: true });
     removeEventListener('wheel', onWinWheel);
     for (const g of ['gesturestart', 'gesturechange', 'gestureend'])
