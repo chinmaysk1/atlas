@@ -8,7 +8,25 @@
 // so there is no cap on how many and no per-frame cost; a chunk is rebuilt only when an edit touching
 // it changes. Only the drag preview (one edit) and island rise animations are evaluated in the shader.
 import * as THREE from 'three';
-import { gridLand, islandsAt, ISLAND_NOISE, ISLAND_PLATEAU, ISLAND_SHELF, ISLAND_WARP, terraceAt, type Island, type Land } from '@atlas/core/placement';
+import {
+  gridLand,
+  islandHeading,
+  islandPeak,
+  islandPlateau,
+  islandReach,
+  islandsAt,
+  ISLAND_COAST,
+  ISLAND_ELONG,
+  ISLAND_NOISE,
+  ISLAND_RELIEF,
+  ISLAND_SHELF,
+  ISLAND_SHIFT,
+  ISLAND_WARP,
+  ISLAND_WARP_FINE,
+  terraceAt,
+  type Island,
+  type Land,
+} from '@atlas/core/placement';
 import type { Palette } from './palettes';
 import { MAX_GROWTH, SEA_GLSL, seaLevel, type Growth } from './sea';
 
@@ -32,7 +50,7 @@ export interface Flat {
 }
 
 /** A drag preview: the terrace or island the dragged thing would get where it is now. */
-export type LandPreview = { mode: 'terrace'; x: number; z: number; r: number; blend: number; h: number } | { mode: 'island'; x: number; z: number; r: number; h: number };
+export type LandPreview = { mode: 'terrace'; x: number; z: number; r: number; blend: number; h: number } | { mode: 'island'; x: number; z: number; r: number; h: number; p?: number };
 
 /** An island rising out of the sea: everything within r is lowered by `drop` m (eases to 0). */
 export interface Rise {
@@ -77,6 +95,9 @@ interface NodeData {
   lastUsed: number;
   /** Heights with the edits applied (cached until an edit touching this node changes). */
   ed?: Edited;
+  /** Top (world Y) of the islands standing on this node, for culling; islVer = the island list it was made for. */
+  islTop?: number;
+  islVer?: number;
 }
 
 interface Edited {
@@ -90,26 +111,60 @@ interface Edited {
   eff: Float32Array | null;
 }
 
-const editKey = (a: { x: number; z: number; r: number; h: number; blend?: number }) => `${a.x.toFixed(2)}|${a.z.toFixed(2)}|${a.r.toFixed(2)}|${(a.blend ?? 0).toFixed(2)}|${a.h.toFixed(2)}`;
+const editKey = (a: { x: number; z: number; r: number; h: number; blend?: number; p?: number }) => `${a.x.toFixed(2)}|${a.z.toFixed(2)}|${a.r.toFixed(2)}|${(a.blend ?? 0).toFixed(2)}|${a.h.toFixed(2)}|${(a.p ?? 0).toFixed(2)}`;
 
 async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
   const ds = new DecompressionStream('gzip');
   return new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
 }
 
-// the drag preview (one terrace or island) and island rise animations; islandP mirrors core's islandAt
+// the drag preview (one terrace or island) and island rise animations; islandP mirrors core's islandShape
+// + the plateau leveling of islandsAt (one island). uPrev = (x, z, r, plateau radius), uPrevAx = its long axis.
+const f = (v: number) => v.toFixed(4);
 const EDIT_GLSL = /* glsl */ `
 uniform vec4 uPrev;
+uniform vec2 uPrevAx;
 uniform float uPrevH;
 uniform int uPrevMode;
 uniform vec4 uRise[${MAX_RISE}];
 uniform int uNRise;
+float islandRidged(vec2 p) {
+  float n = 1. - abs(2. * seaNoise(p) - 1.);
+  return n * n;
+}
 float islandP(vec2 xz, vec4 s, float h) {
-  float d0 = length(xz - s.xy), r = s.z, core = r * ${ISLAND_PLATEAU.toFixed(3)};
-  if (d0 >= r * ${(1 + ISLAND_WARP * 0.5).toFixed(3)}) return ${NO_ISL.toFixed(1)};
-  float d = d0 + seaWarp(xz * (${ISLAND_NOISE.toFixed(1)} / r)) * r * ${ISLAND_WARP.toFixed(3)} * smoothstep(0., 1., (d0 - core * .6) / core);
+  float r = s.z, p = s.w, q = ${f(ISLAND_NOISE)} / r;
+  float d0 = length(xz - s.xy);
+  if (d0 >= r * ${f(1 + (ISLAND_WARP + ISLAND_WARP_FINE) * 0.5 + ISLAND_SHIFT)}) return ${NO_ISL.toFixed(1)};
+  vec2 ax = uPrevAx, e = xz - (s.xy + ax * r * ${f(ISLAND_SHIFT)});
+  float b = e.y * ax.x - e.x * ax.y, along = e.x * ax.x + e.y * ax.y;
+  float el = length(vec2(along, b / ${f(ISLAND_ELONG)}));
+  if (d0 > p * 1.6 && el - ${f((ISLAND_WARP + ISLAND_WARP_FINE) * 0.5)} * r >= r) return ${NO_ISL.toFixed(1)};
+  float de = el + (seaWarp(xz * q * 1.6) * ${f(ISLAND_WARP)} + seaWarp(xz * q * 3.3 + vec2(4.1, -2.7)) * ${f(ISLAND_WARP_FINE)}) * r;
+  float d = d0 + (de - d0) * smoothstep(0., 1., (d0 - p * .6) / max(p, 1.));
   if (d >= r) return ${NO_ISL.toFixed(1)};
-  return h - (h + ${ISLAND_SHELF.toFixed(1)}) * smoothstep(0., 1., (d - core) / (r - core));
+  float C = r * ${f(ISLAND_COAST)}, v;
+  if (d >= C) {
+    float t = (d - C) / (r - C);
+    v = -${f(ISLAND_SHELF)} * (1. - (1. - t) * (1. - t));
+  } else {
+    float u = (C - d) / C, H = clamp(r * ${f(ISLAND_RELIEF.k)}, ${f(ISLAND_RELIEF.min)}, ${f(ISLAND_RELIEF.max)});
+    float cliff = smoothstep(0., 1., (seaNoise(xz * q / 420. + vec2(17.1, 3.7)) - .5) / .2);
+    v = (h + cliff * .08 * H * (1. - smoothstep(0., 1., (u - .08) / .22))) * smoothstep(0., 1., u / (.16 - .13 * cliff));
+    float sp = b / (C * ${f(ISLAND_ELONG)} * .6);
+    float range = smoothstep(0., 1., (d0 - p * 1.15) / (r * .1 + 20.)) * smoothstep(0., 1., (along + r * .25) / (r * .3)) * exp(-sp * sp) * smoothstep(0., 1., u / .5);
+    float roll = smoothstep(0., 1., (d0 - p) / (p + r * .15)) * smoothstep(0., 1., u / .3);
+    if (range > 0. || roll > 0.) {
+      float er = length(e) + 1., rr = er / (r * .3);
+      vec2 cs = e / er;
+      float radial = islandRidged(cs * 2.6 + rr * 1.1 + vec2(5.3, 1.9)) * .62 + islandRidged(cs * 6.1 + rr * 2.4 + vec2(2.2, 8.4)) * .38;
+      float iso = islandRidged(xz * q / 170. + vec2(3.1, 4.7));
+      float ridge = mix(iso, radial, smoothstep(0., 1., (er - r * .05) / (r * .35))) * .8 + islandRidged(xz * q / 60. + vec2(7.7, .6)) * .2;
+      v += H * (range * (.25 + .75 * ridge) + roll * .14 * ridge);
+    }
+  }
+  // its plateau is level
+  return mix(v, h, 1. - smoothstep(0., 1., (d0 - p) / (p * .35 + 40.)));
 }
 `;
 
@@ -136,14 +191,26 @@ void main() {
     if (i >= uNRise) break;
     if (length(w.xz - uRise[i].xy) < uRise[i].z) il -= uRise[i].w;
   }
+  vec3 nrm = normal;
+  float sea = seaLevel(w.xz);
   if (uPrevMode == 1) h = mix(h, uPrevH, 1. - smoothstep(uPrev.z, uPrev.z + uPrev.w, length(w.xz - uPrev.xy)));
-  else if (uPrevMode == 2) il = max(il, islandP(w.xz, uPrev, uPrevH));
-  float rel = max(h - seaLevel(w.xz), il);
-  vH = h;
+  else if (uPrevMode == 2) {
+    float pv = islandP(w.xz, uPrev, uPrevH);
+    if (pv > il && pv > h - sea) {
+      // the previewed island shows here: shade its own slopes (the baked normals are the sea floor's)
+      float e = max(4., uPrev.z * .006);
+      float px = islandP(w.xz + vec2(e, 0.), uPrev, uPrevH), pz = islandP(w.xz + vec2(0., e), uPrev, uPrevH);
+      if (min(px, pz) > -1e3) nrm = normalize(vec3(-(px - pv) * uEX / e, 1., -(pz - pv) * uEX / e));
+    }
+    il = max(il, pv);
+  }
+  float rel = max(h - sea, il);
+  // ground height as it shows (an island standing on the sea counts as land that high: upland woods)
+  vH = max(h, il + sea);
   vIsl = il;
   w.y = (rel > 0. ? rel * uEX : 0.) - skirt + uYOff;
   vW = w.xyz;
-  vN = normal;
+  vN = nrm;
   vec4 mv = viewMatrix * w;
   vDepth = -mv.z;
   gl_Position = projectionMatrix * mv;
@@ -257,6 +324,7 @@ export class Terrain {
   private growth: Growth[] = [];
   private flats: Flat[] = [];
   private islands: Island[] = [];
+  private islVer = 0;
   private rises: Rise[] = [];
   private preview: LandPreview | null = null;
   /** World rects (x0, z0, x1, z1) whose edits changed since the last frame: their chunks get rebuilt. */
@@ -271,6 +339,7 @@ export class Terrain {
       uNGrow: { value: 0 },
       uTop: { value: 700 },
       uPrev: { value: new THREE.Vector4() },
+      uPrevAx: { value: new THREE.Vector2(1, 0) },
       uPrevH: { value: 0 },
       uPrevMode: { value: 0 },
       uRise: { value: Array.from({ length: MAX_RISE }, () => new THREE.Vector4()) },
@@ -383,8 +452,9 @@ export class Terrain {
 
   /** Raised islands (any number), baked like the terraces. */
   setIslands(list: Island[]) {
-    this.markChanged(this.islands, list, (s) => s.r * (1 + ISLAND_WARP * 0.5));
+    this.markChanged(this.islands, list, islandReach);
     this.islands = list.slice();
+    this.islVer++;
   }
 
   get islandList(): readonly Island[] {
@@ -405,12 +475,28 @@ export class Terrain {
     const u = this.material.uniforms;
     u.uPrevMode!.value = p ? (p.mode === 'terrace' ? 1 : 2) : 0;
     if (!p) return;
-    (u.uPrev!.value as THREE.Vector4).set(p.x, p.z, p.r, p.mode === 'terrace' ? p.blend : 0);
+    (u.uPrev!.value as THREE.Vector4).set(p.x, p.z, p.r, p.mode === 'terrace' ? p.blend : islandPlateau(p));
+    if (p.mode === 'island') {
+      const th = islandHeading(p.x, p.z);
+      (u.uPrevAx!.value as THREE.Vector2).set(Math.cos(th), Math.sin(th));
+    }
     u.uPrevH!.value = p.h;
   }
 
+  /** Highest a raised island stands over a node (world Y; its hills can rise far above the sea floor's baked max). */
+  private islandTop(n: NodeData): number {
+    if (n.islVer === this.islVer) return n.islTop!;
+    let top = -Infinity;
+    for (const s of this.islands) {
+      const R = islandReach(s);
+      if (s.x + R > n.x0 && s.x - R < n.x0 + n.size && s.z + R > n.z0 && s.z - R < n.z0 + n.size) top = Math.max(top, islandPeak(s) * EX + 10);
+    }
+    n.islVer = this.islVer;
+    return (n.islTop = top);
+  }
+
   /** Marks the ground under edits that were added, removed or changed. */
-  private markChanged<T extends { x: number; z: number; r: number; h: number; blend?: number }>(old: readonly T[], next: readonly T[], reach: (e: T) => number) {
+  private markChanged<T extends { x: number; z: number; r: number; h: number; blend?: number; p?: number }>(old: readonly T[], next: readonly T[], reach: (e: T) => number) {
     const a = new Set(old.map(editKey)), b = new Set(next.map(editKey));
     for (const e of old) if (!b.has(editKey(e))) this.dirty.push([e.x - reach(e), e.z - reach(e), e.x + reach(e), e.z + reach(e)]);
     for (const e of next) if (!a.has(editKey(e))) this.dirty.push([e.x - reach(e), e.z - reach(e), e.x + reach(e), e.z + reach(e)]);
@@ -424,7 +510,7 @@ export class Terrain {
     const x0 = n.x0 - step, z0 = n.z0 - step, x1 = n.x0 + n.size + 2 * step, z1 = n.z0 + n.size + 2 * step;
     const near = (x: number, z: number, r: number) => x + r > x0 && x - r < x1 && z + r > z0 && z - r < z1;
     const fl = this.flats.filter((f) => near(f.x, f.z, f.r + f.blend));
-    const il = this.islands.filter((s) => near(s.x, s.z, s.r * (1 + ISLAND_WARP * 0.5)));
+    const il = this.islands.filter((s) => near(s.x, s.z, islandReach(s)));
     if (!fl.length && !il.length) return (n.ed = { src, h: src, isl: null, eff: null });
     const h = fl.length ? new Float32Array(G * G) : src;
     const isl = il.length ? new Float32Array(G * G) : null;
@@ -716,7 +802,7 @@ export class Terrain {
     const visit = (n: NodeData) => {
       n.lastUsed = now;
       this.box.min.set(n.x0, n.min, n.z0);
-      this.box.max.set(n.x0 + n.size, n.max, n.z0 + n.size);
+      this.box.max.set(n.x0 + n.size, Math.max(n.max, this.islandTop(n)), n.z0 + n.size);
       if (n.L > 0 && !this.frustum.intersectsBox(this.box)) return;
       const d = this.box.distanceToPoint(cam);
       if (d >= n.size * this.lodK) return emit(n, 4);

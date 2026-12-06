@@ -60,7 +60,8 @@ export async function setupDrag(page: Page, want: 'sea' | 'mountain', exclude: s
           const h = t.land.height(x, z);
           if (kind === 'sea') return h < 0 && t.relAt(x, z) < -15;
           const s = Math.max(Math.abs(t.land.height(x + 60, z) - t.land.height(x - 60, z)), Math.abs(t.land.height(x, z + 60) - t.land.height(x, z - 60))) / 120;
-          return t.relAt(x, z) > 25 && s > 0.3;
+          // a real mountain (dry baked land), not the hills of a raised island an earlier drop made
+          return h > 25 && t.relAt(x, z) > 25 && t.islandAt(x, z) < 0 && s > 0.3;
         };
         const movable = all.filter((p) => p.e.kind === 'place' && !(skip as string[]).includes(p.e.id) && w.riding.some((r: A) => r.owner === p.e.id));
         let best: A = null;

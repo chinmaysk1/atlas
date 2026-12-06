@@ -15,6 +15,7 @@ import { assetJobs, landmarks, links, nodes, places } from '../db/schema';
 import {
   bareRel,
   deriveIslands,
+  DROP_MARGIN,
   dropBounds,
   dropSpot,
   gridLand,
@@ -88,7 +89,7 @@ export interface MapState {
 /** The islands for a set of placed items over the grown terrain. */
 export function islandsFor(t: Terrain, items: readonly PlacedItem[], growth: readonly Growth[]): Island[] {
   const land: LandItem[] = items.filter((i) => i.kind !== 'landmark').map((i) => ({ id: i.id, kind: i.kind as LandItem['kind'], parent: i.parent, x: i.x, z: i.z }));
-  return deriveIslands(land, bareRel(t.land, growth, t.top));
+  return deriveIslands(land, bareRel(t.land, growth, t.top), t.half + DROP_MARGIN);
 }
 
 /** Everything on the map as placement items (areas, districts, places, landmarks) plus the grown land. */
