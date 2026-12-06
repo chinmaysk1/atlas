@@ -50,6 +50,12 @@ export function hapticsEnabled(): boolean {
   return (cached = v !== '0');
 }
 
+/** Calls `f` whenever Haptics is turned on or off in Settings (for non-React DOM, like the map labels). */
+export function onHapticsChange(f: () => void): () => void {
+  subs.add(f);
+  return () => subs.delete(f);
+}
+
 export function setHapticsEnabled(on: boolean) {
   try {
     localStorage.setItem(KEY, on ? '1' : '0');

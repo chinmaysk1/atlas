@@ -22,7 +22,7 @@ export default defineConfig({
     reuseExistingServer: false,
   },
   projects: [
-    { name: 'desktop', testIgnore: /gate\.spec/, use: { viewport: { width: 1440, height: 900 } } },
+    { name: 'desktop', testIgnore: /(gate|webkit-iphone)\.spec/, use: { viewport: { width: 1440, height: 900 } } },
     // UI4: the user's browser. Desktop Firefox for the world specs (GPU prefs as in apps/web/scripts/ui4-browsers.mjs)
     {
       name: 'firefox',
@@ -35,13 +35,14 @@ export default defineConfig({
         },
       },
     },
-    { name: 'phone', testIgnore: /gate\.spec/, use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true } },
+    { name: 'phone', testIgnore: /(gate|webkit-iphone)\.spec/, use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true } },
     // the P2 gate opens its own desktop and phone contexts side by side
     { name: 'gate', testMatch: /gate\.spec/ },
     // the user's iPhone (home-screen web app): Chromium with iPhone emulation, real touch input through CDP
     {
       name: 'iphone',
       testMatch: /(iphone|raised-island)\.spec/,
+      testIgnore: /webkit-iphone\.spec/, // Safari's engine: playwright.webkit.config.ts
       use: { ...devices['iPhone 13'], browserName: 'chromium', defaultBrowserType: 'chromium' },
     },
   ],

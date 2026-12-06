@@ -1,5 +1,6 @@
 // HTML label overlay: zoom-level rules, priority, and collision avoidance.
 import * as THREE from 'three';
+import { hapticsEnabled, onHapticsChange } from '../haptics';
 import type { ZoomLevel } from './types';
 
 export type LabelKind = 'area' | 'district' | 'place' | 'geo';
@@ -53,7 +54,13 @@ export class Labels {
   /** Extra visibility rule (e.g. only labels on land that has grown). */
   visible: ((id: string) => boolean) | null = null;
 
-  constructor(private root: HTMLElement) {}
+  private offHx: () => void;
+  constructor(private root: HTMLElement) {
+    this.offHx = onHapticsChange(() => {
+      const on = hapticsEnabled();
+      for (const n of this.root.querySelectorAll<HTMLElement>('.lbl .lt[data-hx-name]')) setNameHx(n, on);
+    });
+  }
 
   set(defs: LabelDef[]) {
     for (const l of this.list) l.el.remove();
@@ -69,6 +76,9 @@ export class Labels {
       const name = document.createElement('span');
       name.className = 'lt';
       name.textContent = d.text;
+      // iPhone: a tap on the name ticks (a hidden switch under the finger; see map/HapticTap.tsx). Only the
+      // name, so the ⋯ button keeps its own taps. Follows the Haptics switch in Settings.
+      if (d.clickable) setNameHx(name, hapticsEnabled());
       el.appendChild(name);
       if (d.text.length > 24) el.title = d.text;
       if (d.clickable) {
@@ -192,7 +202,33 @@ Click to go there · drag to move · ⋯ for options`;
   }
 
   dispose() {
+    this.offHx();
     for (const l of this.list) l.el.remove();
     this.list = [];
   }
+}
+
+/** Puts the hidden haptic switch inside a label's name (or takes it out). */
+function setNameHx(name: HTMLElement, on: boolean) {
+  name.dataset.hxName = '';
+  const had = name.querySelector(':scope > label.hx');
+  if (!on) {
+    had?.remove();
+    name.classList.remove('hx-host');
+    return;
+  }
+  if (had) return;
+  name.classList.add('hx-host');
+  const lab = document.createElement('label');
+  lab.className = 'hx';
+  lab.setAttribute('aria-hidden', 'true');
+  lab.dataset.haptic = '';
+  const sw = document.createElement('input');
+  sw.type = 'checkbox';
+  sw.setAttribute('switch', '');
+  sw.dataset.hx = '';
+  sw.tabIndex = -1;
+  sw.setAttribute('aria-hidden', 'true');
+  lab.appendChild(sw);
+  name.appendChild(lab);
 }

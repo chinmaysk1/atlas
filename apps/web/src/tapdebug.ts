@@ -42,6 +42,23 @@ if (typeof window !== 'undefined' && (matchMedia('(pointer: coarse)').matches ||
     const r = ns.getBoundingClientRect();
     return { cls: ns.className, snap: ns.dataset.snap ?? null, vis: getComputedStyle(ns).visibility, top: Math.round(r.top), h: Math.round(r.height), iw: innerWidth, ih: innerHeight };
   };
+  // the keyboard: page height, visible area, pan (logged when it changes, and again a frame after our reset)
+  const vvState = () => {
+    const v = window.visualViewport;
+    const a = document.activeElement as HTMLElement | null;
+    const r = a && a !== document.body ? a.getBoundingClientRect() : null;
+    return { ih: innerHeight, vvH: v ? Math.round(v.height) : null, vvTop: v ? Math.round(v.offsetTop) : null, sy: Math.round(scrollY), focus: a && a !== document.body ? desc(a).slice(0, 80) : null, fTop: r ? Math.round(r.top) : null, fBot: r ? Math.round(r.bottom) : null };
+  };
+  let lastVv = '';
+  const logVv = () => {
+    const s = JSON.stringify(vvState());
+    if (s === lastVv) return;
+    lastVv = s;
+    buf.push({ t: Math.round(performance.now() - t0), type: 'viewport', state: s });
+  };
+  window.visualViewport?.addEventListener('resize', () => { logVv(); setTimeout(logVv, 120); });
+  window.visualViewport?.addEventListener('scroll', () => { logVv(); setTimeout(logVv, 120); });
+  window.addEventListener('focusin', () => setTimeout(logVv, 400));
   let lastNs = '';
   setInterval(() => {
     const s = JSON.stringify(snap());

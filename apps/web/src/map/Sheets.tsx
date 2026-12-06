@@ -167,28 +167,27 @@ export function Sheets({
         w: number;
         h: number;
       }[] = [];
+      // PHONE PASS: a sheet you are typing in (its add box or a row edit is open) is never hidden
+      const busy = (el: HTMLElement) => !!el.querySelector('form.sh-add, .sh-edit');
       for (const id of ids) {
         const el = els.current.get(id);
         if (!el) continue;
         const a = world.anchorOf(id);
-        if (
-          a &&
-          a.front &&
-          a.shown &&
-          a.x > S.l - 20 &&
-          a.x < S.r + 20 &&
-          a.y > S.t - 10 &&
-          a.y < S.b + 10
-        ) {
+        const onScreen =
+          !!a && a.front && a.shown && a.x > S.l - 20 && a.x < S.r + 20 && a.y > S.t - 10 && a.y < S.b + 10;
+        // ...not even when the keyboard shrinks the page and its place ends up below the visible area: it
+        // stays, with its place's point held at the edge of the screen
+        const keep = !onScreen && !!a && busy(el);
+        if (onScreen || keep) {
           let z = sizes.current.get(el);
           if (!z) sizes.current.set(el, (z = { w: el.offsetWidth, h: el.offsetHeight }));
-          cand.push({ id, el, ax: a.x, ay: a.y, r: Math.min(a.r, 170), w: z.w, h: z.h });
+          const ax = Math.min(Math.max(a!.x, S.l), S.r),
+            ay = Math.min(Math.max(a!.y, S.t), S.b);
+          cand.push({ id, el, ax, ay, r: Math.min(a!.r, 170), w: z.w, h: z.h });
         } else setVis(el, 'hidden');
       }
       const nt = noteRef.current;
       const ne = noteEl.current;
-      // PHONE PASS: a sheet you are typing in (its add box or a row edit is open) is never hidden
-      const busy = (el: HTMLElement) => !!el.querySelector('form.sh-add, .sh-edit');
       // the place with the open note goes first: it needs room for both sheets; then a sheet in use; then
       // the fuller sheet (more open tasks + notes; a tie goes to more tasks); then nearest the middle
       const st = getState();
@@ -573,12 +572,15 @@ const PlaceSheet = memo(function PlaceSheet({
       const { pointerId, clientX, clientY } = e;
       // watched from the window (capture): the map may be following this finger, and then the row gets no moves
       const watch = (ev: PointerEvent) => {
+        // a second finger anywhere: it's a pinch, not a hold (the map keeps both fingers)
+        if (ev.type === 'pointerdown') return ev.pointerId !== pointerId && clearHold();
         if (ev.pointerId !== pointerId) return;
         if (ev.type !== 'pointermove' || Math.hypot(ev.clientX - clientX, ev.clientY - clientY) > 8) clearHold();
       };
-      for (const t of ['pointermove', 'pointerup', 'pointercancel']) addEventListener(t, watch as EventListener, true);
+      const kinds = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'];
+      for (const t of kinds) addEventListener(t, watch as EventListener, true);
       const off = () => {
-        for (const t of ['pointermove', 'pointerup', 'pointercancel']) removeEventListener(t, watch as EventListener, true);
+        for (const t of kinds) removeEventListener(t, watch as EventListener, true);
       };
       hold.current = { id: pointerId, off, timer: setTimeout(() => lift(pointerId, item, row, clientX, clientY), HOLD_MS) };
       return;
