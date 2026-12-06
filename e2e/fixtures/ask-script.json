@@ -1,0 +1,13 @@
+{
+  "steps": [
+    { "sleep": 400 },
+    { "tool": "search", "args": { "query": "Spotter" } },
+    { "sleep": 900 },
+    {
+      "say": "**Spotter** is your sim-racing voice spotter. It holds the notes **Voice callout test** and **Release checklist**; the next step is to try the left and right callouts with two cars alongside.",
+      "resumed": "Same thread, so I remember: next for **Spotter** is the left/right callout test, then the **Release checklist**.",
+      "chunks": 14,
+      "delay": 160
+    }
+  ]
+}

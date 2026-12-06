@@ -44,6 +44,13 @@
 			flush_interval -1
 		}
 	}
+	# AI mode's answer stream (SSE): every text delta goes straight through, never compressed or buffered.
+	@askstream path_regexp askstream ^/api/ask/[0-9a-fA-F-]+/stream$
+	handle @askstream {
+		reverse_proxy server:3000 {
+			flush_interval -1
+		}
+	}
 	# Everything else: compressed (encode's own `match` only takes response matchers, so it lives here).
 	handle {
 		encode zstd gzip

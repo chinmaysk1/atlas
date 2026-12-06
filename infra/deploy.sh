@@ -64,6 +64,8 @@ set_var() { # upsert KEY=VALUE, or delete the key when VALUE is empty
   [ -n "$2" ] && echo "$1=$2" >> .env.tmp
   mv .env.tmp .env; chmod 600 .env
 }
+# AI mode: the server <-> runner shared secret, made once on the server (never copied back)
+grep -q '^RUNNER_ASK_SECRET=.' .env || set_var RUNNER_ASK_SECRET "$(openssl rand -hex 32)"
 set_var SITE_ADDRESS "$SITE_ADDRESS"
 set_var SITE_PORT "$SITE_PORT"
 set_var ACME_CA "$ACME_CA"

@@ -597,6 +597,8 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
     { id: uuid, confirm: z.literal(true) },
     async ({ id }) => {
       if (proposeOnly) return fullOnly('purge_node');
+      if (who.purge === false)
+        return fail('forbidden: purge_node needs the user to ask for a permanent delete in this message (say "purge" or "delete permanently"). Use delete_node (soft, undoable) instead.');
       const r = await svc.nodes.purge(id, actor);
       return ok({ ok: true, purged: r.purged.length, activityId: r.activityId });
     },

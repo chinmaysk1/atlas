@@ -55,7 +55,7 @@ describe('client', () => {
 
   it('lists every route exactly once under /api with a response schema', () => {
     const names = Object.keys(routes);
-    expect(names.length).toBe(53); // Includes the five P6 import routes and the five LOCATIONS routes (3 location, suggestion locations, import sessions).
+    expect(names.length).toBe(57); // Includes the five P6 import routes and the five LOCATIONS routes (3 location, suggestion locations, import sessions), and the four AI mode routes.
     const keys = Object.values(routes).map((r) => `${r.method} ${r.path}`);
     expect(new Set(keys).size).toBe(keys.length);
   });

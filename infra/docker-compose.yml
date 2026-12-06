@@ -31,6 +31,10 @@ services:
       PUBLIC_ORIGIN: https://${SITE_ADDRESS}:${SITE_PORT:-443}
       TRUST_PROXY: "true"
       COOKIE_SECURE: "true"
+      # AI mode (docs/AI-SEARCH-NOTES.md): the runner's internal ask endpoint on the `agents` network. Off while
+      # RUNNER_ASK_SECRET is empty (deploy.sh generates it in .env).
+      RUNNER_ASK_URL: ${RUNNER_ASK_URL:-http://agent-runner:3100}
+      RUNNER_ASK_SECRET: ${RUNNER_ASK_SECRET:-}
     volumes:
       - atlas_data:/data
     networks: [edge, internal, agents]
@@ -99,6 +103,14 @@ services:
       RUNNER_MODEL_MEDIUM: ${RUNNER_MODEL_MEDIUM:-sonnet}
       RUNNER_MODEL_HIGH: ${RUNNER_MODEL_HIGH:-opus}
       RUNNER_CODEX_SANDBOX: ${RUNNER_CODEX_SANDBOX:-workspace-write}
+      # AI mode: the search bar's questions (port 3100 on the `agents` network only, never published). No daily
+      # cap, no job lock. Sonnet at medium effort; ONLY AI mode falls back to Codex at a Claude usage limit
+      # (the jobs above stay Claude-only). Codex must be logged in in the runner for the fallback to work.
+      RUNNER_ASK_SECRET: ${RUNNER_ASK_SECRET:-}
+      RUNNER_CLI_ASK: ${RUNNER_CLI_ASK:-claude,codex}
+      RUNNER_ASK_MODEL: ${RUNNER_ASK_MODEL:-sonnet}
+      RUNNER_ASK_EFFORT: ${RUNNER_ASK_EFFORT:-medium}
+      RUNNER_ASK_MAX: ${RUNNER_ASK_MAX:-2}
       CANVAS_BASE_URL: ${CANVAS_BASE_URL:-}
       CANVAS_COOKIES_FILE: /canvas/cookies.json
     volumes:

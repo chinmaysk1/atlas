@@ -26,6 +26,11 @@ export interface TokenPrincipal {
   /** The actor name. */
   name: string;
   scope: TokenScope;
+  /**
+   * AI mode's short-lived run tokens: false unless the user's own message asked to delete something for good,
+   * so purge_node is refused even though the scope is full. Stored tokens leave it unset (allowed).
+   */
+  purge?: boolean;
 }
 
 export function tokenService(ctx: Ctx) {
