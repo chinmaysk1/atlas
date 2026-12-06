@@ -56,11 +56,12 @@ describe('free placement (the shared drop rule)', () => {
   it("an area's island grows to hold its wet places", () => {
     const area: LandItem = { id: 'a', kind: 'area', x: -5000, z: 0 };
     const alone = deriveIslands([area], rel)[0]!;
-    const withKid = deriveIslands([area, { id: 'k', kind: 'place', parent: 'a', x: -5000 + 700, z: 0 }], rel);
+    const withKid = deriveIslands([area, { id: 'k', kind: 'place', parent: 'a', x: -5000 + 1500, z: 0 }], rel);
     const big = withKid.find((i) => i.x === area.x)!;
     expect(big.r).toBeGreaterThan(alone.r);
-    // the place between them is dry land
-    expect(landWithIslands(rel, withKid).height(-5000 + 350, 0)).toBeGreaterThan(1);
+    // the place and the land between them are dry
+    expect(landWithIslands(rel, withKid).height(-5000 + 1500, 0)).toBeGreaterThan(1);
+    expect(landWithIslands(rel, withKid).height(-5000 + 750, 0)).toBeGreaterThan(1);
   });
 
   it('island profile: plateau, coast, shelf, nothing beyond', () => {

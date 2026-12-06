@@ -26,7 +26,7 @@ export default defineConfig({
     // UI4: the user's browser. Desktop Firefox for the world specs (GPU prefs as in apps/web/scripts/ui4-browsers.mjs)
     {
       name: 'firefox',
-      testMatch: /(ui(4-(world|panels)|5|6|6-api|6b)|locations|approve-size)\.spec/,
+      testMatch: /(ui(4-(world|panels)|5|6|6-api|6b)|locations|approve-size|raised-island)\.spec/,
       use: {
         browserName: 'firefox',
         viewport: { width: 1440, height: 900 },
@@ -41,7 +41,7 @@ export default defineConfig({
     // the user's iPhone (home-screen web app): Chromium with iPhone emulation, real touch input through CDP
     {
       name: 'iphone',
-      testMatch: /iphone\.spec/,
+      testMatch: /(iphone|raised-island)\.spec/,
       use: { ...devices['iPhone 13'], browserName: 'chromium', defaultBrowserType: 'chromium' },
     },
   ],
