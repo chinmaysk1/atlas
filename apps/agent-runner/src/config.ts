@@ -75,10 +75,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
     backoffMaxMs: num(env.RUNNER_BACKOFF_MAX_HOURS, 8) * 3_600_000,
     bins: { claude: argv(env.RUNNER_CLAUDE_BIN, ['claude']), codex: argv(env.RUNNER_CODEX_BIN, ['codex']) },
     order: {
-      assets: clis(env.RUNNER_CLI_ASSETS, ['claude', 'codex']),
-      canvas: clis(env.RUNNER_CLI_CANVAS, ['codex', 'claude']),
-      extract: clis(env.RUNNER_CLI_EXTRACT, ['claude', 'codex']),
-      links: clis(env.RUNNER_CLI_LINKS, ['codex', 'claude']),
+      assets: clis(env.RUNNER_CLI_ASSETS, ['claude']),
+      canvas: clis(env.RUNNER_CLI_CANVAS, ['claude']),
+      extract: clis(env.RUNNER_CLI_EXTRACT, ['claude']),
+      links: clis(env.RUNNER_CLI_LINKS, ['claude']),
       describe: clis(env.RUNNER_CLI_DESCRIBE, ['claude']),
     },
     models: {

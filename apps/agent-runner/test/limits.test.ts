@@ -131,6 +131,7 @@ describe('runner: cap, back-off, fallback (fake CLI)', () => {
 
   it('a usage limit backs that CLI off (to the stated reset) and the job falls through to the other CLI', async () => {
     const t = setup();
+    t.cfg.order.extract = ['claude', 'codex']; // the fallback mechanism itself (jobs default to Claude only)
     const reset = Date.parse('2026-11-28T12:00:00Z') / 1000; // two hours from "now"
     t.script({ claude: { steps: [{ print: `Claude AI usage limit reached|${reset}` }, { exit: 1 }] }, codex: { steps: [{ print: 'ok' }] } });
     const now = () => new Date('2026-11-28T10:00:00Z');

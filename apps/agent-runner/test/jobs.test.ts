@@ -220,7 +220,7 @@ describe('canvas', () => {
     expect(op.node.sources[0]!.sessionId).toBe('assignment:9001');
     // the prompt told the agent where things go and gave it the course places
     expect(rig.invocations()[0]!.prompt).toMatch(/CSC 365/);
-    expect(rig.invocations()[0]!.flavour).toBe('codex');
+    expect(rig.invocations()[0]!.flavour).toBe('claude'); // scheduled jobs are Claude-only (only AI mode may use Codex)
 
     // again: nothing new, no CLI run (canvasSeen)
     expect((await run('canvas', { canvas: job })).message).toBe('3 Canvas items, nothing new');
