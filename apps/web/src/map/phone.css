@@ -256,3 +256,172 @@
 .map.phone :is(button, [role='button'], [role='menuitem'], .sh-row):active {
   opacity: 0.7;
 }
+
+/* ---- HAPTICS (map/HapticTap.tsx): the hidden switch's label covers its control's whole tap target, so the
+   finger's own tap toggles the switch and iOS ticks. Invisible, never focused (the input is display:none). ---- */
+.hx-host.hx-host {
+  position: relative;
+}
+.hx {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: inherit;
+  cursor: inherit;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.hx > input {
+  display: none;
+}
+/* a disabled control never ticks */
+:disabled > .hx {
+  display: none;
+}
+/* controls whose hit area reaches past their box (a pseudo-element) get a label just as big */
+.search .ai-toggle > .hx {
+  inset: -7px;
+}
+.ask-btn > .hx {
+  inset: -4px;
+}
+.map.phone :is(.sh-ib, .ns-ib, .ui4-x, .ib, .ns-clear, .cb, .sh-edit-x, .sh-edit-ok, .info) > .hx {
+  inset: auto;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+.map.phone .msheet button.sh-add > .hx {
+  inset: 0 0 auto 0;
+  height: max(100%, 44px);
+}
+/* the pseudo-element hit areas let the tap through to the label under them */
+.hx-host:has(> .hx)::after,
+.hx-host:has(> .hx)::before {
+  pointer-events: none;
+}
+
+/* ---- PHONE: the note view is a bottom sheet (BottomSheet.ts). Its box is the full height; the sheet moves
+   only by transform (written per frame), so the rest of the page never re-lays out while dragging. ---- */
+.nsheet.bsheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  /* full height: under the search row, the back chip and the tray button (they stay usable) */
+  top: calc(max(16px, env(safe-area-inset-top)) + 104px);
+  bottom: var(--kb, 0px);
+  width: auto;
+  max-height: none;
+  border-radius: 14px 14px 0 0;
+  /* nearly opaque: the map's labels must not show through the text */
+  background: var(--bs-bg, rgba(250, 250, 252, 0.985));
+  box-shadow: 0 -1px 0 var(--hair), 0 -6px 24px rgba(0, 0, 0, 0.14);
+  transform: translate3d(0, 100%, 0);
+  will-change: transform;
+  animation: none;
+  contain: layout paint style;
+  overscroll-behavior: contain;
+}
+.bs-grab.bs-grab {
+  all: unset;
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 22px;
+  margin-bottom: -8px;
+  cursor: grab;
+  touch-action: none;
+}
+.bs-grab > span {
+  width: 38px;
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--mute) 45%, transparent);
+}
+.bs-grab:focus-visible > span {
+  outline: 2px solid var(--accent, #0a84ff);
+  outline-offset: 3px;
+}
+.map.dark .nsheet.bsheet {
+  --bs-bg: rgba(30, 30, 32, 0.985);
+}
+.nsheet.bsheet .ns-head {
+  touch-action: none;
+}
+/* a finger leaves no sticky hover on the title */
+@media (hover: none) {
+  .nsheet.bsheet .ns-title:not(:focus):hover {
+    background: none;
+  }
+}
+.nsheet.bsheet .ns-scroll {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  overscroll-behavior: contain;
+}
+/* below full the content doesn't scroll: a drag on it moves the sheet */
+.nsheet.bsheet:not([data-snap='full']) .ns-scroll,
+.nsheet.bsheet[data-dragging] .ns-scroll {
+  overflow: hidden;
+}
+.nsheet.bsheet[data-dragging] {
+  cursor: grabbing;
+}
+
+/* ---- PHONE: press and hold a sheet row to lift it, then drag to reorder or link (Sheets.tsx) ---- */
+.sheets.phone .sh-row {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sh-list {
+  position: relative;
+}
+.sh-row.lifted {
+  opacity: 1;
+  z-index: 2;
+  background: var(--sheet-bg);
+  transform: scale(1.03);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2), 0 0 0 0.5px var(--hair);
+  transition: transform 0.16s cubic-bezier(0.3, 0.7, 0.2, 1), box-shadow 0.16s;
+}
+.sh-gap {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent, #0a84ff);
+  pointer-events: none;
+  z-index: 3;
+}
+/* phone: the drag hint sits above the bottom bar (settings, undo), never under it */
+.sheets.phone .ct-hint {
+  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  white-space: nowrap;
+  font-size: 14px;
+}
+.lk-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  max-width: 220px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  z-index: 41;
+}
