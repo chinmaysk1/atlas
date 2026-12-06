@@ -47,3 +47,6 @@ export const login = (body: { username: string; password: string }) =>
   request('/api/login', { method: 'POST', body: JSON.stringify(body) });
 
 export const logout = () => request('/api/logout', { method: 'POST' });
+
+/** TEMP: tap debugging (see tapdebug.ts). */
+export const postTaps = (taps: unknown[]) => request('/api/debug/taps', { method: 'POST', body: JSON.stringify(taps) });

@@ -278,6 +278,12 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
   tokenRoutes(api, guards, svc, config);
   importRoutes(api, guards, svc, db, clientIp);
   askRoutes(api, guards, ask);
+  // TEMP (tap debugging on the user's iPhone): the app posts what each tap did; it only goes to the server log
+  api.post('/debug/taps', guards.requireAuth, guards.csrfWrite, async (c) => {
+    const body = await c.req.text();
+    console.log(`[taps] ${body.slice(0, 20_000)}`);
+    return c.json({ ok: true });
+  });
 
   api.onError(errorHandler);
   api.notFound((c) => c.json({ error: 'not_found' }, 404));
