@@ -39,6 +39,8 @@ export interface Status {
   canvasSeen: string[];
   /** describe: runs that ended without a usable result, per attachment id (two strikes and it is marked failed). */
   describeTries: Record<string, number>;
+  /** AI mode: the last question (it never counts against the cap). */
+  ask?: { lastAt: string; cli: CliName | null; result: 'ok' | 'limit' | 'failed' | 'cancelled'; ms: number };
 }
 
 export const emptyJob = (): JobStatus => ({

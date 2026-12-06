@@ -45,6 +45,24 @@ export interface RunnerConfig {
   importsDir: string;
   /** Where packages/world lives (kit sources the asset agent reads). */
   worldDir: string;
+  /**
+   * AI mode (the search bar's "Ask Atlas"): an internal HTTP endpoint the server calls with a shared secret.
+   * Its CLI order is its OWN (RUNNER_CLI_ASK, default claude then codex): only AI mode falls back to Codex;
+   * the scheduled jobs keep their own orders. No daily cap, no job lock.
+   */
+  ask: {
+    /** Off unless set (RUNNER_ASK_SECRET). */
+    secret: string | null;
+    port: number;
+    host: string;
+    order: CliName[];
+    /** Claude model alias and effort for AI mode (the user's choice: Sonnet, medium). */
+    model: string;
+    effort: string;
+    timeoutMs: number;
+    /** Questions running at once (each is one CLI process). */
+    max: number;
+  };
 }
 
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
@@ -75,10 +93,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
     backoffMaxMs: num(env.RUNNER_BACKOFF_MAX_HOURS, 8) * 3_600_000,
     bins: { claude: argv(env.RUNNER_CLAUDE_BIN, ['claude']), codex: argv(env.RUNNER_CODEX_BIN, ['codex']) },
     order: {
-      assets: clis(env.RUNNER_CLI_ASSETS, ['claude', 'codex']),
-      canvas: clis(env.RUNNER_CLI_CANVAS, ['codex', 'claude']),
-      extract: clis(env.RUNNER_CLI_EXTRACT, ['claude', 'codex']),
-      links: clis(env.RUNNER_CLI_LINKS, ['codex', 'claude']),
+      assets: clis(env.RUNNER_CLI_ASSETS, ['claude']),
+      canvas: clis(env.RUNNER_CLI_CANVAS, ['claude']),
+      extract: clis(env.RUNNER_CLI_EXTRACT, ['claude']),
+      links: clis(env.RUNNER_CLI_LINKS, ['claude']),
       describe: clis(env.RUNNER_CLI_DESCRIBE, ['claude']),
     },
     models: {
@@ -123,5 +141,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
     },
     importsDir: env.RUNNER_IMPORTS_DIR ?? join(stateDir, 'imports'),
     worldDir: env.ATLAS_WORLD_DIR ?? resolve(PKG_DIR, '../../packages/world'),
+    ask: {
+      secret: env.RUNNER_ASK_SECRET || null,
+      port: num(env.RUNNER_ASK_PORT, 3100),
+      host: env.RUNNER_ASK_HOST || '0.0.0.0',
+      order: clis(env.RUNNER_CLI_ASK, ['claude', 'codex']),
+      model: env.RUNNER_ASK_MODEL || 'sonnet',
+      effort: env.RUNNER_ASK_EFFORT || 'medium',
+      timeoutMs: num(env.RUNNER_ASK_TIMEOUT_MIN, 10) * 60_000,
+      max: num(env.RUNNER_ASK_MAX, 2),
+    },
   };
 }

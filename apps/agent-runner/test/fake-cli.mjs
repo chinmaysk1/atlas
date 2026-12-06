@@ -13,6 +13,13 @@
 //   { "write": "selfcheck.json", "json": {} }  write JSON into the working folder
 //   { "tool": "create_node", "args": {...}, "forEach": "canvas-new.json:items" }
 //      call an MCP tool; strings may use ${item.x} (forEach element) and ${file.a.0.b} (the JSON file).
+// AI mode (Claude `--output-format stream-json`, Codex `exec --json`): the same steps come out as the CLI's
+// JSON events (tool calls as tool_use / mcp_tool_call items), plus:
+//   { "say": "text", "chunks": 3, "delay": 50, "resumed": "text" }  answer text (Claude: that many deltas, `resumed` instead on --resume; Codex: one agent_message)
+//   { "sleep": 200 }                 wait (to see streaming)
+//   { "limit": "Claude AI usage limit reached|1735689600" }  fail the way a usage limit does, exit 1
+import { setTimeout as sleep } from 'node:timers/promises';
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -41,6 +48,14 @@ function mcpTarget() {
     if (!argv.includes('--strict-mcp-config')) throw new Error('missing --strict-mcp-config');
     const s = cfg.mcpServers.atlas;
     return { url: s.url, auth: s.headers.Authorization.replace('${ATLAS_MCP_TOKEN}', token) };
+  }
+  // AI mode passes the atlas server with -c overrides instead of config.toml
+  const over = argv.map((a, i) => (argv[i - 1] === '-c' ? a : null)).filter(Boolean);
+  const urlOver = over.find((a) => a.startsWith('mcp_servers.atlas.url='));
+  if (urlOver) {
+    if (!over.includes('mcp_servers.atlas.bearer_token_env_var="ATLAS_MCP_TOKEN"')) throw new Error('codex -c does not use ATLAS_MCP_TOKEN');
+    if (over.some((a) => /^mcp_servers\.(?!atlas\.)/.test(a))) throw new Error('codex got another MCP server');
+    return { url: JSON.parse(urlOver.slice('mcp_servers.atlas.url='.length)), auth: `Bearer ${token}` };
   }
   const toml = readFileSync(join(process.env.CODEX_HOME, 'config.toml'), 'utf8');
   const servers = [...toml.matchAll(/^\[mcp_servers\.([^\]]+)\]/gm)].map((m) => m[1]);
@@ -74,7 +89,61 @@ async function mcp() {
   return client;
 }
 
+// AI mode output formats
+const streamJson = flavour === 'claude' && argv[argv.indexOf('--output-format') + 1] === 'stream-json';
+const codexJson = flavour === 'codex' && argv.includes('--json');
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+const argAfter = (f) => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : null);
+const sessionId = argAfter('--resume') ?? argAfter('--session-id') ?? randomUUID();
+let said = '';
+let n = 0;
+if (streamJson) out({ type: 'system', subtype: 'init', session_id: sessionId, model: argAfter('--model'), tools: [], mcp_servers: [{ name: 'atlas', status: 'connected' }] });
+if (codexJson) out({ type: 'thread.started', thread_id: randomUUID() });
+
 for (const step of run.steps ?? []) {
+  if ((streamJson || codexJson) && ('say' in step || 'sleep' in step || 'limit' in step || 'tool' in step)) {
+    if ('sleep' in step) await sleep(step.sleep);
+    else if ('say' in step) {
+      // a follow-up (--resume) says `resumed` when the step has one
+      const sayText = argv.includes('--resume') && step.resumed ? step.resumed : step.say;
+      if (codexJson) out({ type: 'item.completed', item: { id: `item_${n++}`, type: 'agent_message', text: sayText } });
+      else {
+        out({ type: 'stream_event', event: { type: 'message_start', message: { id: `msg_${n++}` } } });
+        out({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } });
+        const k = Math.max(1, step.chunks ?? 1);
+        const size = Math.ceil(sayText.length / k);
+        for (let i = 0; i < sayText.length; i += size) {
+          out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: sayText.slice(i, i + size) } } });
+          if (step.delay) await sleep(step.delay);
+        }
+        out({ type: 'assistant', message: { content: [{ type: 'text', text: sayText }] }, session_id: sessionId });
+      }
+      said += (said ? '\n\n' : '') + sayText;
+    } else if ('limit' in step) {
+      if (codexJson) out({ type: 'turn.failed', error: { message: step.limit } });
+      else out({ type: 'result', subtype: 'success', is_error: true, result: step.limit, session_id: sessionId });
+      if (client) await client.close();
+      process.exit(1);
+    } else {
+      const id = `toolu_${n++}`;
+      const args = fill(step.args ?? {}, {});
+      if (codexJson) out({ type: 'item.started', item: { id, type: 'mcp_tool_call', server: 'atlas', tool: step.tool, arguments: args, status: 'in_progress' } });
+      else {
+        out({ type: 'stream_event', event: { type: 'message_start', message: { id: `msg_${n}` } } });
+        out({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id, name: `mcp__atlas__${step.tool}`, input: {} } } });
+        out({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: `mcp__atlas__${step.tool}`, input: args }] }, session_id: sessionId });
+      }
+      const r = await (await mcp()).callTool({ name: step.tool, arguments: args });
+      const text = r.content?.[0]?.text ?? '';
+      if (codexJson) out({ type: 'item.completed', item: { id, type: 'mcp_tool_call', server: 'atlas', tool: step.tool, arguments: args, status: r.isError ? 'failed' : 'completed' } });
+      else out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: text, is_error: !!r.isError } ] } });
+      if (step.expectError !== undefined && !!r.isError !== step.expectError) {
+        process.stderr.write(`tool ${step.tool} isError=${!!r.isError}: ${text}\n`);
+        process.exit(3);
+      }
+    }
+    continue;
+  }
   if (step.isolated) {
     const emptyConfig = flavour === 'claude'
       ? Object.keys(JSON.parse(readFileSync(argv[argv.indexOf('--mcp-config') + 1], 'utf8')).mcpServers).length === 0
@@ -101,4 +170,6 @@ for (const step of run.steps ?? []) {
   }
 }
 if (client) await client.close();
-process.stdout.write('fake cli done\n');
+if (streamJson) out({ type: 'result', subtype: 'success', is_error: false, result: said, session_id: sessionId });
+else if (codexJson) out({ type: 'turn.completed', usage: {} });
+else process.stdout.write('fake cli done\n');
