@@ -398,10 +398,30 @@ function PlaceSheet({
   const [editing, setEditing] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const pulse = usePulse(); // UI4 #11: the row an approve just added
+  // done tasks leave the list (a just-checked one fades out first); "Show done" brings them back
+  const [showDone, setShowDone] = useState(false);
+  const [leaving, setLeaving] = useState<Record<string, true>>({});
+  const check = (nid: string, done: boolean) => {
+    patchItem(nid, { status: done ? 'open' : 'done' });
+    if (done) return;
+    setLeaving((m) => ({ ...m, [nid]: true }));
+    setTimeout(
+      () =>
+        setLeaving((m) => {
+          const n = { ...m };
+          delete n[nid];
+          return n;
+        }),
+      1300,
+    );
+  };
   const touch = useRef(false);
   const linkCount = (nid: string) =>
     Object.values(s.links).filter((l) => !l.deletedAt && (l.src === nid || l.dst === nid)).length;
   if (!p) return null;
+  const isDone = (n: Node) => n.kind === 'task' && n.status === 'done';
+  const doneCount = items.filter(isDone).length;
+  const shown = items.filter((n) => !isDone(n) || showDone || leaving[n.id] || openItem === n.id);
   const open = items.filter((n) => n.kind === 'task' && n.status !== 'done').length;
   const notes = items.filter((n) => n.kind !== 'task').length;
   const meta = [
@@ -514,10 +534,10 @@ function PlaceSheet({
       {p.placeholder && <p className="sh-cap">Model coming on the next agent run</p>}
       <Locations nodeId={id} compact />
       <div className="sh-list" ref={listRef}>
-        {items.length === 0 && !adding && (
+        {shown.length === 0 && !doneCount && !adding && (
           <p className="sh-empty">{s.loaded[id] ? 'Nothing here yet.' : 'Loading…'}</p>
         )}
-        {items.map((n) => {
+        {shown.map((n) => {
           const task = n.kind === 'task',
             done = n.status === 'done';
           const sub = task ? (done ? '' : due(n.dueAt)) : snippet(n.bodyMd);
@@ -525,7 +545,7 @@ function PlaceSheet({
           return (
             <div
               key={n.id}
-              className={`sh-row${task ? ' task' : ''}${done ? ' done' : ''}${openItem === n.id ? ' cur' : ''}${drag?.over === n.id ? ' over' : ''}${drag?.item === n.id && drag.live ? ' from' : ''}${pulse === n.id ? ' ui4-pulse' : ''}`}
+              className={`sh-row${task ? ' task' : ''}${done ? ' done' : ''}${openItem === n.id ? ' cur' : ''}${drag?.over === n.id ? ' over' : ''}${drag?.item === n.id && drag.live ? ' from' : ''}${pulse === n.id ? ' ui4-pulse' : ''}${done && leaving[n.id] && !showDone ? ' leaving' : ''}`}
               data-item={n.id}
               onPointerDown={(e) => down(e, n.id)}
               onPointerMove={move}
@@ -557,7 +577,7 @@ function PlaceSheet({
                 <button
                   className="cb"
                   aria-label={done ? `Mark “${n.title}” open` : `Mark “${n.title}” done`}
-                  onClick={() => patchItem(n.id, { status: done ? 'open' : 'done' })}
+                  onClick={() => check(n.id, done)}
                 >
                   {done && <Icon.check />}
                 </button>
@@ -622,6 +642,11 @@ function PlaceSheet({
             </div>
           );
         })}
+        {doneCount > 0 && (
+          <button className="sh-done" onClick={() => setShowDone(!showDone)}>
+            {showDone ? 'Hide done' : `Show ${doneCount} done`}
+          </button>
+        )}
       </div>
       {adding ? (
         <form

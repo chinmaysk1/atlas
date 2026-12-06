@@ -187,6 +187,27 @@
   color: var(--mute);
   text-decoration: line-through;
 }
+.sh-row.leaving {
+  animation: sh-leave 300ms ease 900ms forwards;
+}
+@keyframes sh-leave {
+  to {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+button.sh-done {
+  all: unset;
+  display: block;
+  margin: 2px 8px 4px;
+  padding: 2px 0;
+  color: var(--mute);
+  font-size: 12px;
+  cursor: pointer;
+}
+button.sh-done:hover {
+  color: var(--fg);
+}
 .sh-sub {
   color: var(--mute);
   font-size: 11.5px;
