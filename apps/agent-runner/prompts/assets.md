@@ -6,6 +6,8 @@ A stranger who looks at your model from district zoom (a 45° view from a few hu
 - Real colors only from the signature materials: sig-red, sig-black, sig-green, sig-gold, sig-blue, sig-orange, sig-pink, sig-purple, neon (neon glows at Night). A hero may use several, like a roulette wheel.
 - Put the hero where the district camera sees it (in front of the entrance, on the roof, or as the building's shape), never hidden behind the building.
 - No other bold colors. The building is white, offwhite, glass and roof.
+- Abstract or general names still get a literal object: pick the thing people picture. "Housing" → a giant house key or a big red SOLD sign on a post; "Bay Area Housing" → a Golden Gate–style red bridge tower or a row of colorful Victorian "painted ladies"; "Work" → a giant briefcase; "Groceries" → a giant shopping cart. Use the "Where it sits" and "What is in it" lines to choose. Never skip the hero because the name is vague.
+- The very first thing to do after reading is replace the starter `model.ts` (it has no hero and fails the check on purpose).
 
 ## Tools (read this first)
 - Create and change files ONLY with the Write and Edit tools. Never use shell redirects or heredocs (`cat > file <<EOF`, `echo >`).

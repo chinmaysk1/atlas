@@ -12,3 +12,4 @@ coverage/
 
 # terrain bake downloads
 packages/world/terrain/.cache/
+.claude/

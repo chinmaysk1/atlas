@@ -19,7 +19,7 @@ remote() { ssh "${SSH_OPTS[@]}" "$ATLAS_SSH" "$@"; }
 echo "==> Uploading source"
 remote 'mkdir -p ~/atlas'
 EXCLUDES=(--exclude=node_modules --exclude=.git --exclude=docs/private --exclude=dist
-  --exclude=infra/.env --exclude=.work --exclude=test-results --exclude=playwright-report)
+  --exclude=infra/.env --exclude=.claude --exclude=.work --exclude=test-results --exclude=playwright-report)
 tar czf - "${EXCLUDES[@]}" . | remote 'tar xzf - -C ~/atlas'
 
 # Unpacking never deletes, so a file removed from the source would stay on the server and still be built

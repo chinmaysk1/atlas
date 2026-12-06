@@ -94,8 +94,10 @@ describe('assets', () => {
     expect(r.result).toBe('error');
     expect(r.message).toMatch(/gave up on Kitchen \(placeholder stays\)/);
     const inv = rig.invocations();
-    expect(inv).toHaveLength(2);
-    expect(inv[1]!.prompt).toMatch(/Your previous attempt failed[\s\S]*larger than the 64 m build limit/); // canonical build size, whatever the spot reserves on the map (UI4)
+    expect(inv).toHaveLength(4); // each attempt = first run + one repair pass
+    expect(inv[1]!.prompt).toMatch(/continuing work[\s\S]*larger than the 64 m build limit/);
+    expect(inv[2]!.prompt).toMatch(/Your previous attempt failed[\s\S]*larger than the 64 m build limit/); // canonical build size, whatever the spot reserves on the map (UI4)
+    expect(inv[2]!.prompt).toMatch(/`model.ts` already holds that attempt/); // the retry fixes the old model
     const [job] = await sql`SELECT status, attempts, error FROM asset_jobs`;
     expect(job).toMatchObject({ status: 'failed', attempts: 2 });
     expect((await rig.svc.world.get()).places.find((p) => p.id === kitchen)?.placeholder).toBe(true);
@@ -112,6 +114,46 @@ describe('assets', () => {
     expect(job!.error).toMatch(/selfcheck.json is missing/);
     // the retry prompt carries the tools hint
     expect(rig.invocations()[1]!.prompt).toMatch(/If a shell command is denied, do not stop/);
+  }, 180_000);
+
+  it('a repair pass fixes a failed check inside the same attempt', async () => {
+    await sql`DELETE FROM asset_jobs`;
+    await ramenPlaceholder();
+    rig.script({ runs: [{ steps: [{ copy: RAMEN, to: 'model.ts' }] }, { steps: [{ write: 'selfcheck.json', json: allYes }] }] });
+    const r = await run('assets');
+    expect(r.result).toBe('ok');
+    expect(rig.invocations()).toHaveLength(2);
+    expect(rig.invocations()[1]!.prompt).toMatch(/selfcheck.json is missing/);
+    const [job] = await sql`SELECT status, attempts FROM asset_jobs`;
+    expect(job).toMatchObject({ status: 'done', attempts: 1 });
+  }, 180_000);
+
+  it('an agent that never writes model.ts gets a clear error, not a style failure', async () => {
+    await sql`DELETE FROM asset_jobs`;
+    await ramenPlaceholder();
+    rig.script({ steps: [{ print: 'I could not do it.' }] });
+    await run('assets');
+    const [job] = await sql`SELECT status, error FROM asset_jobs`;
+    expect(job!.error).toMatch(/never wrote model.ts[\s\S]*I could not do it/);
+    expect(job!.error).not.toMatch(/no signature element/);
+  }, 180_000);
+
+  it('a failed job is re-queued on its own after a while, with the live (renamed) title', async () => {
+    await sql`DELETE FROM asset_jobs`;
+    const kitchen = await ramenPlaceholder();
+    await sql`UPDATE asset_jobs SET status = 'failed', attempts = 2, error = 'no signature element', spec = spec || '{"name":"Old name"}'::jsonb, updated_at = now() - interval '7 hours'`;
+    await rig.svc.nodes.update(kitchen, { title: 'Ramen Kitchen' }, 'you');
+    rig.script({ steps: [{ copy: RAMEN, to: 'model.ts' }, { write: 'selfcheck.json', json: allYes }] });
+    const r = await run('assets');
+    expect(r.message).toMatch(/built Ramen Kitchen/);
+    const inv = rig.invocations();
+    expect(inv[0]!.prompt).toMatch(/\*\*Ramen Kitchen\*\*/);
+    expect(inv[0]!.prompt).toMatch(/Your previous attempt failed[\s\S]*no signature element/);
+    // a fresh failure, a held one, and one whose retries are used up are left alone
+    await sql`UPDATE asset_jobs SET status = 'failed', error = 'held by overseer (test data)', updated_at = now() - interval '7 hours'`;
+    expect((await run('assets')).result).toBe('idle');
+    await sql`UPDATE asset_jobs SET error = 'x', spec = spec || '{"retries":3}'::jsonb`;
+    expect((await run('assets')).result).toBe('idle');
   }, 180_000);
 
   it('a usage limit gives the claim back without spending an attempt', async () => {

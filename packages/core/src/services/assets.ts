@@ -8,6 +8,8 @@ import { crumbsFor, whereText } from './tree';
 import { recordActivity } from './writes';
 
 export const MAX_ATTEMPTS = 2;
+/** How many times the runner may re-queue a failed job on its own (each gives MAX_ATTEMPTS more tries). */
+export const MAX_AUTO_RETRIES = 3;
 type JobRow = typeof assetJobs.$inferSelect;
 
 export interface AssetJob {
@@ -112,6 +114,34 @@ export function assetService(ctx: Ctx) {
       return jobOut(ctx.db, u!);
     },
 
+    /**
+     * Puts a failed job back in the queue with fresh attempts (its last error stays as feedback for the next
+     * try). `auto` retries are counted in spec.retries and capped at MAX_AUTO_RETRIES; a manual one always works.
+     */
+    async retry(id: string, opts: { auto?: boolean } = {}): Promise<AssetJob> {
+      return ctx.db.transaction(async (tx) => {
+        const [job] = await tx.select().from(assetJobs).where(eq(assetJobs.id, id)).for('update');
+        if (!job) throw notFound('Job not found');
+        if (job.status !== 'failed') throw conflict('not_failed', `That job is ${job.status}`);
+        const spec = (job.spec ?? {}) as Record<string, unknown>;
+        const retries = typeof spec.retries === 'number' ? spec.retries : 0;
+        if (opts.auto && retries >= MAX_AUTO_RETRIES)
+          throw conflict('retries_used', `That job was already retried ${retries} times`);
+        const [u] = await tx
+          .update(assetJobs)
+          .set({
+            status: 'queued',
+            attempts: 0,
+            claimedBy: null,
+            spec: { ...spec, retries: opts.auto ? retries + 1 : 0 },
+            updatedAt: new Date(),
+          })
+          .where(eq(assetJobs.id, id))
+          .returning();
+        return jobOut(tx, u!);
+      });
+    },
+
     /** Records a finished model. `write` stores the files for the new asset id and returns their paths. */
     submit: (
       id: string,
@@ -130,7 +160,7 @@ export function assetService(ctx: Ctx) {
         await t.tx.insert(assets).values({
           id: assetId,
           kind: 'custom',
-          name: spec.name ?? node?.title ?? 'model',
+          name: node?.title ?? spec.name ?? 'model',
           glbPath: paths.glbPath,
           previewPath: paths.previewPath,
           styleVersion: spec.styleVersion ?? null,

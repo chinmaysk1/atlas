@@ -132,7 +132,7 @@ const EXPECTED_TOOLS = [
   'search', 'get_node', 'get_context', 'list_tasks', 'get_links', 'get_activity', 'list_suggestions', 'get_world', 'get_style_guide',
   'create_node', 'update_node', 'move_node', 'set_status', 'link', 'unlink', 'merge_nodes', 'delete_node', 'restore_node', 'purge_node',
   'bulk_apply', 'propose', 'resolve_suggestion', 'withdraw_suggestion',
-  'list_asset_jobs', 'claim_asset_job', 'submit_asset', 'fail_asset_job', 'release_asset_job', 'find_sources',
+  'list_asset_jobs', 'claim_asset_job', 'submit_asset', 'fail_asset_job', 'release_asset_job', 'retry_asset_job', 'find_sources',
   'read_attachment', 'list_summary_candidates', 'set_summary', 'list_describe_jobs', 'submit_description', 'fail_describe',
 ];
 
@@ -512,5 +512,17 @@ describe('P5: sources and job release', () => {
     expect((await call(mcp, 'claim_asset_job', {})).data.job.attempts).toBe(1);
     expect((await call(mcp, 'release_asset_job', { job_id: job!.id })).data.job).toMatchObject({ status: 'queued', attempts: 0, claimedBy: null });
     expect((await call(mcp, 'release_asset_job', { job_id: job!.id })).text).toMatch(/not_claimed/);
+  });
+
+  it('retry_asset_job re-queues a failed job; automatic retries are capped', async () => {
+    const { mcp } = await rig.connect('runner', 'propose');
+    const [job] = await db.insert(assetJobs).values({ nodeId: id('spotter'), spec: { name: 'x' }, status: 'failed', attempts: 2, error: 'bad' }).returning();
+    for (let i = 1; i <= 3; i++) {
+      expect((await call(mcp, 'retry_asset_job', { job_id: job!.id, auto: true })).data.job).toMatchObject({ status: 'queued', attempts: 0, error: 'bad', spec: { retries: i } });
+      await db.update(assetJobs).set({ status: 'failed' });
+    }
+    expect((await call(mcp, 'retry_asset_job', { job_id: job!.id, auto: true })).text).toMatch(/retries_used/);
+    expect((await call(mcp, 'retry_asset_job', { job_id: job!.id })).data.job).toMatchObject({ status: 'queued', spec: { retries: 0 } });
+    expect((await call(mcp, 'retry_asset_job', { job_id: job!.id })).text).toMatch(/not_failed/);
   });
 });

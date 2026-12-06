@@ -760,6 +760,12 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
     { job_id: uuid, error: z.string().min(1).max(500) },
     async (a) => ok({ job: await svc.assets.fail(a.job_id, a.error, actor) }),
   );
+  def(
+    'retry_asset_job',
+    'Put a failed asset job back in the queue with fresh attempts (its last error is kept as feedback). auto=true is the runner retrying on its own: those are capped; without auto it always re-queues.',
+    { job_id: uuid, auto: z.boolean().default(false) },
+    async (a) => ok({ job: await svc.assets.retry(a.job_id, { auto: a.auto }) }),
+  );
 
   return server;
 }
