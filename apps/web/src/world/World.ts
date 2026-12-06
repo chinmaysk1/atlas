@@ -10,7 +10,7 @@ import { islandStyleFromPalette, resolveIslandStyle, type IslandStyle } from './
 import { Pins, type PinDef } from './pins';
 import { SoftArcs } from './softArcs';
 import { seaLevel, type Growth } from './sea';
-import { bareRel, deriveIslands, dropBounds, inBounds, ISLAND_SHELF, levelFootprint, type Island, type LandItem } from '@atlas/core/placement';
+import { bareRel, deriveIslands, dropBounds, inBounds, islandPeak, ISLAND_SHELF, levelFootprint, type Island, type LandItem } from '@atlas/core/placement';
 import { haptic, isHapticEvent } from '../haptics';
 import { Terrain, type Flat, type LandPreview } from './terrain';
 import { Trees } from './trees';
@@ -574,7 +574,7 @@ export class World {
     const key = items.map((i) => `${i.id}:${i.x.toFixed(1)},${i.z.toFixed(1)},${i.foot}`).join('|') + [...this.growth.values()].map((g) => `${g.x},${g.z},${g.r}`).join('|');
     if (key === this.islandKey) return;
     this.islandKey = key;
-    const next = deriveIslands(items, this.bare());
+    const next = deriveIslands(items, this.bare(), this.terrain.index.root / 2);
     const had = new Set(this.terrain.islandList.map((s) => `${s.x}|${s.z}|${s.r}`));
     const now = performance.now();
     if (this.islandsReady && !this.landInstant)
@@ -588,7 +588,7 @@ export class World {
   /** Island rise animations -> the terrain (each starts just under the sea and eases up). */
   private syncRises(now: number): boolean {
     this.riseAnims = this.riseAnims.filter((a) => now - a.t0 < a.ms);
-    this.terrain.setRises(this.riseAnims.map((a) => ({ x: a.s.x, z: a.s.z, r: a.s.r * 1.2, drop: (a.s.h + ISLAND_SHELF + 2) * (1 - ease(Math.min(1, (now - a.t0) / a.ms))) })));
+    this.terrain.setRises(this.riseAnims.map((a) => ({ x: a.s.x, z: a.s.z, r: a.s.r * 2.2, drop: (islandPeak(a.s) + ISLAND_SHELF + 2) * (1 - ease(Math.min(1, (now - a.t0) / a.ms))) })));
     return this.riseAnims.length > 0;
   }
 
@@ -2101,7 +2101,7 @@ export class World {
       const e = this.placed.get(q.id)!.e;
       return { id: q.id, kind: e.kind, parent: e.parent, x: q.x + dx, z: q.z + dz, foot: this.footOf(q.id) };
     });
-    const isl = deriveIslands(items, m.bare ?? this.bare()).find((s) => Math.hypot(s.x - g.x, s.z - g.z) < 1);
+    const isl = deriveIslands(items, m.bare ?? this.bare(), this.terrain.index.root / 2).find((s) => Math.hypot(s.x - g.x, s.z - g.z) < 1);
     if (isl) return { mode: 'island', ...isl };
     const r = this.riding.find((q) => q.owner === m.id && q.flat);
     if (!r?.flat) return null;

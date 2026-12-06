@@ -31,7 +31,8 @@ function hash(x: number, y: number) {
   c += d;
   return fract((a + b) * c);
 }
-function vnoise(x: number, y: number) {
+/** Value noise, 0..1 (GLSL mirror: seaNoise). */
+export function vnoise(x: number, y: number) {
   const ix = Math.floor(x), iy = Math.floor(y);
   let fx = x - ix, fy = y - iy;
   fx = fx * fx * (3 - 2 * fx);
