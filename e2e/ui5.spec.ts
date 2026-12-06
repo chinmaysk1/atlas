@@ -196,7 +196,7 @@ test.describe('ui5', () => {
     const sheet = page.locator(`.msheet[data-place="${spot}"]`);
     await sheet.locator('.sh-head').hover();
     await sheet.locator('button.sh-add').click();
-    const input = sheet.locator('.sh-add input');
+    const input = sheet.locator('.sh-add input:not([data-hx])');
     await page.keyboard.type('abc');
     await page.keyboard.press('Control+z');
     await expect(page.locator('.toast', { hasText: /^Undid/ })).toHaveCount(0);

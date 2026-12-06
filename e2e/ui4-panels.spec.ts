@@ -78,7 +78,7 @@ test.describe('ui4 panels', () => {
     await page.locator('.move-hint .ui4-x').click();
     await expect(page.locator('.move-hint')).toHaveCount(0);
     // search, then the add card
-    await page.locator('.search input').click();
+    await page.locator('.search input:not([data-hx])').click();
     await page.keyboard.type('a brand new thought');
     await expect(page.locator('.sdrop')).toBeVisible();
     await page.locator('.sdrop .sr.add').click();
@@ -86,7 +86,7 @@ test.describe('ui4 panels', () => {
     await page.locator('.addcard .ui4-x').click();
     await expect(page.locator('.addcard')).toHaveCount(0);
     await page.locator('.search .ui4-x').click();
-    await expect(page.locator('.search input')).toHaveValue('');
+    await expect(page.locator('.search input:not([data-hx])')).toHaveValue('');
     await expect(page.locator('.sdrop')).toHaveCount(0);
     // tray and settings
     await page.locator('.tray > .sq').click();

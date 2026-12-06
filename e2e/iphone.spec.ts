@@ -184,7 +184,7 @@ test.describe('iphone zoom', () => {
     page,
   }) => {
     await openMap(page);
-    const search = page.locator('.search input').first();
+    const search = page.locator('.search input:not([data-hx])').first();
     await search.tap();
     await page.waitForTimeout(300);
     const size = await search.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
@@ -223,7 +223,7 @@ test.describe('iphone layout', () => {
     await expect(first).toBeVisible(T);
     const sheet = page.locator(`.msheet[aria-label="${await first.getAttribute('aria-label')}"]`);
     await sheet.locator('button.sh-add').tap();
-    const input = sheet.locator('form.sh-add input');
+    const input = sheet.locator('form.sh-add input:not([data-hx])');
     await expect(input).toBeFocused();
     await input.pressSequentially('Bananas and more bananas');
     await page.waitForTimeout(300);
@@ -499,8 +499,8 @@ test.describe('iphone flows', () => {
     const cdp = await page.context().newCDPSession(page);
 
     // search
-    await page.locator('.search input').tap();
-    await page.locator('.search input').pressSequentially('zebra crossing idea');
+    await page.locator('.search input:not([data-hx])').tap();
+    await page.locator('.search input:not([data-hx])').pressSequentially('zebra crossing idea');
     await expect(page.locator('.sdrop .sr.add')).toBeVisible(T);
     expect.soft(await layoutIssues(page, '.sdrop')).toEqual([]);
     await shot(page, 'search');
@@ -549,7 +549,7 @@ test.describe('iphone flows', () => {
     } else await page.keyboard.press('Escape');
 
     await sh.locator('button.sh-add').tap();
-    await sh.locator('form.sh-add input').pressSequentially('Milk');
+    await sh.locator('form.sh-add input:not([data-hx])').pressSequentially('Milk');
     expect.soft(await layoutIssues(page, `.msheet[aria-label="${name}"]`, '.sh-add-save')).toEqual([]);
     expect.soft(await layoutIssues(page, `.msheet[aria-label="${name}"]`, '.sh-add-cancel')).toEqual([]);
     await shot(page, 'sheet-add');
@@ -573,6 +573,7 @@ test.describe('iphone flows', () => {
     await expect(page.locator('.nsheet')).toBeVisible(T);
     await page.locator('.nsheet .ns-read').tap();
     await expect(page.locator('.nsheet textarea')).toBeFocused();
+    await page.waitForTimeout(450); // the bottom sheet slides up to full while typing
     expect.soft(await layoutIssues(page, '.nsheet', '.ns-done')).toEqual([]);
     await shot(page, 'note');
     await page.locator('.nsheet .ns-done').tap();
@@ -612,13 +613,13 @@ test.describe('iphone flows', () => {
     expect(lp).not.toBeNull();
 
     // search open with text: the tap closes it, no create box; the text stays in the bar
-    await page.locator('.search input').tap();
-    await page.locator('.search input').pressSequentially('half typed');
+    await page.locator('.search input:not([data-hx])').tap();
+    await page.locator('.search input:not([data-hx])').pressSequentially('half typed');
     await tapAt(cdp, lp!.x, lp!.y);
     await page.waitForTimeout(400);
     await expect(page.locator('.qadd')).toHaveCount(0);
     await expect(page.locator('.sdrop')).toHaveCount(0, T);
-    await expect(page.locator('.search input')).toHaveValue('half typed');
+    await expect(page.locator('.search input:not([data-hx])')).toHaveValue('half typed');
     // nothing in progress now: the next tap on land opens the create box
     await tapAt(cdp, lp!.x, lp!.y);
     await expect(page.locator('.qadd')).toBeVisible(T);
@@ -630,7 +631,7 @@ test.describe('iphone flows', () => {
     const name = (await sheet.getAttribute('aria-label'))!;
     const sh = page.locator(`.msheet[aria-label="${name}"]`);
     await sh.locator('button.sh-add').tap();
-    await sh.locator('form.sh-add input').pressSequentially('Draft words');
+    await sh.locator('form.sh-add input:not([data-hx])').pressSequentially('Draft words');
     const lp2 = (await landPoint(page))!;
     await tapAt(cdp, lp2.x, lp2.y);
     await page.waitForTimeout(400);
@@ -639,7 +640,7 @@ test.describe('iphone flows', () => {
     await expect(sh.locator('.sh-draft')).toBeVisible();
     await shot(page, 'draft');
     await sh.locator('button.sh-add').tap();
-    await expect(sh.locator('form.sh-add input')).toHaveValue('Draft words');
+    await expect(sh.locator('form.sh-add input:not([data-hx])')).toHaveValue('Draft words');
     // Cancel throws it away
     await sh.locator('.sh-add-cancel').tap();
     await expect(sh.locator('.sh-draft')).toHaveCount(0);

@@ -108,6 +108,12 @@ test.describe('ui4 world drag', () => {
     await fly(page, 'Projects');
     const row = page.locator('.msheet[aria-label="Spotter"] .sh-row', { hasText: 'Voice callout test' });
     await expect(row).toBeVisible(T);
+    // sheets list items in their saved order (PHONE-HAPTICS): bring the row into its list's view
+    await row.evaluate((el) => {
+      const l = el.closest('.sh-list')!;
+      l.scrollTop += el.getBoundingClientRect().top - l.getBoundingClientRect().top - 4;
+    });
+    await page.waitForTimeout(200);
     const d0 = await W(page, (w) => w.rig.dist);
     const b = (await row.boundingBox())!;
     const start = { x: b.x + 60, y: b.y + b.height / 2 };

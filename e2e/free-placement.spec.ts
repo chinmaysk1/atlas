@@ -88,24 +88,24 @@ test.describe('free placement (desktop)', () => {
     });
     expect(land).not.toBeNull();
     // search with text
-    await page.locator('.search input').click();
-    await page.locator('.search input').pressSequentially('half typed');
+    await page.locator('.search input:not([data-hx])').click();
+    await page.locator('.search input:not([data-hx])').pressSequentially('half typed');
     await page.mouse.click(land!.x, land!.y);
     await page.waitForTimeout(300);
     await expect(page.locator('.qadd')).toHaveCount(0);
     await expect(page.locator('.sdrop')).toHaveCount(0, { timeout: 5000 });
-    await expect(page.locator('.search input')).toHaveValue('half typed');
+    await expect(page.locator('.search input:not([data-hx])')).toHaveValue('half typed');
     await page.mouse.click(land!.x, land!.y);
     await expect(page.locator('.qadd')).toBeVisible();
     // the quick box holding text: a click outside closes it; reopening the same box brings the text back
-    await page.locator('.qadd input').pressSequentially('Greenhouse');
+    await page.locator('.qadd input:not([data-hx])').pressSequentially('Greenhouse');
     await page.mouse.click(land!.x, land!.y); // the spot itself (the box sits beside it)
     await page.waitForTimeout(300);
     await expect(page.locator('.qadd:not([data-state="closing"])')).toHaveCount(0);
     await page.mouse.click(land!.x, land!.y);
-    await expect(page.locator('.qadd input')).toHaveValue('Greenhouse');
+    await expect(page.locator('.qadd input:not([data-hx])')).toHaveValue('Greenhouse');
     await page.locator('.qadd .qa-cancel').click();
     await page.mouse.click(land!.x, land!.y);
-    await expect(page.locator('.qadd input')).toHaveValue('');
+    await expect(page.locator('.qadd input:not([data-hx])')).toHaveValue('');
   });
 });
