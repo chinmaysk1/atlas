@@ -155,15 +155,22 @@ export function Sheets({
       const ne = noteEl.current;
       // PHONE PASS: a sheet you are typing in (its add box or a row edit is open) is never hidden
       const busy = (el: HTMLElement) => !!el.querySelector('form.sh-add, .sh-edit');
-      // the place with the open note goes first: it needs room for both sheets; then a sheet in use
-      cand.sort((a, b) =>
-        a.id === nt?.placeId
-          ? -1
-          : b.id === nt?.placeId
-            ? 1
-            : Number(busy(b.el)) - Number(busy(a.el)) ||
-              Math.hypot(a.ax - cx, a.ay - cy) - Math.hypot(b.ax - cx, b.ay - cy),
-      );
+      // the place with the open note goes first: it needs room for both sheets; then a sheet in use; then
+      // the fuller sheet (more open tasks + notes; a tie goes to more tasks); then nearest the middle
+      const st = getState();
+      const fill = new Map(cand.map((c) => [c.id, sheetFill(st, c.id)]));
+      cand.sort((a, b) => {
+        if (a.id === nt?.placeId) return -1;
+        if (b.id === nt?.placeId) return 1;
+        const fa = fill.get(a.id)!,
+          fb = fill.get(b.id)!;
+        return (
+          Number(busy(b.el)) - Number(busy(a.el)) ||
+          fb.total - fa.total ||
+          fb.tasks - fa.tasks ||
+          Math.hypot(a.ax - cx, a.ay - cy) - Math.hypot(b.ax - cx, b.ay - cy)
+        );
+      });
       // place: nearest the middle first; each takes the first side with room
       const rects: [number, number, number, number][] = [...hudRects(phone)];
       const shown: string[] = [];
@@ -347,6 +354,21 @@ export function Sheets({
       {drag?.live && <LinkDragLayer drag={drag} world={world} phone={phone} />}
     </div>
   );
+}
+
+/** What a sheet lists (done tasks are hidden): its loaded items, else the world's counts for the place. */
+function sheetFill(s: ReturnType<typeof getState>, id: string): { total: number; tasks: number } {
+  if (s.loaded[id]) {
+    let tasks = 0,
+      notes = 0;
+    for (const n of itemsOf(s, id)) {
+      if (n.kind !== 'task') notes++;
+      else if (n.status !== 'done') tasks++;
+    }
+    return { total: tasks + notes, tasks };
+  }
+  const c = s.places[id]?.counts;
+  return c ? { total: c.openTasks + c.notes, tasks: c.openTasks } : { total: 0, tasks: 0 };
 }
 
 // ---------- one sheet ----------
