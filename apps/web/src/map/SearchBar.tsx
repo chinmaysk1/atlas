@@ -10,6 +10,10 @@ import { CloseX } from './ui4/CloseX';
 import { useLast, usePresence } from './ui4/presence';
 import { Icon6 } from './ui6/icons';
 import { useDismiss } from './drafts';
+import { AskIcon, AskPanel } from './ask/AskPanel';
+import { endAsk, sendAsk, setAskOn, useAsk } from './ask/store';
+import { haptic } from '../haptics';
+import './ask/ask.css';
 
 const RECENT_KEY = 'atlas.recent.v1';
 type Recent = Pick<SearchResult, 'id' | 'kind' | 'title' | 'placeId' | 'breadcrumb'>;
@@ -90,9 +94,13 @@ export function SearchBar({
   const [recent, setRecent] = useState<Recent[]>(loadRecent);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const qq = q.trim();
+  // AI mode: the bar asks Atlas (the user's Claude Code on the server) instead of searching
+  const ai = useAsk();
+  const aiOn = ai.on;
+  const thread = aiOn && (ai.messages.length > 0 || !!ai.error);
+  const qq = aiOn ? '' : q.trim();
   // UI4 #7: results and the add card animate out too
-  const dropP = usePresence(open);
+  const dropP = usePresence(open && !aiOn);
   const addP = usePresence(adding !== null);
   const lastAdding = useLast(adding);
 
@@ -129,9 +137,9 @@ export function SearchBar({
 
   // light up the place of the active row on the map
   useEffect(() => {
-    const r = open && !adding ? rows[act] : null;
+    const r = open && !adding && !aiOn ? rows[act] : null;
     onHighlight(r?.placeId ?? null);
-  }, [open, act, rows, adding, onHighlight]);
+  }, [open, act, rows, adding, aiOn, onHighlight]);
   useEffect(() => () => onHighlight(null), [onHighlight]);
 
   // PHONE PASS: a tap outside closes the list or the add card; the typed text stays in the bar
@@ -162,7 +170,31 @@ export function SearchBar({
       setOpen(false);
     }
   };
+  const toggleAi = () => {
+    haptic('select');
+    if (aiOn) {
+      endAsk();
+      input.current?.blur();
+      return;
+    }
+    setOpen(false);
+    setAdding(null);
+    setAskOn(true);
+    input.current?.focus();
+  };
   const key = (e: KeyboardEvent) => {
+    if (aiOn) {
+      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+        e.preventDefault();
+        if (!q.trim()) return;
+        void sendAsk(q);
+        setQ('');
+        input.current?.blur();
+      } else if (e.key === 'Escape') {
+        input.current?.blur();
+      }
+      return;
+    }
     if (e.key === 'ArrowDown') {
       setAct((a) => (a + 1) % Math.max(1, n));
       e.preventDefault();
@@ -180,30 +212,57 @@ export function SearchBar({
 
   return (
     <>
-      <div className={`glass search${open ? ' focus' : ''}`}>
-        <Icon.search />
-        <input
-          ref={input}
-          value={q}
-          placeholder="Search or add a thought"
-          aria-label="Search or add a thought"
-          onChange={(e) => {
-            setQ(e.target.value);
-            setAct(0);
-            setOpen(true);
-            setAdding(null);
-          }}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 120)}
-          onKeyDown={key}
-          autoComplete="off"
-          spellCheck={false}
-          role="combobox"
-          aria-expanded={open}
-          aria-controls="search-list"
-        />
-        {(open || q) && <CloseX label={q ? 'Clear search' : 'Close search'} onClick={close} className="ui4-x-search" />}
+      <div className={`glass search${open && !aiOn ? ' focus' : ''}${aiOn ? ' ai' : ''}${thread ? ' ai-thread' : ''}${ai.running ? ' ai-busy' : ''}`} data-ai={aiOn ? '1' : undefined}>
+        {aiOn ? (
+          <span className="ai-lead">
+            <AskIcon.sparkle />
+          </span>
+        ) : (
+          <Icon.search />
+        )}
+        {thread ? (
+          // the conversation has its own box at the bottom of the panel; the bar is its header
+          <span className="ai-title">{ai.running ? (ai.status ? `${ai.status}…` : ai.messages[ai.messages.length - 1]?.text ? 'Writing…' : 'Working…') : 'Ask Atlas'}</span>
+        ) : (
+          <input
+            ref={input}
+            value={q}
+            placeholder={aiOn ? 'Ask Atlas…' : 'Search or add a thought'}
+            aria-label={aiOn ? 'Ask Atlas' : 'Search or add a thought'}
+            onChange={(e) => {
+              setQ(e.target.value);
+              if (aiOn) return;
+              setAct(0);
+              setOpen(true);
+              setAdding(null);
+            }}
+            onFocus={() => !aiOn && setOpen(true)}
+            onBlur={() => setTimeout(() => setOpen(false), 120)}
+            onKeyDown={key}
+            autoComplete="off"
+            spellCheck={aiOn}
+            enterKeyHint={aiOn ? 'send' : 'search'}
+            role={aiOn ? undefined : 'combobox'}
+            aria-expanded={aiOn ? undefined : open}
+            aria-controls={aiOn ? undefined : 'search-list'}
+          />
+        )}
+        {!aiOn && (open || q) && <CloseX label={q ? 'Clear search' : 'Close search'} onClick={close} className="ui4-x-search" />}
+        {thread && <CloseX label="Close AI mode" onClick={toggleAi} className="ui4-x-search ai-x" />}
+        <button
+          type="button"
+          className={`ai-toggle${aiOn ? ' on' : ''}`}
+          aria-pressed={aiOn}
+          aria-label={aiOn ? 'AI mode on: tap to turn it off' : 'AI mode: ask Atlas'}
+          title={aiOn ? 'Turn off AI mode (ends the conversation)' : 'AI mode: ask Atlas to answer or make changes'}
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={toggleAi}
+        >
+          <AskIcon.sparkle />
+        </button>
       </div>
+      {thread && <AskPanel />}
       {dropP.mounted && (
         <div id="search-list" className="glass-strong sdrop" data-state={dropP.state} role="listbox" onMouseDown={(e) => e.preventDefault()}>
           {!qq && rows.length > 0 && <div className="sd-h">Recent</div>}
