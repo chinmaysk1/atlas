@@ -243,14 +243,22 @@ export type Activity = z.infer<typeof activity>;
 
 /* ------------------------------------------------------------------ attachments (UI6) */
 
-/** 25 MB per file; video may be up to 200 MB. Enforced by the server (413 `too_large`); check on the client too. */
-export const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
-export const ATTACHMENT_MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+/** The server and client enforce 100 MB per file, or 1 GB for video. */
+export const ATTACHMENT_MAX_BYTES = 100 * 1024 * 1024;
+export const ATTACHMENT_MAX_VIDEO_BYTES = 1024 * 1024 * 1024;
 /** Total size of all files above which Settings and the health endpoint show a warning. */
 export const ATTACHMENT_STORAGE_WARN_BYTES = 5 * 1024 * 1024 * 1024;
 /** The size limit that applies to a file of this mime type. */
 export const attachmentLimitFor = (mime: string): number =>
   mime.toLowerCase().startsWith('video/') ? ATTACHMENT_MAX_VIDEO_BYTES : ATTACHMENT_MAX_BYTES;
+
+/** The limit to show in an upload error. Atlas displays binary sizes as MB and GB. */
+export function attachmentLimitText(mime: string): string {
+  const video = `${ATTACHMENT_MAX_VIDEO_BYTES / 1024 ** 3} GB`;
+  return attachmentLimitFor(mime) === ATTACHMENT_MAX_VIDEO_BYTES
+    ? video
+    : `${ATTACHMENT_MAX_BYTES / 1024 ** 2} MB (${video} for video)`;
+}
 
 /** What a viewer should do with it: `image`, `video`, `audio` and `pdf` have inline viewers, the rest download. */
 export const attachmentKind = z.enum(['image', 'video', 'audio', 'pdf', 'document', 'text', 'other']);

@@ -6,6 +6,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { attachmentChunks, attachments, nodes } from '../db/schema';
+import { DOCX_MIME } from '../api/attachmentMime';
 import {
   ATTACHMENT_STORAGE_WARN_BYTES,
   type Attachment,
@@ -20,40 +21,6 @@ import { crumbsFor, whereText } from './tree';
 import { recordActivity } from './writes';
 
 type Row = typeof attachments.$inferSelect;
-
-export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-
-const EXT_MIME: Record<string, string> = {
-  pdf: 'application/pdf',
-  docx: DOCX_MIME,
-  txt: 'text/plain',
-  md: 'text/markdown',
-  markdown: 'text/markdown',
-  csv: 'text/csv',
-  json: 'application/json',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  heic: 'image/heic',
-  svg: 'image/svg+xml',
-  mp4: 'video/mp4',
-  mov: 'video/quicktime',
-  webm: 'video/webm',
-  m4v: 'video/x-m4v',
-  mp3: 'audio/mpeg',
-  m4a: 'audio/mp4',
-  wav: 'audio/wav',
-};
-
-/** The mime to store: the client's, unless it is missing or generic, then a guess from the file name. */
-export function mimeFor(filename: string, given: string | undefined | null): string {
-  const g = (given ?? '').split(';')[0]!.trim().toLowerCase();
-  if (g && g !== 'application/octet-stream') return g;
-  const ext = /\.([a-z0-9]+)$/i.exec(filename)?.[1]?.toLowerCase();
-  return (ext && EXT_MIME[ext]) || 'application/octet-stream';
-}
 
 export function kindOf(mime: string, filename = ''): AttachmentKind {
   const m = mime.toLowerCase();

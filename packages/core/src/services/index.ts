@@ -66,7 +66,7 @@ export function createServices(db: Db, bus: EventBus = createEventBus(), opts: {
 }
 
 export type { AssetJob } from './assets';
-export { kindOf, mimeFor, attachmentOut, DESCRIPTION_MAX_CHARS } from './attachments';
+export { kindOf, attachmentOut, DESCRIPTION_MAX_CHARS } from './attachments';
 export { chunkText, chunkPages, type TextChunk } from './chunk';
 export type { SourceMatch } from './sources';
 export type { BrainContext, ContextItem, TaskQuery, SummaryCandidate } from './context';

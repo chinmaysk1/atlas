@@ -9,10 +9,10 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Context } from 'hono';
 import {
-  ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MAX_VIDEO_BYTES,
   AtlasError,
   attachmentLimitFor,
+  attachmentLimitText,
   kindOf,
   mimeFor,
   type Services,
@@ -23,13 +23,7 @@ export const filesDir = (dataDir: string) => join(dataDir, 'files');
 export const storagePathOf = (id: string) => `files/${id}`;
 
 const tooLarge = (mime: string) =>
-  new AtlasError(
-    'too_large',
-    413,
-    mime.startsWith('video/')
-      ? `That video is over the ${ATTACHMENT_MAX_VIDEO_BYTES / 1048576} MB limit.`
-      : `That file is over the ${ATTACHMENT_MAX_BYTES / 1048576} MB limit (${ATTACHMENT_MAX_VIDEO_BYTES / 1048576} MB for video).`,
-  );
+  new AtlasError('too_large', 413, `That file is too large. The limit is ${attachmentLimitText(mime)}.`);
 
 /** A safe display name: no path, no control characters, at most 200 characters. */
 export function cleanFilename(name: string): string {

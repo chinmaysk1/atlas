@@ -23,7 +23,7 @@
 			}
 		}
 	}
-	# UI6 attachments. Uploads: up to 200 MB (a video), streamed through (nothing is buffered here; Caddy has no
+	# Attachments. Uploads: up to 1 GB (a video), streamed through (nothing is buffered here; Caddy has no
 	# request timeout of its own, and the server's per-request timeout is lifted for uploads). Downloads: sent
 	# as they are (no compression, so Range requests for video seeking work and PDFs are not re-encoded).
 	@upload {
@@ -32,7 +32,8 @@
 	}
 	handle @upload {
 		request_body {
-			max_size 210MB
+			# Leave room for multipart framing above Atlas's 1 GiB file limit.
+			max_size 1100MB
 		}
 		reverse_proxy server:3000 {
 			flush_interval -1
