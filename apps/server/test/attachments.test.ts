@@ -142,18 +142,17 @@ describe('upload and download', () => {
     await expect(upload('b.png', PNG_1X1, 'image/png')).rejects.toMatchObject({ status: 409 });
   });
 
-  it('refuses over 25 MB (200 MB for video) with too_large and leaves nothing on disk', async () => {
-    const big = Buffer.alloc(26 * 1024 * 1024, 1);
-    await expect(upload('big.bin', big, 'application/octet-stream')).rejects.toMatchObject({ status: 413, code: 'too_large' });
+  it('checks size before sending and recognizes videos by filename when the MIME type is missing', async () => {
+    for (const [name, type, size, limit] of [
+      ['big.png', 'image/png', 100 * 1024 ** 2 + 1, '100 MB (1 GB for video)'],
+      ['big.mov', '', 1024 ** 3 + 1, '1 GB'],
+    ] as const) {
+      const blob = { size, type } as Blob;
+      const error = await rig.web.uploadAttachment(rig.noteId, blob, { filename: name }).catch((err) => err);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ status: 413, code: 'too_large', message: `That file is too large. The limit is ${limit}.` });
+    }
     expect(filesOnDisk()).toEqual([]);
-    const ok = await upload('clip.mp4', big, 'video/mp4');
-    expect(ok.attachment).toMatchObject({ kind: 'video', size: big.length });
-    // the client refuses before sending when it can tell
-    const err = await rig.web.uploadAttachment(rig.noteId, { size: 201 * 1024 * 1024, type: 'video/mp4' } as Blob).catch((e) => e);
-    expect(err).toBeInstanceOf(ApiError);
-    expect(err.code).toBe('too_large');
-    const fake25 = await rig.web.uploadAttachment(rig.noteId, { size: 26 * 1024 * 1024, type: 'image/png' } as Blob).catch((e) => e);
-    expect(fake25.message).toMatch(/limit is 25 MB/);
   });
 
   it('does not add the same bytes twice to one node, but allows it on another', async () => {
@@ -367,7 +366,12 @@ describe('live events, storage and the describe path', () => {
 });
 
 describe('over a real socket', () => {
-  it('streams a 150 MB video over a real socket (200 MB is the limit), then serves it with Range', async () => {
+  it.each([
+    { name: 'big.png', mime: 'image/png', kind: 'image', bytes: 100 * 1024 ** 2, status: 201 },
+    { name: 'big.png', mime: 'image/png', kind: 'image', bytes: 100 * 1024 ** 2 + 1, status: 413 },
+    { name: 'big.mp4', mime: 'application/octet-stream', kind: 'video', bytes: 1024 ** 3, status: 201 },
+    { name: 'big.mp4', mime: 'video/mp4', kind: 'video', bytes: 1024 ** 3 + 1, status: 413 },
+  ])('streams $name ($bytes bytes) and responds with $status', async ({ name, mime, kind, bytes, status }) => {
     const { serve } = await import('@hono/node-server');
     const server = await new Promise<ReturnType<typeof serve>>((ok) => {
       const s = serve({ fetch: rig.app.fetch, port: 0, hostname: '127.0.0.1' }, () => ok(s));
@@ -378,11 +382,10 @@ describe('over a real socket', () => {
       // the app checks Origin against Host: use the real host for this client
       const headers = { origin, cookie: rig.cookie, 'x-csrf-token': rig.web.csrfToken! };
       const boundary = '----atlasboundary';
-      const total = 150 * 1024 * 1024;
       const chunk = Buffer.alloc(1024 * 1024, 7);
       async function* body() {
-        yield Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="big.mp4"\r\nContent-Type: video/mp4\r\n\r\n`);
-        for (let sent = 0; sent < total; sent += chunk.length) yield chunk;
+        yield Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: ${mime}\r\n\r\n`);
+        for (let sent = 0; sent < bytes; sent += chunk.length) yield chunk.subarray(0, Math.min(chunk.length, bytes - sent));
         yield Buffer.from(`\r\n--${boundary}--\r\n`);
       }
       const res = await fetch(`${origin}/api/nodes/${rig.noteId}/attachments`, {
@@ -391,12 +394,17 @@ describe('over a real socket', () => {
         body: Readable.from(body()) as never,
         duplex: 'half',
       } as RequestInit);
-      expect(res.status).toBe(201);
+      expect(res.status).toBe(status);
+      if (status === 413) {
+        expect(await res.json()).toMatchObject({ error: 'too_large' });
+        expect(filesOnDisk()).toEqual([]);
+        return;
+      }
       const att = ((await res.json()) as { attachment: { id: string; size: number; kind: string } }).attachment;
-      expect(att).toMatchObject({ size: total, kind: 'video' });
+      expect(att).toMatchObject({ size: bytes, kind });
       const part = await fetch(`${origin}/api/attachments/${att.id}/file`, { headers: { cookie: rig.cookie, range: 'bytes=1000-1999' } });
       expect(part.status).toBe(206);
-      expect(part.headers.get('content-range')).toBe(`bytes 1000-1999/${total}`);
+      expect(part.headers.get('content-range')).toBe(`bytes 1000-1999/${bytes}`);
       expect(Buffer.from(await part.arrayBuffer()).equals(Buffer.alloc(1000, 7))).toBe(true);
     } finally {
       (server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();

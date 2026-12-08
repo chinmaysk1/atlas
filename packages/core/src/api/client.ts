@@ -2,6 +2,7 @@
 // or `app.request` in tests). Adds the CSRF token to writes (fetching it from GET /me when needed) and
 // turns error responses into `ApiError`.
 import type { z } from 'zod';
+import { mimeFor } from './attachmentMime';
 import {
   routes,
   sseEvent,
@@ -16,6 +17,7 @@ import {
   type StorageInfo,
   type UploadResult,
   attachmentLimitFor,
+  attachmentLimitText,
   type ChangePasswordInput,
   type CreateLinkInput,
   type CreateNodeInput,
@@ -290,11 +292,10 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
   /** One multipart upload (the `uploadAttachment` route). Checks the size limit first; retries once on a stale CSRF token. */
   async function upload(nodeId: string, file: Blob, o: UploadOptions = {}): Promise<UploadResult> {
     const name = o.filename ?? (file as File).name ?? 'file';
-    const mime = file.type || 'application/octet-stream';
+    const mime = mimeFor(name, file.type);
     const limit = attachmentLimitFor(mime);
     if (file.size > limit) {
-      const mb = Math.round(limit / 1048576);
-      throw new ApiError(413, 'too_large', `That file is ${(file.size / 1048576).toFixed(1)} MB; the limit is ${mb} MB${mb === 25 ? ' (200 MB for video)' : ''}.`);
+      throw new ApiError(413, 'too_large', `That file is too large. The limit is ${attachmentLimitText(mime)}.`);
     }
     const url = `${api}/nodes/${encodeURIComponent(nodeId)}/attachments`;
     const attempt = async (): Promise<{ status: number; text: string }> => {
@@ -424,7 +425,7 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     /** UI6: live attachments of a node (`deleted: true`: the trashed ones). */
     listAttachments: async (nodeId: string, o: { deleted?: boolean } = {}): Promise<Attachment[]> =>
       (await call('listAttachments', { params: { id: nodeId }, query: { deleted: o.deleted === undefined ? undefined : o.deleted ? '1' : '0' } })).attachments,
-    /** UI6: uploads one file (multipart, streamed). Throws `ApiError` 413 `too_large` over 25 MB (200 MB for video). */
+    /** Uploads one file (multipart, streamed). Throws `ApiError` 413 `too_large` above its attachment limit. */
     uploadAttachment: upload,
     getAttachment: (id: string): Promise<Attachment> => call('getAttachment', { params: { id } }),
     deleteAttachment: (id: string): Promise<AttachmentResult> => call('deleteAttachment', { params: { id } }),

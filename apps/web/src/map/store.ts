@@ -6,6 +6,8 @@ import {
   ApiError,
   PLACE_KINDS,
   attachmentLimitFor,
+  attachmentLimitText,
+  mimeFor,
   type Activity,
   type Attachment,
   type Link,
@@ -1149,10 +1151,11 @@ export async function uploadFiles(nodeId: string, files: File[]) {
       const up: Upload = { key, nodeId, name: file.name || 'file', size: file.size, progress: 0, error: null };
       const patchUp = (p: Partial<Upload>) => set((s) => ({ ...s, uploads: s.uploads.map((u) => (u.key === key ? { ...u, ...p } : u)) }));
       // the limit, checked before anything is sent (the server checks again)
-      const limit = attachmentLimitFor(file.type || 'application/octet-stream');
+      const mime = mimeFor(up.name, file.type);
+      const limit = attachmentLimitFor(mime);
+      const limitText = attachmentLimitText(mime);
       if (file.size > limit) {
-        const mb = Math.round(limit / 1048576);
-        set((s) => ({ ...s, uploads: [...s.uploads, { ...up, error: `${up.name} is ${sizeText(file.size)}. Files can be up to ${mb} MB${mb === 25 ? ' (videos up to 200 MB)' : ''}.` }] }));
+        set((s) => ({ ...s, uploads: [...s.uploads, { ...up, error: `${up.name} is ${sizeText(file.size)}. The limit is ${limitText}.` }] }));
         return;
       }
       set((s) => ({ ...s, uploads: [...s.uploads, up] }));
@@ -1166,7 +1169,7 @@ export async function uploadFiles(nodeId: string, files: File[]) {
       } catch (err) {
         const msg =
           err instanceof ApiError && err.code === 'too_large'
-            ? err.message || `${up.name} is too big. Files can be up to 25 MB (videos up to 200 MB).`
+            ? err.message || `${up.name} is too big. The limit is ${limitText}.`
             : err instanceof ApiError && err.isNetwork
               ? `You’re offline. ${up.name} wasn’t attached.`
               : err instanceof ApiError && err.status === 404

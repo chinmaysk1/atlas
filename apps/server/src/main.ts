@@ -32,5 +32,5 @@ const app = createApp({ db, config, setupCode, services: createServices(db, unde
 void app.extractor.kick(); // pick up files whose text was still pending when the server last stopped
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => console.log(`[atlas] listening on :${info.port}`));
-// Node ends a request that takes longer than 5 minutes to arrive; a 200 MB video from a phone can. Allow 30.
-if ('requestTimeout' in server) server.requestTimeout = 30 * 60_000;
+// Allow a 1 GB video to finish uploading on a slow connection (about 1.2 Mbps over two hours).
+if ('requestTimeout' in server) server.requestTimeout = 2 * 60 * 60_000;
