@@ -261,7 +261,7 @@ test.describe('phone haptics: hidden switches', () => {
     expect(await page.locator('label.hx').count()).toBeGreaterThan(3);
     await press(page, page.locator('.settings > button.sq'));
     await expect(page.locator('.settings.open .panel')).toBeVisible(T);
-    const row = page.locator('.settings .pp-switch');
+    const row = page.locator('.settings .pp-switch', { hasText: 'Haptics' }); // (Notifications has a switch row too)
     await row.scrollIntoViewIfNeeded();
     await press(page, row.locator('.t'));
     await expect(row.locator('input[role="switch"]')).not.toBeChecked();
@@ -274,8 +274,8 @@ test.describe('phone haptics: hidden switches', () => {
     await expect(page.locator('.map[data-ready="1"]')).toBeAttached({ timeout: 120_000 });
     await expect(page.locator('label.hx')).toHaveCount(0);
     await press(page, page.locator('.settings > button.sq'));
-    await press(page, page.locator('.settings .pp-switch .t'));
-    await expect(page.locator('.settings .pp-switch input[role="switch"]')).toBeChecked();
+    await press(page, page.locator('.settings .pp-switch', { hasText: 'Haptics' }).locator('.t'));
+    await expect(page.locator('.settings .pp-switch', { hasText: 'Haptics' }).locator('input[role="switch"]')).toBeChecked();
     expect(await page.locator('label.hx').count()).toBeGreaterThan(3);
     await press(page, page.locator('.settings > button.sq'));
   });

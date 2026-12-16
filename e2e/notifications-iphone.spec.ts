@@ -4,6 +4,11 @@ import { expect, test } from '@playwright/test';
 import { fakePushes, mockPush, pushLog } from './notifications';
 import { openMap, T } from './place-drag';
 
+// the iPhone project only: real touch, iPhone 13 emulation
+test.beforeEach(({ browserName }, info) => {
+  test.skip(info.project.name !== 'iphone' || browserName !== 'chromium', 'iphone project only');
+});
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
 

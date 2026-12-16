@@ -1,6 +1,6 @@
 // The backup channel: a plain email through the SMTP account named in the environment (ALERT_SMTP_HOST,
 // ALERT_SMTP_PORT, ALERT_SMTP_USER, ALERT_SMTP_PASSWORD, ALERT_FROM, ALERT_TO). Nothing is stored in the repo.
-import nodemailer from 'nodemailer';
+import nodemailer, { type Transporter } from 'nodemailer';
 import type { EmailMessage, EmailSender } from './types';
 
 export interface SmtpConfig {
@@ -22,8 +22,9 @@ export function smtpFromEnv(env: NodeJS.ProcessEnv): SmtpConfig | null {
   return { host, port: Number(env.ALERT_SMTP_PORT || 587), user, password, from: env.ALERT_FROM?.trim() || user, to };
 }
 
-export function createSmtpEmailSender(cfg: SmtpConfig): EmailSender {
-  const transport = nodemailer.createTransport({
+/** Gmail-style SMTP: STARTTLS on 587, TLS from the start on 465. */
+export function smtpTransport(cfg: SmtpConfig) {
+  return nodemailer.createTransport({
     host: cfg.host,
     port: cfg.port,
     secure: cfg.port === 465,
@@ -33,6 +34,10 @@ export function createSmtpEmailSender(cfg: SmtpConfig): EmailSender {
     greetingTimeout: 15_000,
     socketTimeout: 30_000,
   });
+}
+
+/** `transport` is for tests (nodemailer's JSON transport); the server always uses the real SMTP one. */
+export function createSmtpEmailSender(cfg: SmtpConfig, transport: Pick<Transporter, 'sendMail'> = smtpTransport(cfg)): EmailSender {
   return {
     to: cfg.to,
     async send(m: EmailMessage) {

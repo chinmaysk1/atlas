@@ -12,7 +12,8 @@ import { ApiError, createClient, createEventBus, createServices, migrate, seedDa
 import { createApp } from '../src/app';
 import { loadConfig, type Config } from '../src/config';
 import { createDb } from '../src/db';
-import { reminderEmail, smtpFromEnv } from '../src/reminders/email';
+import nodemailer from 'nodemailer';
+import { createSmtpEmailSender, reminderEmail, smtpFromEnv } from '../src/reminders/email';
 import { createFakePushSender, createWebPushSender, loadVapid } from '../src/reminders/push';
 import type { PushOutcome, PushPayload, PushSender, PushSub } from '../src/reminders/types';
 import { deviceLabel } from '../src/routes/push';
@@ -307,6 +308,21 @@ describe('backup email setup', () => {
     expect(smtpFromEnv({})).toBeNull();
     expect(loadConfig({ DATABASE_URL: 'postgres://x', ...env }).smtp?.host).toBe('smtp.example.test');
     expect(loadConfig({ DATABASE_URL: 'postgres://x' }).smtp).toBeNull();
+  });
+
+  it('sends from ALERT_FROM to ALERT_TO with the subject, text and html (nodemailer JSON transport, nothing leaves this machine)', async () => {
+    const cfg = smtpFromEnv(env)!;
+    const sender = createSmtpEmailSender(cfg, nodemailer.createTransport({ jsonTransport: true }) as never);
+    expect(sender.to).toBe('me@example.test');
+    const sent: unknown[] = [];
+    const spy = nodemailer.createTransport({ jsonTransport: true });
+    const orig = spy.sendMail.bind(spy);
+    spy.sendMail = (async (m: never) => (sent.push(await orig(m)), sent.at(-1))) as never;
+    await createSmtpEmailSender(cfg, spy).send(reminderEmail({ title: 'Hand in lab', when: 'Due tomorrow', place: 'Spotter', link: 'https://atlas.example.test/?item=abc' }));
+    const msg = JSON.parse((sent[0] as { message: string }).message);
+    expect(msg).toMatchObject({ subject: 'Reminder: Hand in lab', from: { name: 'Atlas', address: 'bot@example.test' }, to: [{ address: 'me@example.test' }] });
+    expect(msg.html).toContain('Open in Atlas');
+    expect(msg.text).toContain('Hand in lab');
   });
 
   it('writes a plain mail with a link, and escapes the title', () => {

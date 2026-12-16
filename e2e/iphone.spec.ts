@@ -599,7 +599,7 @@ test.describe('iphone flows', () => {
     await expect(page.locator('.settings.open .panel')).toBeVisible(T);
     await page.waitForTimeout(400);
     expect.soft(await layoutIssues(page, '.settings.open .panel')).toEqual([]);
-    await expect(page.locator('.settings.open .pp-switch input[role="switch"]')).toBeVisible();
+    await expect(page.locator('.settings.open .pp-switch', { hasText: 'Haptics' }).locator('input[role="switch"]')).toBeVisible();
     await shot(page, 'settings');
     expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
     expect(errors).toEqual([]);
