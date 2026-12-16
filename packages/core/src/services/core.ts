@@ -121,6 +121,8 @@ export function nodeOut(r: NodeRow): Node {
     status: r.status as Node['status'],
     priority: r.priority,
     dueAt: iso(r.dueAt),
+    dueAllDay: r.dueAllDay,
+    reminders: [...r.reminders],
     revisitAt: iso(r.revisitAt),
     parentId: r.parentId,
     sort: r.sort,

@@ -22,6 +22,10 @@ export interface ContextItem {
   status: string | null;
   priority: number;
   dueAt: string | null;
+  /** REMINDERS: a date with no time of day. */
+  dueAllDay?: boolean;
+  /** REMINDERS: minutes before the due time (tasks). */
+  reminders?: number[];
   updatedAt: string;
   /** Where it sits, e.g. `Projects › Tech district › Spotter`. */
   where: string | null;
@@ -80,6 +84,8 @@ function item(r: NodeRow, crumbs: Crumb[]): ContextItem {
     status: r.status,
     priority: r.priority,
     dueAt: r.dueAt ? r.dueAt.toISOString() : null,
+    ...(r.dueAt ? { dueAllDay: r.dueAllDay } : {}),
+    ...(r.reminders.length ? { reminders: [...r.reminders] } : {}),
     updatedAt: r.updatedAt.toISOString(),
     where: whereText(crumbs),
   };

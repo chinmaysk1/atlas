@@ -62,6 +62,8 @@ const server = spawn('pnpm', ['--filter', '@atlas/server', 'start'], {
     COOKIE_SECURE: 'false',
     // dev/e2e only: the P1 fixture notes, tasks and links (production seeds areas + landmarks only)
     ATLAS_SEED_FIXTURES: 'true',
+    // notifications: pushes go to a file in the data dir instead of Apple/Google/Mozilla (never the network)
+    ATLAS_PUSH_DRIVER: 'fake',
     RUNNER_ASK_URL: `http://127.0.0.1:${askPort}`,
     RUNNER_ASK_SECRET: askSecret,
   },

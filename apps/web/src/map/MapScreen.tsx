@@ -21,6 +21,8 @@ import { CloseX } from './ui4/CloseX';
 import { Ui4Overlays } from './ui4/Overlays';
 import { applyIsland, useLook } from './ui4/look';
 import { focusItem } from './ui4/focus';
+import { useItemLinks } from './deeplink';
+import { syncPushOnStart } from '../notifications';
 import { Picker } from './ui6/Picker';
 import { LocationsPopover } from './ui6/Locations';
 import { UndoBar } from './ui6/UndoBar';
@@ -438,6 +440,10 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
     },
     [go],
   );
+
+  // a tap on a reminder notification opens its task (and this device's push address is kept fresh)
+  useItemLinks(openResult, ready);
+  useEffect(syncPushOnStart, []);
 
   /** A new place was made for a thought: fly to its area so the land rising and the model popping in show. */
   const showGrowth = useCallback((placeId: string) => {

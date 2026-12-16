@@ -8,6 +8,7 @@
     "./auth": "./src/auth.ts",
     "./placement": "./src/placement/index.ts",
     "./api": "./src/api/index.ts",
+    "./due": "./src/due.ts",
     "./services": "./src/services/index.ts",
     "./seed": "./src/seed/index.ts"
   },

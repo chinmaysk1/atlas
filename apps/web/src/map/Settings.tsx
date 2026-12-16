@@ -9,6 +9,7 @@ import { CloseX } from './ui4/CloseX';
 import { Appearance } from './ui4/Appearance';
 import { hapticsEnabled, setHapticsEnabled } from '../haptics';
 import { Tap } from './HapticTap';
+import { thisDevice, disablePush, enablePush, pushState, sendTest, type PushState } from '../notifications';
 
 
 const PRIMARY = ['#0a84ff', '#5e5ce6', '#30b0c7', '#ff375f', '#8e8e93'];
@@ -226,6 +227,77 @@ function HapticsRow() {
   );
 }
 
+const PUSH_TEXT: Record<PushState, string> = {
+  on: 'On',
+  off: 'Off',
+  blocked: 'Blocked. Allow it in your phone’s Settings → Notifications → Atlas',
+  install: 'Add Atlas to your Home Screen first. In Safari: Share → Add to Home Screen, then open Atlas from there',
+  unsupported: 'Not available in this browser',
+};
+
+/** Notifications on this device (REMINDERS): a switch, and a real test. */
+function NotificationsRow({ open }: { open: boolean }) {
+  const [state, setState] = useState<PushState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    pushState().then(
+      (s) => alive && setState(s),
+      () => alive && setState('off'),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+  const toggle = (on: boolean) => {
+    setBusy(true);
+    setResult(null);
+    // straight from the tap: enablePush asks for permission before anything else
+    (on ? enablePush() : disablePush())
+      .then(setState, () => setResult({ ok: false, message: 'Could not change that. Try again' }))
+      .finally(() => setBusy(false));
+  };
+  const test = () => {
+    setBusy(true);
+    setResult(null);
+    sendTest()
+      .then(setResult)
+      .finally(() => setBusy(false));
+  };
+  const name = thisDevice();
+  const usable = state === 'on' || state === 'off';
+  return (
+    <section aria-label="Notifications">
+      <div className="pp-h">Notifications</div>
+      <label className="pp-account pp-switch">
+        <span className="t">
+          {name}
+          <small data-testid="push-state">{state ? PUSH_TEXT[state] : 'Checking…'}</small>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          {...(state === 'on' ? {} : SWITCH)}
+          checked={state === 'on'}
+          disabled={busy || !usable}
+          aria-label={`Notifications on ${name.toLowerCase()}`}
+          onChange={(e) => toggle(e.target.checked)}
+        />
+      </label>
+      <div className="pp-account">
+        <button className="btn" disabled={busy || state !== 'on'} onClick={test}>
+          Send a test
+        </button>
+        <span className="t" role="status" aria-live="polite" data-testid="push-result">
+          {result && <small>{result.message}</small>}
+        </span>
+      </div>
+    </section>
+  );
+}
+
 export function SettingsButton(props: {
   style: { palette: PaletteId; accents: Accents };
   /** Unused since UI4 (Theme and Island style live in ui4/Appearance.tsx). */
@@ -267,6 +339,7 @@ export function SettingsButton(props: {
         </div>
         <div className="pp-h">Feel</div>
         <HapticsRow />
+        <NotificationsRow open={open} />
         <Shortcuts />
         <div className="pp-sep" />
         <div className="pp-account">

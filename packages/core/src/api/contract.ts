@@ -10,6 +10,7 @@
 // - Errors are `{ error: <code>, message?: string, fields?: Record<string,string[]> }`.
 // - Every successful node/link write returns `activityId` so the UI can offer "Undo".
 import { z } from 'zod';
+import { MAX_REMINDERS, MAX_REMINDER_MIN, isValidTimeZone } from '../due';
 import { LOCATION_KINDS, LOCATION_LABEL_MAX, LOCATION_URL_MAX, MAX_LOCATIONS, checkLocation, guessLocationKind } from './locations';
 
 export const API_VERSION = 1;
@@ -18,6 +19,12 @@ export const API_VERSION = 1;
 
 export const uuid = z.string().uuid();
 export const isoDate = z.string().datetime({ offset: true });
+/**
+ * REMINDERS: minutes before the due time (0 = at the time, 60 = 1 hour, 1440 = 1 day), at most 2 per task
+ * (Alert + Second Alert, as in iOS Calendar). The server stores them unique and ascending; an all-day due
+ * only takes whole days (multiples of 1440). They fire from the server (web push, email as backup).
+ */
+export const reminderList = z.array(z.number().int().min(0).max(MAX_REMINDER_MIN)).max(MAX_REMINDERS * 2);
 /** Who did it: `you` for the web app, later a token name (Claude, Codex, Importer...). */
 export const actor = z.string().min(1).max(64);
 export const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
@@ -116,6 +123,10 @@ export const node = z.object({
   /** 0 (none) .. 3 (high) */
   priority: z.number().int().min(0).max(3),
   dueAt: isoDate.nullable(),
+  /** REMINDERS: the due has a date but no time of day (the date is its local day in the settings time zone). Optional so older fixtures type-check; the server always sends it. */
+  dueAllDay: z.boolean().optional(),
+  /** REMINDERS: minutes before the due time, ascending, at most 2. Optional so older fixtures type-check; the server always sends it. */
+  reminders: z.array(z.number().int()).optional(),
   revisitAt: isoDate.nullable(),
   /** Containment tree. Null only for areas. */
   parentId: uuid.nullable(),
@@ -425,6 +436,10 @@ export const createNodeInput = z.object({
   status: nodeStatus.nullish(),
   priority: z.number().int().min(0).max(3).optional(),
   dueAt: isoDate.nullish(),
+  /** REMINDERS: a date with no time of day. Ignored without dueAt. */
+  dueAllDay: z.boolean().optional(),
+  /** REMINDERS (tasks only): minutes before the due time. Left out on a new due date = the settings' default reminders. */
+  reminders: reminderList.optional(),
   revisitAt: isoDate.nullish(),
   /** Required for everything except areas. */
   parentId: uuid.nullish(),
@@ -468,6 +483,10 @@ export const updateNodeInput = z
     status: nodeStatus.nullable().optional(),
     priority: z.number().int().min(0).max(3).optional(),
     dueAt: isoDate.nullable().optional(),
+    /** REMINDERS: a date with no time of day. */
+    dueAllDay: z.boolean().optional(),
+    /** REMINDERS (tasks only): minutes before the due time ([] = none). Clearing the due date clears them. */
+    reminders: reminderList.optional(),
     revisitAt: isoDate.nullable().optional(),
     sort: z.number().optional(),
     slot: z.string().max(64).nullable().optional(),
@@ -546,6 +565,14 @@ export const settings = z.object({
   theme: uiTheme,
   islandStyle: islandStyleId,
   islandCustom: islandColors.nullable(),
+  /** REMINDERS: IANA zone the reminder times and all-day dues are read in (set from the device). */
+  timeZone: z.string(),
+  /** REMINDERS: HH:MM an all-day due's reminders fire at. */
+  allDayReminderTime: z.string(),
+  /** REMINDERS: applied to a task's new due date, ascending (minutes before). */
+  defaultReminders: z.array(z.number().int()),
+  /** REMINDERS: email when no device gets the push. */
+  emailBackup: z.boolean(),
   updatedAt: isoDate,
 });
 export type Settings = z.infer<typeof settings>;
@@ -558,6 +585,10 @@ export const settingsPatch = z.object({
   theme: uiTheme.optional(),
   islandStyle: islandStyleId.optional(),
   islandCustom: islandColors.nullable().optional(),
+  timeZone: z.string().max(64).refine(isValidTimeZone, 'Unknown time zone').optional(),
+  allDayReminderTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM').optional(),
+  defaultReminders: z.array(z.number().int().min(0).max(MAX_REMINDER_MIN)).max(MAX_REMINDERS * 2).optional(),
+  emailBackup: z.boolean().optional(),
 });
 export type SettingsPatch = z.infer<typeof settingsPatch>;
 
@@ -880,6 +911,45 @@ export const meResponse = z.object({
   user: z.object({ id: uuid, username: z.string() }).nullable(),
   csrfToken: z.string().nullable(),
 });
+/* ------------------------------------------------------------------ web push (REMINDERS) */
+
+/** What the browser's PushManager.subscribe() gives (`subscription.toJSON()`), https only. */
+export const pushSubscriptionInput = z.object({
+  endpoint: z
+    .string()
+    .url()
+    .max(2048)
+    .refine((u) => u.startsWith('https://'), 'The push endpoint must be https'),
+  keys: z.object({ p256dh: z.string().min(1).max(256), auth: z.string().min(1).max(64) }),
+  /** Shown in Settings ("iPhone", "Firefox on Windows"); the server guesses one from the browser when missing. */
+  label: z.string().trim().max(60).optional(),
+});
+export type PushSubscriptionInput = z.input<typeof pushSubscriptionInput>;
+export const pushSubscriptionInfo = z.object({
+  id: uuid,
+  /** The browser compares it with its own subscription to know which row is "this device". */
+  endpoint: z.string(),
+  label: z.string(),
+  createdAt: isoDate,
+  lastOkAt: isoDate.nullable(),
+  lastError: z.string().nullable(),
+  failCount: z.number().int(),
+});
+export type PushSubscriptionInfo = z.infer<typeof pushSubscriptionInfo>;
+export const pushTestInput = z.object({
+  /** Only this device (its subscription endpoint); every device when left out. */
+  endpoint: z.string().max(2048).optional(),
+});
+export const pushTestResult = z.object({
+  sent: z.number().int(),
+  failed: z.number().int(),
+  /** Subscriptions the push service said are gone (removed). */
+  removed: z.number().int(),
+  /** Why the first failure failed, in plain words. */
+  error: z.string().nullable(),
+});
+export type PushTestResult = z.infer<typeof pushTestResult>;
+
 export const okResponse = z.object({ ok: z.literal(true) });
 export const errorResponse = z.object({
   error: z.string(),
@@ -1328,6 +1398,15 @@ export const routes = {
   importRelease: { method: 'POST', path: '/import/release', auth: false, csrf: false, body: importLease, res: z.object({ ok: z.boolean() }) },
   /** LOCATIONS: the importer's per-session working folders (import scope). */
   importSessions: { method: 'POST', path: '/import/sessions', auth: false, csrf: false, body: importSessionBatch, res: importSessionReceipt },
+
+  /* web push (REMINDERS). The service worker's push handler always shows a notification. */
+  getPushKey: { method: 'GET', path: '/push/key', auth: true, csrf: false, res: z.object({ publicKey: z.string() }) },
+  listPushSubscriptions: { method: 'GET', path: '/push/subscriptions', auth: true, csrf: false, res: z.object({ subscriptions: z.array(pushSubscriptionInfo) }) },
+  /** Saves (or refreshes) this browser's subscription; the same endpoint twice is one row. */
+  savePushSubscription: { method: 'POST', path: '/push/subscriptions', auth: true, csrf: true, body: pushSubscriptionInput, res: pushSubscriptionInfo },
+  deletePushSubscription: { method: 'DELETE', path: '/push/subscriptions/:id', auth: true, csrf: true, params: idParam, res: okResponse },
+  /** Sends a real test notification to this device (or all of them). */
+  pushTest: { method: 'POST', path: '/push/test', auth: true, csrf: true, body: pushTestInput, res: pushTestResult },
 
   /* account */
   changePassword: {

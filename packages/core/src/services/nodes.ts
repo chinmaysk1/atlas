@@ -47,6 +47,7 @@ import {
   type TxCtx,
 } from './core';
 import { purgeNodeTx } from './purge';
+import { resolveDue, skipPassedTx } from './reminders';
 import { crumbsFor, isWithin, loadNodes, refsFor, subtree, whereText } from './tree';
 import { emitLink, emitNode, recordActivity, revise, type UndoStep } from './writes';
 
@@ -178,6 +179,7 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
   if (await getRow(t.tx, id)) throw conflict('exists', 'An item with that id already exists');
 
   const status = input.status !== undefined ? input.status : input.kind === 'task' ? 'open' : null;
+  const due = await resolveDue(t, input.kind, null, { dueAt: input.dueAt === undefined ? undefined : asDate(input.dueAt), dueAllDay: input.dueAllDay, reminders: input.reminders });
   const [row] = await t.tx
     .insert(nodes)
     .values({
@@ -187,7 +189,9 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
       bodyMd: input.bodyMd ?? '',
       status,
       priority: input.priority ?? 0,
-      dueAt: asDate(input.dueAt),
+      dueAt: due.dueAt,
+      dueAllDay: due.dueAllDay,
+      reminders: due.reminders,
       revisitAt: asDate(input.revisitAt),
       parentId: parent?.id ?? null,
       sort: input.sort ?? (await nextSort(t.tx, parent?.id ?? null)),
@@ -275,6 +279,7 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
     );
   }
 
+  await skipPassedTx(t, node); // a due date already in the past never fires at once
   await revise(t, node, 'create');
   const crumbs = (await crumbsFor(t.tx, [id])).get(id) ?? [];
   const act = await recordActivity(t, {
@@ -350,6 +355,8 @@ interface Patch {
   status?: string | null;
   priority?: number;
   dueAt?: string | null;
+  dueAllDay?: boolean;
+  reminders?: number[];
   revisitAt?: string | null;
   sort?: number;
   slot?: string | null;
@@ -369,7 +376,13 @@ async function applyPatch(
   if (patch.bodyMd !== undefined && patch.bodyMd !== row.bodyMd) set.bodyMd = patch.bodyMd;
   if (patch.status !== undefined && patch.status !== row.status) set.status = patch.status;
   if (patch.priority !== undefined && patch.priority !== row.priority) set.priority = patch.priority;
-  if (patch.dueAt !== undefined && !same(row.dueAt, patch.dueAt)) set.dueAt = asDate(patch.dueAt);
+  if (patch.dueAt !== undefined || patch.dueAllDay !== undefined || patch.reminders !== undefined) {
+    // REMINDERS: the due date, All-day flag and reminders move together (defaults on a new due, none without a due)
+    const due = await resolveDue(t, row.kind, { dueAt: row.dueAt, dueAllDay: row.dueAllDay, reminders: row.reminders }, { dueAt: patch.dueAt === undefined ? undefined : asDate(patch.dueAt), dueAllDay: patch.dueAllDay, reminders: patch.reminders });
+    if ((due.dueAt?.getTime() ?? null) !== (row.dueAt?.getTime() ?? null)) set.dueAt = due.dueAt;
+    if (due.dueAllDay !== row.dueAllDay) set.dueAllDay = due.dueAllDay;
+    if (due.reminders.join() !== row.reminders.join()) set.reminders = due.reminders;
+  }
   if (patch.revisitAt !== undefined && !same(row.revisitAt, patch.revisitAt)) set.revisitAt = asDate(patch.revisitAt);
   if (patch.sort !== undefined && patch.sort !== row.sort) set.sort = patch.sort;
   if (patch.slot !== undefined && patch.slot !== row.slot) set.slot = patch.slot;
@@ -389,6 +402,8 @@ async function applyPatch(
     .set({ ...set, updatedAt: t.now })
     .where(eq(nodes.id, row.id))
     .returning();
+  // REMINDERS: a changed due, reminders or a reopened task must not fire a time that has already passed
+  if (set.dueAt !== undefined || set.dueAllDay !== undefined || set.reminders !== undefined || (set.status === 'open' && row.status !== 'open')) await skipPassedTx(t, after!);
   await revise(t, after!, how.reason);
   const crumbs = (await crumbsFor(t.tx, [row.id])).get(row.id) ?? [];
   const noun = KIND_NOUN[after!.kind] ?? 'item';
@@ -433,6 +448,9 @@ export async function revertNodeTx(t: TxCtx, id: string, revisionId: string): Pr
       status: snap.status,
       priority: snap.priority,
       dueAt: snap.dueAt,
+      // REMINDERS: revisions from before them have no such fields: leave the current ones alone
+      ...(snap.dueAllDay !== undefined ? { dueAllDay: snap.dueAllDay } : {}),
+      ...(snap.reminders !== undefined ? { reminders: snap.reminders } : {}),
       revisitAt: snap.revisitAt,
       slot: snap.slot,
       // revisions from before LOCATIONS have no list: leave the current one alone
@@ -556,7 +574,10 @@ export async function restoreNodeTx(t: TxCtx, id: string): Promise<MutationResul
     .set({ deletedAt: null, updatedAt: t.now })
     .where(inArray(nodes.id, ids))
     .returning();
-  for (const r of after) await revise(t, r, 'restore');
+  for (const r of after) {
+    await skipPassedTx(t, r); // REMINDERS: a restored task does not fire what it missed while deleted
+    await revise(t, r, 'restore');
+  }
   const crumbs = (await crumbsFor(t.tx, [id])).get(id) ?? [];
   const root = after.find((r) => r.id === id)!;
   const extra = ids.length - 1;

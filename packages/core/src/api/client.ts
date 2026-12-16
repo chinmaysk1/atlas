@@ -22,6 +22,9 @@ import {
   type CreateTokenInput,
   type CreateTokenResult,
   type McpSetup,
+  type PushSubscriptionInfo,
+  type PushSubscriptionInput,
+  type PushTestResult,
   type TokenInfo,
   type LinkResult,
   type LocationInput,
@@ -420,6 +423,14 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     createToken: (body: CreateTokenInput): Promise<CreateTokenResult> => call('createToken', { body }),
     revokeToken: async (id: string): Promise<TokenInfo> => (await call('deleteToken', { params: { id } })).token,
     mcpSetup: (): Promise<McpSetup> => call('mcpSetup'),
+
+    /** REMINDERS: web push. The public VAPID key a browser subscribes with. */
+    pushKey: async (): Promise<string> => (await call('getPushKey')).publicKey,
+    listPushSubscriptions: async (): Promise<PushSubscriptionInfo[]> => (await call('listPushSubscriptions')).subscriptions,
+    savePushSubscription: (body: PushSubscriptionInput): Promise<PushSubscriptionInfo> => call('savePushSubscription', { body }),
+    deletePushSubscription: (id: string) => call('deletePushSubscription', { params: { id } }),
+    /** A real test notification to this device (its endpoint) or to every device. */
+    pushTest: (endpoint?: string): Promise<PushTestResult> => call('pushTest', { body: endpoint ? { endpoint } : {} }),
 
     /** UI6: live attachments of a node (`deleted: true`: the trashed ones). */
     listAttachments: async (nodeId: string, o: { deleted?: boolean } = {}): Promise<Attachment[]> =>

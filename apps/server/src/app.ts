@@ -20,6 +20,11 @@ import { importRoutes } from './routes/imports';
 import { mcpHandler } from './mcp/http';
 import { AskHub } from './ask/hub';
 import { askRoutes } from './routes/ask';
+import { pushRoutes } from './routes/push';
+import { createSmtpEmailSender } from './reminders/email';
+import { createFakePushSender, createWebPushSender, loadVapid, vapidSubject } from './reminders/push';
+import { createReminderScheduler } from './reminders/scheduler';
+import type { EmailSender, PushSender } from './reminders/types';
 import { errorHandler, type Guards } from './routes/register';
 import type { Env } from './types';
 
@@ -33,9 +38,15 @@ export interface AppDeps {
   setupCode: SetupCode;
   /** The shared services (and their event bus). Defaults to a fresh set over `db`. */
   services?: Services;
+  /** Web push sender (tests pass a fake; otherwise built from the config and the VAPID file). */
+  push?: PushSender;
+  /** Backup email sender (null: off; undefined: built from the config). */
+  email?: EmailSender | null;
+  /** The clock the reminder scheduler uses (tests). */
+  now?: () => Date;
 }
 
-export function createApp({ db, config, setupCode, services }: AppDeps) {
+export function createApp({ db, config, setupCode, services, push: pushDep, email: emailDep, now }: AppDeps) {
   const svc = services ?? createServices(db, undefined, { dataDir: config.dataDir });
   svc.ctx.dataDir ??= config.dataDir;
   const extractor = createExtractor(svc, config.dataDir, (msg, err) => console.error(`[atlas] ${msg}`, err ?? ''));
@@ -43,6 +54,22 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
     runnerUrl: config.askRunnerUrl ?? null,
     secret: config.askSecret ?? null,
     idleMs: (config.askIdleMinutes ?? 120) * 60_000,
+  });
+  const push =
+    pushDep ??
+    (config.pushDriver === 'fake'
+      ? createFakePushSender(config.dataDir)
+      : createWebPushSender({ keys: () => loadVapid(config.dataDir), subject: vapidSubject(config) }));
+  const email = emailDep !== undefined ? emailDep : config.smtp ? createSmtpEmailSender(config.smtp) : null;
+  const reminders = createReminderScheduler({
+    db,
+    svc,
+    push,
+    email,
+    origin: config.publicOrigin,
+    ...(now ? { now } : {}),
+    ...(config.reminderTickMs ? { intervalMs: config.reminderTickMs } : {}),
+    log: (msg, err) => console.error(`[atlas] ${msg}`, err ?? ''),
   });
   const app = new Hono<Env>();
   const cookieName = config.cookieSecure ? '__Host-atlas' : 'atlas';
@@ -176,7 +203,7 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
   api.get('/health', async (c) => {
     try {
       await db.execute(dsql`select 1`);
-      return c.json({ ok: true, storage: await svc.attachments.storage() });
+      return c.json({ ok: true, storage: await svc.attachments.storage(), reminders: config.remindersDisabled ? { disabled: true } : reminders.status() });
     } catch {
       return c.json({ ok: false }, 503);
     }
@@ -278,6 +305,7 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
   tokenRoutes(api, guards, svc, config);
   importRoutes(api, guards, svc, db, clientIp);
   askRoutes(api, guards, ask);
+  pushRoutes(api, guards, db, push);
   // TEMP (tap debugging on the user's iPhone): the app posts what each tap did; it only goes to the server log
   api.post('/debug/taps', guards.requireAuth, guards.csrfWrite, async (c) => {
     const body = await c.req.text();
@@ -296,7 +324,7 @@ export function createApp({ db, config, setupCode, services }: AppDeps) {
   app.get('/agent-files/:id', agentFileRoute({ db, svc, config, clientIp }));
 
   if (config.webDist) app.get('*', staticHandler(config.webDist));
-  return Object.assign(app, { extractor, ask });
+  return Object.assign(app, { extractor, ask, push, reminders });
 }
 
 function tooMany(c: Context, seconds: number) {

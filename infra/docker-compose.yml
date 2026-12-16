@@ -35,6 +35,16 @@ services:
       # RUNNER_ASK_SECRET is empty (deploy.sh generates it in .env).
       RUNNER_ASK_URL: ${RUNNER_ASK_URL:-http://agent-runner:3100}
       RUNNER_ASK_SECRET: ${RUNNER_ASK_SECRET:-}
+      # Reminders (docs/REMINDERS-NOTES.md). Push needs nothing here: the VAPID keys are made on first boot in
+      # /data/vapid.json. VAPID_SUBJECT defaults to the site address. The backup email stays off unless all six
+      # ALERT_* values are set in infra/.env.
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      ALERT_SMTP_HOST: ${ALERT_SMTP_HOST:-}
+      ALERT_SMTP_PORT: ${ALERT_SMTP_PORT:-587}
+      ALERT_SMTP_USER: ${ALERT_SMTP_USER:-}
+      ALERT_SMTP_PASSWORD: ${ALERT_SMTP_PASSWORD:-}
+      ALERT_FROM: ${ALERT_FROM:-}
+      ALERT_TO: ${ALERT_TO:-}
     volumes:
       - atlas_data:/data
     networks: [edge, internal, agents]

@@ -13,6 +13,7 @@ import {
   createLinkInput,
   locationKind,
   updateNodeInput,
+  reminderList,
   createNodeInput,
   moveNodeInput,
   nodeKind,
@@ -214,6 +215,8 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
           more: end < body.length ? end : undefined,
           priority: d.node.priority,
           dueAt: d.node.dueAt,
+          dueAllDay: d.node.dueAt ? d.node.dueAllDay : undefined,
+          reminders: d.node.reminders?.length ? d.node.reminders : undefined,
           updatedAt: d.node.updatedAt,
           createdBy: d.node.createdBy,
           deleted: !!d.node.deletedAt,
@@ -481,7 +484,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
 
   def(
     'update_node',
-    'Edit an item: title, bodyMd (full replacement text), status, priority 0-3, dueAt, revisitAt, locations. Only the fields you pass change; the old text is kept as a revision. Locations (where it lives: kind folder|file on the user’s Windows PC as a drive path like C:\\Users\\me\\Music\\track1, or url https://...; optional short label): addLocations appends (duplicates skipped); locations replaces the whole list (keep an entry by passing its id; [] clears). Set them when the user asks; propose them when you found the folder yourself.',
+    'Edit an item: title, bodyMd (full replacement text), status, priority 0-3, dueAt, dueAllDay, reminders, revisitAt, locations. Reminders (tasks only): minutes before the due time, at most 2, e.g. [0, 1440] = at the time and 1 day before; all-day dues take whole days (multiples of 1440). A task given a due date with no reminders gets the user’s default reminders; [] means none. They are sent as phone notifications. Only the fields you pass change; the old text is kept as a revision. Locations (where it lives: kind folder|file on the user’s Windows PC as a drive path like C:\\Users\\me\\Music\\track1, or url https://...; optional short label): addLocations appends (duplicates skipped); locations replaces the whole list (keep an entry by passing its id; [] clears). Set them when the user asks; propose them when you found the folder yourself.',
     {
       id: uuid,
       title: z.string().trim().min(1).max(300).optional(),
@@ -489,6 +492,8 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
       status: nodeStatus.nullable().optional(),
       priority: z.number().int().min(0).max(3).optional(),
       dueAt: z.string().datetime({ offset: true }).nullable().optional(),
+      dueAllDay: z.boolean().optional().describe('The due is a date with no time of day'),
+      reminders: reminderList.optional().describe('Minutes before the due time, at most 2 ([] = none)'),
       revisitAt: z.string().datetime({ offset: true }).nullable().optional(),
       slot: z.string().max(64).nullable().optional(),
       locations: z.array(locationArg).max(MAX_LOCATIONS).optional().describe('The whole new list of locations (replaces the old one)'),

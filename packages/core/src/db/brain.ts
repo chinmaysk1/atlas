@@ -1,6 +1,6 @@
 // P2: the brain tables (see migrations/0002_core.sql). Re-exported from schema.ts.
 // The generated `search` tsvector column of `nodes` is not mapped: it is only used through raw SQL.
-import { bigint, bigserial, doublePrecision, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, bigserial, boolean, doublePrecision, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -12,6 +12,9 @@ export const nodes = pgTable('nodes', {
   status: text('status'),
   priority: integer('priority').notNull().default(0),
   dueAt: ts('due_at'),
+  // REMINDERS (migration 0008): all-day due, and minutes before the due time (at most 2, unique, ascending)
+  dueAllDay: boolean('due_all_day').notNull().default(false),
+  reminders: integer('reminders').array().notNull().default([]),
   revisitAt: ts('revisit_at'),
   parentId: uuid('parent_id'),
   sort: doublePrecision('sort').notNull().default(0),
@@ -157,7 +160,41 @@ export const appSettings = pgTable('settings', {
   theme: text('theme').notNull().default('system'),
   islandStyle: text('island_style').notNull().default('auto'),
   islandCustom: jsonb('island_custom'),
+  // REMINDERS (migration 0008)
+  timeZone: text('time_zone').notNull().default('America/Los_Angeles'),
+  allDayReminderTime: text('all_day_reminder_time').notNull().default('09:00'),
+  defaultReminders: integer('default_reminders').array().notNull().default([0, 1440]),
+  emailBackup: boolean('email_backup').notNull().default(true),
   updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+/** REMINDERS (migration 0008): a browser or phone that turned notifications on (Web Push). */
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  label: text('label').notNull().default(''),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  lastOkAt: ts('last_ok_at'),
+  lastError: text('last_error'),
+  failCount: integer('fail_count').notNull().default(0),
+});
+
+/** REMINDERS (migration 0008): the ledger that blocks duplicate reminders (unique per node, offset and due time). */
+export const reminderSends = pgTable('reminder_sends', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  nodeId: uuid('node_id').notNull(),
+  offsetMin: integer('offset_min').notNull(),
+  dueAt: ts('due_at').notNull(),
+  fireAt: ts('fire_at').notNull(),
+  state: text('state').notNull(),
+  channels: jsonb('channels').$type<Record<string, unknown>>().notNull().default({}),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: ts('next_attempt_at'),
+  error: text('error'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  sentAt: ts('sent_at'),
 });
 
 export const tokens = pgTable('tokens', {

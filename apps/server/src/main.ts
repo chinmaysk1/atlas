@@ -28,8 +28,17 @@ if (seeded.seeded) console.log(`[atlas] seeded the world${seeded.fixtures ? ' wi
 const setupCode = new SetupCode(config.dataDir);
 if ((await db.select({ id: users.id }).from(users).limit(1)).length === 0) await setupCode.ensure();
 
-const app = createApp({ db, config, setupCode, services: createServices(db, undefined, { dataDir: config.dataDir }) });
+const services = createServices(db, undefined, { dataDir: config.dataDir });
+const app = createApp({ db, config, setupCode, services });
 void app.extractor.kick(); // pick up files whose text was still pending when the server last stopped
+
+// Reminders: check every 20 s, and right away when a task's due date, reminders or status changes.
+if (!config.remindersDisabled) {
+  app.reminders.start();
+  services.bus.subscribe((e) => {
+    if (e.type === 'node') app.reminders.wake();
+  });
+}
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => console.log(`[atlas] listening on :${info.port}`));
 // Node ends a request that takes longer than 5 minutes to arrive; a 200 MB video from a phone can. Allow 30.

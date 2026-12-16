@@ -18,6 +18,7 @@ import {
   type LinkRow,
   type NodeRow,
 } from './core';
+import { skipPassedTx } from './reminders';
 import { crumbsFor, subtree, whereText } from './tree';
 import { activityOut, emitLink, emitNode, recordActivity, revise, type ActivityRow, type UndoRecipe } from './writes';
 
@@ -78,6 +79,7 @@ export function activityService(ctx: Ctx) {
             touched.set(cur.id, cur);
             const row = fromJson<NodeRow>(step.row as unknown as Record<string, unknown>, NODE_DATES);
             await t.tx.update(nodes).set({ ...row, updatedAt: t.now }).where(eq(nodes.id, row.id));
+            await skipPassedTx(t, row); // REMINDERS: undoing a delete or a due change must not fire a time that passed
             affected.add(row.id);
           } else if (step.t === 'soft_delete_node') {
             const [cur] = await t.tx.select().from(nodes).where(eq(nodes.id, step.id));
