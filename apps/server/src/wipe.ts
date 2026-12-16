@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Sql } from 'postgres';
 
 /**
- * Every world table (migrations 0002-0005). TRUNCATE without CASCADE: if a later migration adds a table
+ * Every world table (migrations 0002-0005, 0008). TRUNCATE without CASCADE: if a later migration adds a table
  * that references one of these and it is not listed here, Postgres refuses and nothing is deleted.
  */
 export const WORLD_TABLES = [
@@ -24,6 +24,7 @@ export const WORLD_TABLES = [
   'asset_jobs',
   'search_misses',
   'import_excerpts',
+  'reminder_sends', // REMINDERS (0008): the ledger of sent reminders; it references nodes
 ] as const;
 
 /** Folders on the data volume that hold world files: custom asset glb/png and attachment bytes. */
