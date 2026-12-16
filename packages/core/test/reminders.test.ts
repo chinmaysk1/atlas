@@ -106,7 +106,7 @@ describe('due date, All-day and reminders on a task', () => {
   it('an approved Canvas-style suggestion arms the defaults too', async () => {
     const s = await h.svc.suggestions.propose({ op: { op: 'create_node', node: { kind: 'task', title: 'Quiz 5', parentId: spotter, dueAt: inHours(200) } }, reason: 'On Canvas', sourceRef: 'canvas:assignment:1' }, 'runner');
     const approved = await h.svc.suggestions.approve(s.id);
-    const created = (await h.svc.nodes.list({ q: 'Quiz 5' })).nodes.find((n) => n.title === 'Quiz 5')!;
+    const created = (await h.svc.nodes.list({ kinds: ['task'], limit: 200 })).nodes.find((n) => n.title === 'Quiz 5')!;
     expect(approved.suggestion.state).toBe('approved');
     expect(created.reminders).toEqual([0, DAY_MIN]);
   });
