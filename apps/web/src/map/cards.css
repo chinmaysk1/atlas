@@ -232,6 +232,9 @@
   border: 0.5px solid var(--g-edge);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14), 0 0 0 1.5px color-mix(in srgb, var(--accent) 35%, transparent);
   transition: box-shadow 0.15s, scale 0.15s;
+  /* centered on the point its inline `translate` puts it at, and it grows from there */
+  transform: translate(-50%, -50%);
+  transform-origin: 0 0;
 }
 .ct-chip i {
   width: 7px;

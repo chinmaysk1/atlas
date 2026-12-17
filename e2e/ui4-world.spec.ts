@@ -128,6 +128,12 @@ test.describe('ui4 world drag', () => {
     const c = (await chip.boundingBox())!;
     for (let i = 1; i <= 12; i++) await page.mouse.move(start.x + 60 + ((c.x + c.width / 2 - start.x - 60) * i) / 12, start.y - 36 + ((c.y + c.height / 2 - start.y + 36) * i) / 12);
     await expect(page.locator('.ct-hint')).toContainText('Release to link');
+    // the chip grows where it is: it used to jump away from the pointer (and lose the drop) as it grew
+    await page.waitForTimeout(250);
+    const grown = (await chip.boundingBox())!;
+    expect(Math.hypot(grown.x + grown.width / 2 - c.x - c.width / 2, grown.y + grown.height / 2 - c.y - c.height / 2)).toBeLessThan(2);
+    await page.mouse.move(c.x + c.width / 2 + 1, c.y + c.height / 2);
+    await expect(page.locator('.ct-hint')).toContainText('Release to link');
     await page.mouse.up();
     await expect(page.locator('.toasts')).toContainText(/Linked|already linked/, T); // the projects share one stack
     expect(Math.abs((await W(page, (w) => w.rig.dist)) - d0)).toBeLessThan(d0 * 0.02);
@@ -154,13 +160,15 @@ test.describe('ui4 world move', () => {
     const id = (await idOf(page, 'Spotter'))!;
     const placeOf = () => page.evaluate(async (i) => ((await (await fetch('/api/world')).json()) as A).places.find((p: A) => p.id === i), id);
     const before = await placeOf();
+    // a whole-pixel point inside the model, not on its edge: Firefox sends whole-pixel mouse positions, and a press
+    // a fraction of a pixel off a thin model (Spotter's race track) lands on the ground and pans the map instead
     const point = () =>
       W(page, (w, i: string) => {
         const a = w.anchorOf(i);
         for (let r = 0; r < 140; r += 6)
           for (let k = 0; k < 16; k++) {
-            const x = a.x + Math.cos((k / 16) * Math.PI * 2) * r, y = a.y + Math.sin((k / 16) * Math.PI * 2) * r;
-            if (w.placeModelAt(x, y) === i) return { x, y };
+            const x = Math.round(a.x + Math.cos((k / 16) * Math.PI * 2) * r), y = Math.round(a.y + Math.sin((k / 16) * Math.PI * 2) * r);
+            if ([[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].every(([dx, dy]) => w.placeModelAt(x + dx, y + dy) === i)) return { x, y };
           }
         return null;
       }, id);
@@ -180,7 +188,9 @@ test.describe('ui4 world move', () => {
     await page.mouse.up();
     await expect(page.locator('.drag-hint')).toBeHidden();
     expect(await W(page, (w, i: string) => w.placed.get(i).x, id)).toBeCloseTo(x0, 3);
-    // drag and drop: the server keeps the new spot
+    // drag and drop: the server keeps the new spot (its model first settles back down: a point found on the lifted
+    // model can miss the resting one)
+    await page.waitForFunction(() => (window as A).__atlas.lift.k < 0.01, null, T);
     p0 = (await point())!;
     await page.mouse.move(p0.x, p0.y);
     await page.mouse.down();

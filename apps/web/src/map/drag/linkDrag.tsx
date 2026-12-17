@@ -190,7 +190,9 @@ export function LinkDragLayer({ drag, world, phone }: { drag: LinkDrag; world: W
         // try along the edge, nearest first: down/up alternating
         for (let i = 1; i < 30 && hit(b); i++) b.y = clamp(y0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 32, S.t + 14, S.b - 14);
         placed.push(b);
-        b.el.style.transform = `translate3d(${Math.round(b.x)}px,${Math.round(b.y)}px,0) translate(-50%,-50%)`;
+        // `translate`, not `transform`: the hover `scale` (cards.css) would scale a transform's offset too, and the chip
+        // would jump away from the pointer that just reached it
+        b.el.style.translate = `${Math.round(b.x)}px ${Math.round(b.y)}px`;
       }
       drawLine();
     };
