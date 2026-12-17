@@ -1,9 +1,10 @@
 // One place that applies a suggestion-shaped operation inside an open transaction. Used when a
 // suggestion is approved and by `bulk_apply` (so a batch is one transaction: all or nothing).
 import { z } from 'zod';
-import { suggestionOp } from '../api/contract';
+import { directOp, suggestionOp } from '../api/contract';
 import { AtlasError, parseInput, transact, type Ctx, type TxCtx } from './core';
 import { createLinkTx, deleteLinkTx } from './links';
+import { applyRulesOpTx } from './rules';
 import { createNodeTx, deleteNodeTx, mergeNodesTx, moveNodeTx, restoreNodeTx, updateNodeTx } from './nodes';
 
 export type Op = z.output<typeof suggestionOp>;
@@ -42,10 +43,16 @@ export async function applyOpTx(t: TxCtx, op: Op): Promise<{ activityId: string 
       const r = await mergeNodesTx(t, { keep: op.keep, merge: op.merge });
       return { activityId: r.activityId, ids: [r.node.id] };
     }
+    case 'set_rules': {
+      // only reached by approving a suggestion: bulk_apply does not accept this op
+      const r = await applyRulesOpTx(t, op);
+      return { activityId: r.activityId, ids: [] };
+    }
   }
 }
 
-export const bulkInput = z.object({ ops: z.array(suggestionOp).min(1).max(100) });
+/** A batch never contains a rules change: those only go through the review queue. */
+export const bulkInput = z.object({ ops: z.array(directOp).min(1).max(100) });
 
 export function opsService(ctx: Ctx) {
   return {

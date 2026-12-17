@@ -25,7 +25,7 @@ export async function fresh(opts: { fixtures?: boolean; seed?: boolean } = {}): 
     await migrate(sql);
     migrated = true;
   }
-  await sql`TRUNCATE nodes, links, places, landmarks, suggestions, revisions, activity, sources, sync_ops, assets, asset_jobs RESTART IDENTITY CASCADE`;
+  await sql`TRUNCATE nodes, links, places, landmarks, suggestions, suggestion_rules, suggestion_drops, revisions, activity, sources, sync_ops, assets, asset_jobs RESTART IDENTITY CASCADE`;
   await sql`UPDATE settings SET palette = 'day', primary_color = '#0a84ff', secondary_color = '#34c759', place_view = 'cards'`;
   if (opts.seed !== false) await seedDatabase(db, { fixtures: opts.fixtures ?? true, again: true });
   const bus = createEventBus();

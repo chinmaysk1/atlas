@@ -88,6 +88,8 @@ export interface Ctx {
   bus: EventBus;
   /** The data volume (attachment files live under `<dataDir>/files`). The server sets it; unit tests may leave it out. */
   dataDir?: string;
+  /** SUGGESTION TUNING: the server sets this to send a web push ("Rules proposal revised"). Called after the write committed; never throws. */
+  notify?: (n: { title: string; body: string; tag: string; url: string }) => void;
 }
 
 export interface TxCtx {

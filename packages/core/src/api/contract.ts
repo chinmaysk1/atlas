@@ -11,6 +11,7 @@
 // - Every successful node/link write returns `activityId` so the UI can offer "Undo".
 import { z } from 'zod';
 import { MAX_REMINDERS, MAX_REMINDER_MIN, isValidTimeZone } from '../due';
+import { MAX_CHANGES, MAX_RULES, MAX_RULE_TEXT, RULE_ID_RE, RULE_JOBS, RULE_ORIGINS } from '../rules';
 import { LOCATION_KINDS, LOCATION_LABEL_MAX, LOCATION_URL_MAX, MAX_LOCATIONS, checkLocation, guessLocationKind } from './locations';
 
 export const API_VERSION = 1;
@@ -524,8 +525,46 @@ export type CreateLinkInput = z.input<typeof createLinkInput>;
 
 /* ------------------------------------------------------------------ suggestions */
 
+/* ---- suggestion rules (SUGGESTION TUNING): what the agents learned from the approvals, as one list ---- */
+
+export const ruleApplies = z.enum(RULE_JOBS);
+export const ruleOrigin = z.enum(RULE_ORIGINS);
+/** One rule: plain text the agents add to their prompts, and which jobs read it. The id stays the same across versions. */
+export const suggestionRule = z.object({
+  id: z.string().regex(RULE_ID_RE),
+  text: z.string().trim().min(1).max(MAX_RULE_TEXT),
+  applies: z.array(ruleApplies).min(1).max(RULE_JOBS.length),
+  origin: ruleOrigin,
+});
+export type SuggestionRule = z.infer<typeof suggestionRule>;
+/** One change in a rules proposal, with why and the decisions that back it (the server recounts `counts`). */
+export const ruleChange = z.object({
+  ruleId: z.string().regex(RULE_ID_RE),
+  kind: z.enum(['add', 'edit', 'remove']),
+  why: z.string().trim().min(1).max(400),
+  /** Approved or dismissed suggestions it rests on. */
+  evidence: z.array(uuid).max(60).default([]),
+  /** decisions: backed by the user's decisions; message: the user asked for it in a Propose message. */
+  source: z.enum(['decisions', 'message']).default('decisions'),
+  counts: z.object({ approved: z.number().int(), dismissed: z.number().int() }).optional(),
+});
+export type RuleChange = z.infer<typeof ruleChange>;
+/** The set_rules operation: the whole new list, and the changes against the active version. Approving makes it the next version. */
+export const setRulesOp = z.object({
+  op: z.literal('set_rules'),
+  /** The active version it was written against (0: no rules yet). Approving a stale one is refused. */
+  baseVersion: z.number().int().min(0),
+  /** The version it would become (the server sets it). */
+  version: z.number().int().min(1).optional(),
+  rules: z.array(suggestionRule).max(MAX_RULES),
+  changes: z.array(ruleChange).min(1).max(MAX_CHANGES),
+  /** The numbers behind it (approval rates by source); the tuner's own input, shown nowhere else. */
+  stats: z.record(z.unknown()).optional(),
+});
+export type SetRulesOp = z.infer<typeof setRulesOp>;
+
 /** The exact operation a suggestion applies when approved. */
-export const suggestionOp = z.discriminatedUnion('op', [
+const directOps = [
   z.object({ op: z.literal('create_node'), node: createNodeInput }),
   z.object({ op: z.literal('update_node'), id: uuid, patch: updateNodeInput }),
   z.object({ op: z.literal('move_node'), id: uuid, move: moveNodeInput }),
@@ -536,8 +575,42 @@ export const suggestionOp = z.discriminatedUnion('op', [
   z.object({ op: z.literal('restore_node'), id: uuid }),
   /** Remove a link by its id. */
   z.object({ op: z.literal('unlink'), id: uuid }),
-]);
+] as const;
+/** What `bulk_apply` may run: never a rules change (those only go through the review queue). */
+export const directOp = z.discriminatedUnion('op', directOps);
+export type DirectOp = z.input<typeof directOp>;
+export const suggestionOp = z.discriminatedUnion('op', [...directOps, setRulesOp]);
 export type SuggestionOp = z.input<typeof suggestionOp>;
+
+/** What a revision (a reply to a Propose message) changed against the draft before it. */
+export const ruleDiff = z.object({
+  added: z.array(z.string()),
+  edited: z.array(z.string()),
+  removed: z.array(z.object({ id: z.string(), text: z.string() })),
+});
+export type RuleDiff = z.infer<typeof ruleDiff>;
+export const suggestionMessage = z.object({
+  id: uuid,
+  author: z.enum(['you', 'tune']),
+  body: z.string(),
+  /** On a tuner reply: what it changed in the rules (null when it changed nothing). */
+  diff: ruleDiff.nullable(),
+  createdAt: isoDate,
+});
+export type SuggestionMessage = z.infer<typeof suggestionMessage>;
+/** Where a rules proposal stands after a Propose message. */
+export const suggestionRevision = z.object({
+  /** none: no message waiting; queued: waiting for the runner; working: the agent is revising; failed: the last try failed. */
+  state: z.enum(['none', 'queued', 'working', 'failed']),
+  /** A plain line to show, e.g. "Out of Claude usage until 3:10 PM, will retry then" or "Could not revise". */
+  note: z.string().nullable(),
+  /** Queued but not before this time (the runner is waiting for Claude usage to come back). */
+  until: isoDate.nullable(),
+  /** Messages you have sent on this proposal, and the most it takes. */
+  used: z.number().int(),
+  max: z.number().int(),
+});
+export type SuggestionRevision = z.infer<typeof suggestionRevision>;
 
 export const suggestion = z.object({
   id: uuid,
@@ -553,6 +626,10 @@ export const suggestion = z.object({
   resolvedAt: isoDate.nullable(),
   /** The nodes the op touches, so the map can preview it on hover. */
   refs: z.array(nodeRef),
+  /** Rules proposals only (null on every other suggestion): the Propose state. */
+  revision: suggestionRevision.nullable().default(null),
+  /** Rules proposals only (empty otherwise): the Propose thread, oldest first. */
+  thread: z.array(suggestionMessage).default([]),
 });
 export type Suggestion = z.infer<typeof suggestion>;
 
@@ -890,6 +967,47 @@ export const suggestionResult = z.object({
 });
 export type SuggestionResult = z.infer<typeof suggestionResult>;
 
+/** SUGGESTION TUNING: one version in the rules history. */
+export const rulesVersion = z.object({
+  version: z.number().int(),
+  state: z.enum(['active', 'retired', 'dismissed']),
+  createdBy: z.enum(['seed', 'tune', 'you']),
+  createdAt: isoDate,
+  /** "2 changes", "Edited by you", "Reverted to v1" */
+  summary: z.string(),
+  ruleCount: z.number().int(),
+  /** What changed against the version before it (with why, and the decisions behind it). */
+  changes: z.array(ruleChange),
+});
+export type RulesVersion = z.infer<typeof rulesVersion>;
+/** Settings → Suggestion rules: the active list, the history (newest first) and the proposal waiting, if any. */
+export const rulesState = z.object({
+  /** The active version (0: no rules yet). */
+  version: z.number().int(),
+  rules: z.array(suggestionRule),
+  versions: z.array(rulesVersion),
+  /** The pending rules proposal (its row in the tray), or null. */
+  pendingSuggestionId: uuid.nullable(),
+  bytes: z.number().int(),
+  limits: z.object({ maxRules: z.number().int(), maxText: z.number().int(), maxBytes: z.number().int(), maxMessages: z.number().int() }),
+});
+export type RulesState = z.infer<typeof rulesState>;
+/** A rule typed by hand. A new rule leaves `id` out. Rules you write or change are locked from the tuner. */
+export const editRuleInput = z.object({
+  id: z.string().regex(RULE_ID_RE).optional(),
+  text: z.string().trim().min(1).max(MAX_RULE_TEXT),
+  applies: z.array(ruleApplies).min(1).max(RULE_JOBS.length),
+});
+export const putRulesInput = z.object({ baseVersion: z.number().int().min(0), rules: z.array(editRuleInput).max(MAX_RULES) });
+export type PutRulesInput = z.input<typeof putRulesInput>;
+export const revertRulesInput = z.object({ version: z.number().int().min(1) });
+export const rulesResult = z.object({ version: z.number().int(), activityId: uuid.nullable() });
+export type RulesResult = z.infer<typeof rulesResult>;
+export const suggestionMessageInput = z.object({ body: z.string().trim().min(1).max(2000) });
+/** What the runner asks every minute: is a Propose message waiting? */
+export const tuneQueue = z.object({ queued: z.number().int(), nextAt: isoDate.nullable() });
+export type TuneQueue = z.infer<typeof tuneQueue>;
+
 export const changePasswordInput = z.object({
   currentPassword: z.string().min(1).max(200),
   newPassword: z.string().min(10, 'At least 10 characters').max(200),
@@ -1017,6 +1135,8 @@ export const sseEvent = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('suggestion'), op: z.enum(['created', 'approved', 'dismissed', 'updated']), suggestion }),
   z.object({ ...base, type: z.literal('activity'), activity }),
   z.object({ ...base, type: z.literal('settings'), settings }),
+  /** The active suggestion rules changed (approved, edited, reverted or undone): refetch GET /rules. */
+  z.object({ ...base, type: z.literal('rules'), version: z.number().int() }),
   /** UI6: an attachment was added, changed (text extracted, described), deleted, restored or purged (file gone). */
   z.object({
     ...base,
@@ -1386,6 +1506,27 @@ export const routes = {
     body: z.object({ locations: locationList }),
     res: suggestion,
   },
+
+  /* suggestion rules (SUGGESTION TUNING; docs/TUNING-NOTES.md) */
+  getRules: { method: 'GET', path: '/rules', auth: true, csrf: false, res: rulesState },
+  /** Edit the rules by hand: a new version (rules you write or change are locked from the tuner). */
+  putRules: { method: 'PUT', path: '/rules', auth: true, csrf: true, body: putRulesInput, res: rulesResult },
+  /** Make an older version's rules the next version (the history stays linear). */
+  revertRules: { method: 'POST', path: '/rules/revert', auth: true, csrf: true, body: revertRulesInput, res: rulesResult },
+  /** Propose: tell the tuner what to change in a rules proposal. It revises the proposal in place and answers in the thread. */
+  sendSuggestionMessage: {
+    method: 'POST',
+    path: '/suggestions/:id/messages',
+    auth: true,
+    csrf: true,
+    params: idParam,
+    body: suggestionMessageInput,
+    res: suggestion,
+  },
+  /** "Could not revise · Try again": queue the same message again. */
+  retrySuggestionRevision: { method: 'POST', path: '/suggestions/:id/revision/retry', auth: true, csrf: true, params: idParam, res: suggestion },
+  /** Runner only (Bearer propose/full token, no session): how many Propose messages wait for the tuner. */
+  tuneQueue: { method: 'GET', path: '/tune/queue', auth: false, csrf: false, res: tuneQueue },
 
   /* settings */
   getSettings: { method: 'GET', path: '/settings', auth: true, csrf: false, res: settings },

@@ -19,6 +19,7 @@ import {
   type NodeRow,
 } from './core';
 import { skipPassedTx } from './reminders';
+import { undoRulesStateTx } from './rules';
 import { crumbsFor, subtree, whereText } from './tree';
 import { activityOut, emitLink, emitNode, recordActivity, revise, type ActivityRow, type UndoRecipe } from './writes';
 
@@ -129,6 +130,8 @@ export function activityService(ctx: Ctx) {
               .where(eq(attachments.id, step.id))
               .returning();
             t.events.push({ type: 'attachment', op: step.deleted ? 'deleted' : 'restored', attachment: attachmentOut(after!) });
+          } else if (step.t === 'rules_state') {
+            await undoRulesStateTx(t, step);
           } else if (step.t === 'attachment_owner') {
             const [after] = await t.tx.update(attachments).set({ nodeId: step.nodeId, updatedAt: t.now }).where(eq(attachments.id, step.id)).returning();
             if (after) t.events.push({ type: 'attachment', op: 'updated', attachment: attachmentOut(after) });

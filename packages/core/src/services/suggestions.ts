@@ -2,11 +2,14 @@
 // dismisses. Approving runs the stored operation through the same services, in one transaction.
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import { nodes, suggestions } from '../db/schema';
+import { nodes, suggestionMessages, suggestions } from '../db/schema';
 import { locationList, suggestionOp, type Suggestion, type SuggestionList, type SuggestionResult } from '../api/contract';
+import { MAX_MESSAGES_PER_PROPOSAL, rulesTitle } from '../rules';
 import { KIND_LABEL, conflict, forbidden, isPlaceKind, notFound, parseInput, quote, transact, type Ctx, type Exec, type TxCtx } from './core';
 import { findLevel, lookupHomePath, resolveHomePathTx, updateNodeTx, type PathLevel } from './nodes';
+import { DROP_NOTE, filterReason, recordDrop, type DropReason, type SourceInfo } from './filters';
 import { applyOpTx } from './ops';
+import { dismissRulesTx, normalizeRulesOp, pendingRulesRow } from './rules';
 import { refsFor } from './tree';
 import { recordActivity } from './writes';
 
@@ -29,6 +32,7 @@ function touchedIds(op: SuggestionOp): string[] {
     case 'restore_node':
       return [op.id];
     case 'unlink':
+    case 'set_rules':
       return [];
   }
 }
@@ -86,10 +90,28 @@ async function describeOp(x: Exec, op: SuggestionOp): Promise<string> {
       return `Restore ${t(op.id)}`;
     case 'unlink':
       return 'Remove a link';
+    case 'set_rules':
+      return rulesTitle(op.version ?? op.baseVersion + 1, op.changes.length, op.baseVersion);
   }
 }
 
-async function out(x: Exec, r: Row): Promise<Suggestion> {
+/** A rules proposal's Propose state and thread (null and [] on every other suggestion). */
+async function revisionOf(x: Exec, r: Row): Promise<Pick<Suggestion, 'revision' | 'thread'>> {
+  if ((r.opJson as SuggestionOp).op !== 'set_rules') return { revision: null, thread: [] };
+  const msgs = await x.select().from(suggestionMessages).where(eq(suggestionMessages.suggestionId, r.id)).orderBy(asc(suggestionMessages.createdAt), asc(suggestionMessages.id));
+  return {
+    revision: {
+      state: r.revision as 'none' | 'queued' | 'working' | 'failed',
+      note: r.revisionNote,
+      until: r.revisionUntil ? r.revisionUntil.toISOString() : null,
+      used: msgs.filter((m) => m.author === 'you').length,
+      max: MAX_MESSAGES_PER_PROPOSAL,
+    },
+    thread: msgs.map((m) => ({ id: m.id, author: m.author as 'you' | 'tune', body: m.body, diff: (m.diff as Suggestion['thread'][number]['diff']) ?? null, createdAt: m.createdAt.toISOString() })),
+  };
+}
+
+export async function suggestionOut(x: Exec, r: Row): Promise<Suggestion> {
   const op = r.opJson as SuggestionOp;
   const refs = await refsFor(x, touchedIds(op));
   return {
@@ -103,8 +125,10 @@ async function out(x: Exec, r: Row): Promise<Suggestion> {
     createdAt: r.createdAt.toISOString(),
     resolvedAt: r.resolvedAt ? r.resolvedAt.toISOString() : null,
     refs: touchedIds(op).flatMap((id) => (refs[id] ? [refs[id]!] : [])),
+    ...(await revisionOf(x, r)),
   };
 }
+const out = suggestionOut;
 
 export async function listSuggestions(x: Exec, state?: string): Promise<SuggestionList> {
   const rows = await x
@@ -120,18 +144,27 @@ export async function listSuggestions(x: Exec, state?: string): Promise<Suggesti
   return { suggestions: await Promise.all(rows.map((r) => out(x, r))), pendingCount: Number(c?.n ?? 0) };
 }
 
-async function pending(t: TxCtx, id: string): Promise<Row> {
+export async function pending(t: TxCtx, id: string): Promise<Row> {
   const [r] = await t.tx.select().from(suggestions).where(eq(suggestions.id, id)).for('update');
   if (!r) throw notFound('Suggestion not found');
   if (r.state !== 'pending') throw conflict('resolved', `That suggestion was already ${r.state}`);
   return r;
 }
 
+/** A rules proposal the agent is revising cannot be approved, dismissed or withdrawn until it answers. */
+function notRevising(r: Row): void {
+  if (r.revision === 'queued' || r.revision === 'working') throw conflict('revising', 'The agent is revising this proposal. Wait for its answer.');
+}
+
 export async function proposeSuggestionTx(
   t: TxCtx,
   input: { op: unknown; reason: string; sourceRef?: string | null; title?: string; importExcerptId?: string },
 ): Promise<Suggestion> {
-  const op = parseInput(suggestionOp, input.op);
+  let op = parseInput(suggestionOp, input.op);
+  if (op.op === 'set_rules') {
+    if (await pendingRulesRow(t.tx)) throw conflict('rules_pending', 'A rules proposal is already waiting. Withdraw it first (or wait for it to be decided).');
+    op = await normalizeRulesOp(t.tx, op, 'propose');
+  }
   const [r] = await t.tx
     .insert(suggestions)
     .values({
@@ -147,6 +180,24 @@ export async function proposeSuggestionTx(
   const s = await out(t.tx, r!);
   t.events.push({ type: 'suggestion', op: 'created', suggestion: s });
   return s;
+}
+
+/**
+ * What agents' proposals go through (MCP propose, the import queue): the same as proposeSuggestionTx, but a proposal
+ * the user dismissed before, or one built on an older chat memory than the item's last edit, is refused and logged.
+ */
+export async function proposeFilteredTx(
+  t: TxCtx,
+  input: { op: unknown; reason: string; sourceRef?: string | null; title?: string; importExcerptId?: string } & Pick<SourceInfo, 'sourceAt'>,
+): Promise<{ suggestion: Suggestion; dropped?: undefined } | { suggestion?: undefined; dropped: DropReason }> {
+  const op = parseInput(suggestionOp, input.op);
+  const title = input.title ?? (await describeOp(t.tx, op));
+  const why = await filterReason(t.tx, op, title, input, t.now);
+  if (why) {
+    await recordDrop(t, why, title);
+    return { dropped: why };
+  }
+  return { suggestion: await proposeSuggestionTx(t, { ...input, title }) };
 }
 
 export async function findImportHome(x: Exec, title: string) {
@@ -182,19 +233,46 @@ async function reusePlace(t: TxCtx, placeId: string, bodyMd: string | undefined,
   return { activityId, focus: { placeId, itemId: null } };
 }
 
+/** A rules proposal landed: push it ("Suggestion rules: 3 changes to review"). */
+function notifyRules(ctx: Ctx, s: Suggestion) {
+  if (s.op.op !== 'set_rules') return;
+  const n = s.op.changes.length;
+  ctx.notify?.({
+    title: 'Suggestion rules',
+    body: s.op.baseVersion === 0 ? `${s.op.rules.length} starting rules to review` : `${n} ${n === 1 ? 'change' : 'changes'} to review`,
+    tag: 'atlas-rules',
+    url: '/',
+  });
+}
+
 export function suggestionService(ctx: Ctx) {
   return {
     list: (state?: string) => listSuggestions(ctx.db, state),
 
     /** Used by agents and the importer (P4+) and by the dev seed. Always lands as `pending`. */
-    propose: (
+    propose: async (
       input: { op: unknown; reason: string; sourceRef?: string | null; title?: string },
       actor: string,
-    ): Promise<Suggestion> => transact(ctx, actor, (t) => proposeSuggestionTx(t, input)),
+    ): Promise<Suggestion> => {
+      const s = await transact(ctx, actor, (t) => proposeSuggestionTx(t, input));
+      notifyRules(ctx, s);
+      return s;
+    },
+
+    /** What agents use: refused (and logged) when the user dismissed the same thing before, or it restates an old status. */
+    proposeFiltered: async (
+      input: { op: unknown; reason: string; sourceRef?: string | null; title?: string; sourceAt?: Date | null },
+      actor: string,
+    ) => {
+      const r = await transact(ctx, actor, (t) => proposeFilteredTx(t, input));
+      if (r.suggestion) notifyRules(ctx, r.suggestion);
+      return r.suggestion ? { suggestion: r.suggestion } : { dropped: r.dropped!, note: DROP_NOTE[r.dropped!] };
+    },
 
     approve: (id: string, actor = 'you'): Promise<SuggestionResult> =>
       transact(ctx, actor, async (t) => {
         const row = await pending(t, id);
+        notRevising(row);
         let op = row.opJson as SuggestionOp;
         const home = op.op === 'create_node' ? op.node.home : undefined;
         if (op.op === 'create_node' && op.node.kind === 'place' && home?.kind === 'area') {
@@ -235,6 +313,7 @@ export function suggestionService(ctx: Ctx) {
       transact(ctx, actor, async (t) => {
         const row = await pending(t, id);
         if (row.createdBy !== actor) throw forbidden('Only the agent that proposed it can withdraw a suggestion');
+        notRevising(row);
         const s = { ...(await out(t.tx, row)), state: 'dismissed' as const, resolvedAt: t.now.toISOString() };
         await t.tx.delete(suggestions).where(eq(suggestions.id, id));
         t.events.push({ type: 'suggestion', op: 'dismissed', suggestion: s });
@@ -244,6 +323,9 @@ export function suggestionService(ctx: Ctx) {
     dismiss: (id: string, actor = 'you'): Promise<SuggestionResult> =>
       transact(ctx, actor, async (t) => {
         const row = await pending(t, id);
+        notRevising(row);
+        const rowOp = row.opJson as SuggestionOp;
+        if (rowOp.op === 'set_rules') await dismissRulesTx(t, rowOp);
         const [u] = await t.tx
           .update(suggestions)
           .set({ state: 'dismissed', resolvedAt: t.now })

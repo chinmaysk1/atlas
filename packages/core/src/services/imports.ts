@@ -5,7 +5,7 @@ import { folderName, looseName, planImportHomes, projectFolder, toolProjectName,
 import { normalizeLocalPath } from '../api/locations';
 import { importExcerpts, importSessions, nodes, sources, suggestions } from '../db/schema';
 import { conflict, transact, type Ctx, type Exec, type TxCtx } from './core';
-import { proposeSuggestionTx } from './suggestions';
+import { proposeFilteredTx } from './suggestions';
 import type { TokenPrincipal } from './tokens';
 
 const LEASE_MS = 45 * 60_000;
@@ -69,14 +69,16 @@ async function proposeStatusUpdate(t: TxCtx, placeId: string, candidate: ImportC
     or(eq(suggestions.sourceRef, sourceRef), patch.bodyMd ? sql`${suggestions.opJson}->'patch'->>'bodyMd' = ${patch.bodyMd}` : undefined),
   )).limit(1);
   if (earlier) return false;
-  await proposeSuggestionTx(t, {
+  // the code filters apply: not what the user dismissed before, and not a chat memory older than the project's last edit
+  const r = await proposeFilteredTx(t, {
     op: { op: 'update_node', id: placeId, patch },
     title: `Update the status of “${place.title}”`,
     reason: candidate.reason,
     sourceRef,
     importExcerptId: excerpt.id,
+    sourceAt: new Date(excerpt.at),
   });
-  return true;
+  return !!r.suggestion;
 }
 
 function excerptOut(row: typeof importExcerpts.$inferSelect): ImportExcerpt {
@@ -216,7 +218,7 @@ export function importService(ctx: Ctx) {
           }
           if (await duplicate(t.tx, plan, excerpt)) continue;
           const folder = folderFor(candidate, excerpt);
-          await proposeSuggestionTx(t, {
+          const made = await proposeFilteredTx(t, {
             op: { op: 'create_node', node: {
               kind: plan.kind, title: candidate.title, bodyMd: candidate.bodyMd,
               ...(plan.parentId ? { parentId: plan.parentId } : { home: plan.home! }),
@@ -227,7 +229,7 @@ export function importService(ctx: Ctx) {
             sourceRef: `${excerpt.tool}:${excerpt.sessionId}`,
             importExcerptId: excerpt.id,
           });
-          proposed++;
+          if (made.suggestion) proposed++;
         }
         await t.tx.update(importExcerpts).set({ ...CLEAR_LEASE, processedAt: t.now })
           .where(eq(importExcerpts.claimId, claimId));

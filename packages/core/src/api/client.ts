@@ -25,6 +25,9 @@ import {
   type PushSubscriptionInfo,
   type PushSubscriptionInput,
   type PushTestResult,
+  type PutRulesInput,
+  type RulesResult,
+  type RulesState,
   type TokenInfo,
   type LinkResult,
   type LocationInput,
@@ -412,6 +415,16 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     approveSuggestion: (id: string) => call('approveSuggestion', { params: { id } }),
     dismissSuggestion: (id: string) => call('dismissSuggestion', { params: { id } }),
     setSuggestionLocations: (id: string, locations: LocationInput[]): Promise<Suggestion> => call('setSuggestionLocations', { params: { id }, body: { locations } }),
+
+    /** SUGGESTION TUNING (docs/TUNING-NOTES.md). The active rules, the version history and the proposal waiting. */
+    getRules: (): Promise<RulesState> => call('getRules'),
+    /** Edit the rules by hand: a new version (rules you write or change are locked from the tuner). */
+    putRules: (body: PutRulesInput): Promise<RulesResult> => call('putRules', { body }),
+    /** Make an older version's rules the next version. */
+    revertRules: (version: number): Promise<RulesResult> => call('revertRules', { body: { version } }),
+    /** Propose: tell the tuner what to change in a rules proposal (the answer arrives as a suggestion `updated` event). */
+    sendSuggestionMessage: (id: string, body: string): Promise<Suggestion> => call('sendSuggestionMessage', { params: { id }, body: { body } }),
+    retrySuggestionRevision: (id: string): Promise<Suggestion> => call('retrySuggestionRevision', { params: { id } }),
 
     getSettings: (): Promise<Settings> => call('getSettings'),
     putSettings: (body: SettingsPatch): Promise<Settings> => call('putSettings', { body }),

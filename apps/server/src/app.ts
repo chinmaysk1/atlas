@@ -21,6 +21,8 @@ import { mcpHandler } from './mcp/http';
 import { AskHub } from './ask/hub';
 import { askRoutes } from './routes/ask';
 import { pushRoutes } from './routes/push';
+import { rulesRoutes } from './routes/rules';
+import { pushToAll } from './notify';
 import { createSmtpEmailSender } from './reminders/email';
 import { createFakePushSender, createWebPushSender, loadVapid, vapidSubject } from './reminders/push';
 import { createReminderScheduler } from './reminders/scheduler';
@@ -44,9 +46,11 @@ export interface AppDeps {
   email?: EmailSender | null;
   /** The clock the reminder scheduler uses (tests). */
   now?: () => Date;
+  /** Wakes the agent runner for a job (tests pass a fake; otherwise POST /kick on the runner's internal endpoint, best effort). */
+  kick?: (job: string) => void;
 }
 
-export function createApp({ db, config, setupCode, services, push: pushDep, email: emailDep, now }: AppDeps) {
+export function createApp({ db, config, setupCode, services, push: pushDep, email: emailDep, now, kick: kickDep }: AppDeps) {
   const svc = services ?? createServices(db, undefined, { dataDir: config.dataDir });
   svc.ctx.dataDir ??= config.dataDir;
   const extractor = createExtractor(svc, config.dataDir, (msg, err) => console.error(`[atlas] ${msg}`, err ?? ''));
@@ -60,6 +64,20 @@ export function createApp({ db, config, setupCode, services, push: pushDep, emai
     (config.pushDriver === 'fake'
       ? createFakePushSender(config.dataDir)
       : createWebPushSender({ keys: () => loadVapid(config.dataDir), subject: vapidSubject(config) }));
+  // SUGGESTION TUNING: the rules proposal pushes ("3 changes to review", "Rules proposal revised")
+  svc.ctx.notify ??= (n) => void pushToAll(db, push, n).catch((err) => console.error('[atlas] push failed', err));
+  // SUGGESTION TUNING, Propose: wake the runner so a revision starts now (if this fails, the runner's minute tick finds it)
+  const kick =
+    kickDep ??
+    ((job: string) => {
+      if (!config.askRunnerUrl || !config.askSecret) return;
+      void fetch(`${config.askRunnerUrl.replace(/\/+$/, '')}/kick`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${config.askSecret}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ job }),
+        signal: AbortSignal.timeout(3000),
+      }).catch(() => undefined);
+    });
   const email = emailDep !== undefined ? emailDep : config.smtp ? createSmtpEmailSender(config.smtp) : null;
   const reminders = createReminderScheduler({
     db,
@@ -306,6 +324,7 @@ export function createApp({ db, config, setupCode, services, push: pushDep, emai
   importRoutes(api, guards, svc, db, clientIp);
   askRoutes(api, guards, ask);
   pushRoutes(api, guards, db, push);
+  rulesRoutes(api, guards, svc, db, clientIp, kick);
   // TEMP (tap debugging on the user's iPhone): the app posts what each tap did; it only goes to the server log
   api.post('/debug/taps', guards.requireAuth, guards.csrfWrite, async (c) => {
     const body = await c.req.text();

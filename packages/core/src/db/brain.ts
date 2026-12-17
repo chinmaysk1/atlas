@@ -113,6 +113,44 @@ export const suggestions = pgTable('suggestions', {
   state: text('state').notNull().default('pending'),
   createdAt: ts('created_at').notNull().defaultNow(),
   resolvedAt: ts('resolved_at'),
+  // SUGGESTION TUNING (migration 0009): the "Propose" revision state of a rules proposal
+  revision: text('revision').notNull().default('none'),
+  revisionNote: text('revision_note'),
+  revisionUntil: ts('revision_until'),
+  revisionStartedAt: ts('revision_started_at'),
+});
+
+/** SUGGESTION TUNING (migration 0009): the learned rules, one row per version (see services/rules.ts). */
+export const suggestionRules = pgTable('suggestion_rules', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  version: integer('version').notNull().unique(),
+  rulesJson: jsonb('rules_json').notNull(),
+  changesJson: jsonb('changes_json').notNull().default([]),
+  statsJson: jsonb('stats_json').notNull().default({}),
+  summary: text('summary').notNull().default(''),
+  createdBy: text('created_by').notNull(),
+  state: text('state').notNull(),
+  baseVersion: integer('base_version').notNull().default(0),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+/** SUGGESTION TUNING (migration 0009): the thread under a rules proposal (the user's messages and the tuner's replies). */
+export const suggestionMessages = pgTable('suggestion_messages', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  suggestionId: uuid('suggestion_id').notNull(),
+  author: text('author').notNull(),
+  body: text('body').notNull(),
+  diff: jsonb('diff'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+/** SUGGESTION TUNING (migration 0009): proposals the server refused (already dismissed, or stale). */
+export const suggestionDrops = pgTable('suggestion_drops', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  reason: text('reason').notNull(),
+  title: text('title').notNull(),
+  createdBy: text('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
 });
 
 export const revisions = pgTable('revisions', {

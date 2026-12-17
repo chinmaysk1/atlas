@@ -26,7 +26,9 @@ export type UndoStep =
   | { t: 'source_owner'; id: string; nodeId: string }
   /** UI6: an attachment's trash state (deleted: true puts it in the trash, false brings it back). */
   | { t: 'attachment_state'; id: string; deleted: boolean }
-  | { t: 'attachment_owner'; id: string; nodeId: string };
+  | { t: 'attachment_owner'; id: string; nodeId: string }
+  /** SUGGESTION TUNING: rules version `activeAfter` was made active over `restore` (null: there were none). */
+  | { t: 'rules_state'; activeAfter: number; restore: number | null };
 
 export interface UndoRecipe {
   /** The `updated_at` every row touched by the action got; undo refuses if a row has changed since. */

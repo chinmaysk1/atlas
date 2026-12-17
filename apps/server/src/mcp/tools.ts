@@ -18,8 +18,12 @@ import {
   moveNodeInput,
   nodeKind,
   nodeStatus,
+  directOp,
   suggestionOp,
   suggestionState,
+  setRulesOp,
+  RULE_JOBS,
+  rulesForJob,
   type Crumb,
   type Location,
   type Services,
@@ -115,6 +119,10 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
       title: s.title,
       note: 'Saved as a suggestion for the user to approve in the tray. Nothing changed yet.',
     });
+  type Filtered = Awaited<ReturnType<Services['suggestions']['proposeFiltered']>>;
+  /** What an agent hears when the server's filters refused the proposal (the user dismissed it before, or it is stale). */
+  const answer = (r: Filtered) =>
+    'suggestion' in r && r.suggestion ? proposed(r.suggestion) : ok({ proposed: false, dropped: 'dropped' in r ? r.dropped : undefined, note: 'note' in r ? r.note : undefined });
 
   /**
    * Proposals follow the levels rule: a note/task/idea (or any leaf item) goes in a place, never loose in an area or
@@ -135,18 +143,16 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
   async function propose(op: SuggestionOp, reason: string, sourceRef: string | null) {
     const why = await misplaced(op);
     if (why) throw new AtlasError('misplaced', 400, why.replace(/^misplaced: /, ''));
-    return svc.suggestions.propose({ op, reason, sourceRef }, actor);
+    return svc.suggestions.proposeFiltered({ op, reason, sourceRef }, actor);
   }
 
   /** A write: applied for `full` tokens, saved as a suggestion for `propose` tokens. */
   async function write(op: SuggestionOp, extra: { reason?: string; source?: string }, direct: () => Promise<unknown>) {
     if (proposeOnly) {
-      if (op.op === 'create_node') return proposed(await propose(op, extra.reason?.trim() || `Proposed by ${actor}`, extra.source ?? null));
-      const s = await svc.suggestions.propose(
-        { op, reason: extra.reason?.trim() || `Proposed by ${actor}`, sourceRef: extra.source ?? null },
-        actor,
+      if (op.op === 'create_node') return answer(await propose(op, extra.reason?.trim() || `Proposed by ${actor}`, extra.source ?? null));
+      return answer(
+        await svc.suggestions.proposeFiltered({ op, reason: extra.reason?.trim() || `Proposed by ${actor}`, sourceRef: extra.source ?? null }, actor),
       );
-      return proposed(s);
     }
     return ok(await direct());
   }
@@ -346,6 +352,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
           state: s.state,
           sourceRef: s.sourceRef,
           op: s.op,
+          ...(s.revision ? { revision: s.revision.state } : {}),
           createdAt: s.createdAt,
         })),
       });
@@ -528,8 +535,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
       const isPlace = kind === 'area' || kind === 'district' || kind === 'place';
       if (isPlace && !(userAsked && !proposeOnly)) {
         // places never move on an agent's own initiative: the user approves it in the tray
-        const s = await svc.suggestions.propose({ op: { op: 'move_node', id, move }, reason: reason?.trim() || `Proposed by ${actor}`, sourceRef: source ?? null }, actor);
-        return proposed(s);
+        return answer(await svc.suggestions.proposeFiltered({ op: { op: 'move_node', id, move }, reason: reason?.trim() || `Proposed by ${actor}`, sourceRef: source ?? null }, actor));
       }
       return write({ op: 'move_node', id, move }, { reason, source }, async () => mutation(await svc.nodes.move(id, move, actor)));
     },
@@ -613,7 +619,7 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
   def(
     'bulk_apply',
     'Apply several operations in ONE transaction: all succeed or none do. ops use the same shapes as propose (create_node, update_node, move_node, link, unlink, merge, delete_node, restore_node). Give new nodes an id so later ops can refer to them. Propose-only tokens get one suggestion per op instead.',
-    { ops: z.array(suggestionOp).min(1).max(100) },
+    { ops: z.array(directOp).min(1).max(100) },
     async ({ ops }) => {
       if (proposeOnly) {
         const made = [];
@@ -622,9 +628,11 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
           if (why) return fail(`${why} (op ${made.length + 1}; nothing after it was proposed)`);
         }
         for (const op of ops) made.push(await propose(op, `Proposed by ${actor} (batch of ${ops.length})`, null));
+        const kept = made.flatMap((r) => (r.suggestion ? [r.suggestion] : []));
         return ok({
           proposed: true,
-          suggestionIds: made.map((s) => s.id),
+          suggestionIds: kept.map((s) => s.id),
+          ...(kept.length < made.length ? { dropped: made.length - kept.length } : {}),
           note: 'Propose-only token: saved as suggestions, nothing changed yet.',
         });
       }
@@ -636,9 +644,9 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
 
   def(
     'propose',
-    'Suggest a change for the user to approve in the tray. Use this for everything you found on your own (links, merges, new tasks, moves, cleanups). op is one of create_node, update_node, move_node, link, unlink, merge, delete_node, restore_node; reason is shown to the user. Propose only big things (projects, the user’s own to-dos, someday ideas; never decisions or implementation notes). A proposed note/task/idea must land in a PLACE (the most specific category), never loose in an area or district: give op.node.parentId of a place, or op.node.home = {kind:"area", title, district, place} when levels are missing (approving makes them once, reusing existing ones by name). A new project is a place: kind "place" with home {kind:"area", title:"Projects", district:"<theme, e.g. Software>"}; for an existing project propose update_node of its place (status + next step) instead of a duplicate.',
+    'Suggest a change for the user to approve in the tray. Use this for everything you found on your own (links, merges, new tasks, moves, cleanups). op is one of create_node, update_node, move_node, link, unlink, merge, delete_node, restore_node (or set_rules, only for the weekly rules tuner); reason is shown to the user. The server refuses a proposal the user already dismissed in the last 90 days, and an update built on a memory older than the item\'s last edit: you then get proposed:false and the reason. Propose only big things (projects, the user’s own to-dos, someday ideas; never decisions or implementation notes). A proposed note/task/idea must land in a PLACE (the most specific category), never loose in an area or district: give op.node.parentId of a place, or op.node.home = {kind:"area", title, district, place} when levels are missing (approving makes them once, reusing existing ones by name). A new project is a place: kind "place" with home {kind:"area", title:"Projects", district:"<theme, e.g. Software>"}; for an existing project propose update_node of its place (status + next step) instead of a duplicate.',
     { op: suggestionOp, reason: z.string().trim().min(1).max(500), source: z.string().max(300).optional() },
-    async ({ op, reason, source }) => proposed(await propose(op, reason, source ?? null)),
+    async ({ op, reason, source }) => answer(await propose(op, reason, source ?? null)),
   );
 
   def(
@@ -657,6 +665,93 @@ export function createMcpServer(svc: Services, who: TokenPrincipal, opts: McpOpt
       const r =
         action === 'approve' ? await svc.suggestions.approve(id, actor) : await svc.suggestions.dismiss(id, actor);
       return ok({ ok: true, state: r.suggestion.state, title: r.suggestion.title, activityId: r.activityId });
+    },
+  );
+
+  /* ------------------------------------------------------------------ suggestion rules (any scope; the weekly tuner and its revisions) */
+
+  def(
+    'get_rules',
+    'The suggestion rules the user approved: short plain rules learned from what they approved and dismissed. Pass job (extract = chat imports, canvas, links) to get only the rules that apply to that job. Add them to your own judgment as constraints. Also tells whether a rules proposal is waiting.',
+    { job: z.enum(RULE_JOBS).optional() },
+    async ({ job }) => {
+      const a = await svc.rules.active();
+      const state = await svc.rules.state();
+      return ok({
+        version: a.version,
+        rules: (job && job !== 'all' ? rulesForJob(a.rules, job) : a.rules).map((r) => ({ id: r.id, text: r.text, applies: r.applies, origin: r.origin })),
+        pendingProposal: state.pendingSuggestionId,
+      });
+    },
+    { readOnly: true },
+  );
+
+  def(
+    'get_tuning_inputs',
+    'For the weekly rules tuner: the active rules, how many decisions are new since the last rules version, approval rates by source, the newest 200 approved or dismissed suggestions (with their ids, to cite as evidence), and changes the user dismissed before.',
+    {},
+    async () => ok(await svc.rules.tuningInputs(), 120_000),
+    { readOnly: true },
+  );
+
+  def(
+    'get_drop_counts',
+    'How many proposals the server refused since a time (the user had dismissed the same thing in the last 90 days, or it restated an older status).',
+    { since: z.string().datetime({ offset: true }) },
+    async ({ since }) => ok(await svc.rules.dropCounts(new Date(since))),
+    { readOnly: true },
+  );
+
+  def(
+    'claim_revision',
+    'For the rules tuner: take the oldest rules proposal the user sent a message about (it shows as "revising" until you answer). Returns the proposal, the thread, the active rules and the decisions the proposal cites; or { none: true }. Answer with revise_suggestion; if you cannot, release_revision or fail_revision.',
+    {},
+    async () => {
+      const r = await svc.tuning.claim(actor);
+      if (!r) return ok({ none: true });
+      const op = r.suggestion.op;
+      const cited = op.op === 'set_rules' ? [...new Set(op.changes.flatMap((c) => c.evidence))] : [];
+      return ok(
+        {
+          suggestionId: r.suggestion.id,
+          title: r.suggestion.title,
+          proposal: op,
+          thread: r.suggestion.thread,
+          activeRules: r.active,
+          evidence: await svc.rules.decisionsByIds(cited),
+        },
+        60_000,
+      );
+    },
+  );
+
+  def(
+    'revise_suggestion',
+    'Answer a Propose message: replace YOUR OWN pending rules proposal with a revised one (op = the whole new set_rules op, built on the active rules: baseVersion = the active version, rules = the full new list, changes = every difference from the active rules) and reply to the user in at most 3 sentences: what you changed, and anything you did not do and why. A change the user asked for has source "message" and needs no decisions; any other change needs 3 cited decisions. Rules the user wrote or asked for are only changed when the user asks. You may push back once, but never ignore the message.',
+    { id: uuid, op: setRulesOp, reply: z.string().trim().min(1).max(700) },
+    async ({ id, op, reply }) => {
+      const s = await svc.tuning.revise(id, op, reply, actor);
+      return ok({ ok: true, title: s.title, changes: s.op.op === 'set_rules' ? s.op.changes.length : 0 });
+    },
+  );
+
+  def(
+    'release_revision',
+    'For the rules tuner: give back a revision you claimed without answering (a usage limit): it waits in the queue, not before "until", with a note the user sees.',
+    { id: uuid, until: z.string().datetime({ offset: true }).optional(), note: z.string().max(300).optional() },
+    async ({ id, until, note }) => {
+      await svc.tuning.release(id, { until: until ? new Date(until) : null, note: note ?? null }, actor);
+      return ok({ ok: true });
+    },
+  );
+
+  def(
+    'fail_revision',
+    'For the rules tuner: report that you could not revise a proposal you claimed. The user sees the note and can try again.',
+    { id: uuid, error: z.string().min(1).max(300) },
+    async ({ id, error }) => {
+      await svc.tuning.fail(id, error, actor);
+      return ok({ ok: true });
     },
   );
 

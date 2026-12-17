@@ -18,6 +18,8 @@ export const WORLD_TABLES = [
   'attachments',
   'attachment_chunks',
   'suggestions',
+  'suggestion_messages', // SUGGESTION TUNING (0009): the Propose thread under a rules proposal; it references suggestions
+  'suggestion_drops', // SUGGESTION TUNING (0009): what the proposal filters refused
   'activity',
   'sync_ops',
   'assets',
