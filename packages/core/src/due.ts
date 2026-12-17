@@ -87,6 +87,25 @@ export function localDay(at: Date | string | number, tz: string): LocalDay {
   return { y: p.y, m: p.m, d: p.d };
 }
 
+/** A due date given as a day with no time of day: "2026-12-18". */
+export const isDayOnly = (v: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+/** Where an all-day due is stored: noon of its day in `tz` (far from midnight, so the day holds in nearby zones). */
+export function dayInstant(day: string, tz: string): Date {
+  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+  return zonedTimeToUtc(y, m, d, 12, 0, tz);
+}
+
+/**
+ * A due saved before the All-day flag existed (an old revision or undo step): the app's only date field was a
+ * date with no time, kept as noon in Los Angeles. The same rule migration 0008 used for the live rows.
+ */
+export function wasAllDay(dueAt: Date | string | null | undefined): boolean {
+  if (!dueAt) return false;
+  const p = localParts(new Date(dueAt), DEFAULT_TZ);
+  return p.h === 12 && p.min === 0 && p.s === 0;
+}
+
 /** "HH:MM" (24 h) -> [hours, minutes]; anything else -> 9:00. */
 export function parseClock(time: string | undefined): [number, number] {
   const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(time ?? '');

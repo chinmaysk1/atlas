@@ -15,7 +15,8 @@ import {
   type RefObject,
 } from 'react';
 import type { Node } from '@atlas/core/api';
-import { due } from '../data/time';
+import { BellIcon } from './due/DueEditor';
+import { rowDue } from './due/model';
 import { sheetFill } from './sheetFill';
 import type { World } from '../world/World';
 import type { ZoomLevel } from '../world/types';
@@ -677,7 +678,8 @@ const PlaceSheet = memo(function PlaceSheet({
         {shown.map((n) => {
           const task = n.kind === 'task',
             done = n.status === 'done';
-          const sub = task ? (done ? '' : due(n.dueAt)) : snippet(n.bodyMd);
+          const sub = task ? '' : snippet(n.bodyMd);
+          const due = task && !done ? rowDue(n) : null;
           const lc = linkCount(n.id);
           return (
             <div
@@ -741,6 +743,16 @@ const PlaceSheet = memo(function PlaceSheet({
                 <span className="sh-tx">
                   <span className="sh-tt">{n.title}</span>
                   {sub && <span className="sh-sub">{sub}</span>}
+                </span>
+              )}
+              {due && editing !== n.id && (
+                <span className={`sh-due${due.late ? ' late' : ''}`} title={due.late ? 'Overdue' : undefined}>
+                  {due.text}
+                  {!!n.reminders?.length && (
+                    <span role="img" aria-label={n.reminders.length === 1 ? '1 alert' : `${n.reminders.length} alerts`}>
+                      <BellIcon />
+                    </span>
+                  )}
                 </span>
               )}
               {!phone && editing !== n.id && (

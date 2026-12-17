@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dateToIso, dateValue, placeWithNote, type Rect } from './place';
+import { placeWithNote, type Rect } from './place';
 
 const S = { l: 16, t: 112, r: 1370, b: 834 };
 const cover = (r: number[], q: { x: number; y: number; r: number }) => {
@@ -51,14 +51,5 @@ describe('placeWithNote', () => {
     const tall = placeWithNote(c, { w: 366, h: 514 }, true, P, [], cover, undefined, hud);
     expect(tall.note.y).toBeGreaterThanOrEqual(P.t);
     expect(tall.note.y + 514).toBeLessThanOrEqual(640);
-  });
-});
-
-describe('due dates', () => {
-  it('round-trips a date field through ISO at local noon', () => {
-    const iso = dateToIso('2026-12-03')!;
-    expect(dateValue(iso)).toBe('2026-12-03');
-    expect(dateToIso('')).toBeNull();
-    expect(dateValue(null)).toBe('');
   });
 });

@@ -1,6 +1,6 @@
 // Notifications on this device (REMINDERS S2): the permission, the push subscription and the server's copy of it.
 // The permission request has to run inside the tap, before any other await, or iOS refuses it.
-import { ApiError } from '@atlas/core/api';
+import { ApiError, type PushSubscriptionInfo } from '@atlas/core/api';
 import { atlas } from './data/api';
 
 /** off: not turned on yet. on: subscribed. blocked: refused in the system settings. install: iPhone, not opened from the Home Screen. */
@@ -13,8 +13,19 @@ export function isStandalone(): boolean {
   return (navigator as unknown as { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches;
 }
 
-/** "This iPhone" on an iPhone, "This device" elsewhere. */
-export const thisDevice = () => (/iPhone/.test(navigator.userAgent) ? 'This iPhone' : /iPad/.test(navigator.userAgent) ? 'This iPad' : 'This device');
+/** "This iPhone", "This iPad", "This phone" (Android) or "This computer". */
+export const thisDevice = () => {
+  const ua = navigator.userAgent;
+  return /iPhone/.test(ua) ? 'This iPhone' : /iPad/.test(ua) ? 'This iPad' : /Android/.test(ua) ? 'This phone' : 'This computer';
+};
+
+/** What to do about notifications that can't be turned on from here. */
+export const notificationsHelp = (state: 'install' | 'blocked') =>
+  state === 'install'
+    ? 'In Safari: Share → Add to Home Screen, then open Atlas from there.'
+    : IOS()
+      ? `${/iPad/.test(navigator.userAgent) ? 'iPad' : 'iPhone'} Settings → Notifications → Atlas`
+      : 'Allow notifications for Atlas in your browser’s site settings.';
 
 const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
@@ -32,7 +43,8 @@ async function registration() {
 
 function payloadOf(sub: PushSubscription) {
   const j = sub.toJSON();
-  return { endpoint: sub.endpoint, keys: { p256dh: j.keys?.p256dh ?? '', auth: j.keys?.auth ?? '' }, label: thisDevice().replace('This ', '') };
+  // named on the server ("iPhone", "Firefox on Windows")
+  return { endpoint: sub.endpoint, keys: { p256dh: j.keys?.p256dh ?? '', auth: j.keys?.auth ?? '' } };
 }
 
 /** Where this device stands. Heals the server's copy when the phone is subscribed but the server lost it. */
@@ -89,6 +101,12 @@ export async function disablePush(): Promise<PushState> {
     await sub.unsubscribe();
   }
   return Notification.permission === 'denied' ? 'blocked' : 'off';
+}
+
+/** The other devices that get notifications (this one left out). */
+export async function otherDevices(): Promise<PushSubscriptionInfo[]> {
+  const mine = canPush() && Notification.permission === 'granted' ? await (await registration()).pushManager.getSubscription() : null;
+  return (await atlas.listPushSubscriptions()).filter((s) => s.endpoint !== mine?.endpoint);
 }
 
 /** A real test notification to this device. Returns a plain sentence for the screen. */

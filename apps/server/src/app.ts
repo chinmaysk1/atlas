@@ -323,7 +323,7 @@ export function createApp({ db, config, setupCode, services, push: pushDep, emai
   tokenRoutes(api, guards, svc, config);
   importRoutes(api, guards, svc, db, clientIp);
   askRoutes(api, guards, ask);
-  pushRoutes(api, guards, db, push);
+  pushRoutes(api, guards, db, push, email);
   rulesRoutes(api, guards, svc, db, clientIp, kick);
   // TEMP (tap debugging on the user's iPhone): the app posts what each tap did; it only goes to the server log
   api.post('/debug/taps', guards.requireAuth, guards.csrfWrite, async (c) => {

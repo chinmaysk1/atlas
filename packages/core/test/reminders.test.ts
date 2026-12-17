@@ -112,6 +112,48 @@ describe('due date, All-day and reminders on a task', () => {
   });
 });
 
+describe('a due date with no time of day is all-day, however it is written', () => {
+  const NOON = '2027-03-19T19:00:00.000Z'; // noon in Los Angeles (PDT)
+
+  it('create: just a day becomes an all-day due at noon of that day, with the default reminders', async () => {
+    expect((await task({ dueAt: '2027-03-19' })).node).toMatchObject({ dueAt: NOON, dueAllDay: true, reminders: [0, DAY_MIN] });
+    // in the settings' time zone; and a day can't be given as timed
+    await h.svc.settings.put({ timeZone: 'America/New_York' });
+    expect((await task({ dueAt: '2027-03-19', dueAllDay: false })).node).toMatchObject({ dueAt: '2027-03-19T16:00:00.000Z', dueAllDay: true });
+  });
+
+  it('update: a timed due moved to just a day drops its time, and its reminders become whole days', async () => {
+    const t = (await task({ dueAt: '2027-03-18T01:00:00.000Z', reminders: [60, 2880] })).node;
+    expect(t.dueAllDay).toBe(false);
+    expect((await h.svc.nodes.update(t.id, { dueAt: '2027-03-19' })).node).toMatchObject({ dueAt: NOON, dueAllDay: true, reminders: [0, 2880] });
+  });
+
+  it('an approved suggestion and a bulk operation too; a day that does not exist is refused', async () => {
+    const s = await h.svc.suggestions.propose({ op: { op: 'create_node', node: { kind: 'task', title: 'Renew parking permit', parentId: spotter, dueAt: '2027-03-19' } }, reason: 'From a chat', sourceRef: 'chat:1' }, 'runner');
+    await h.svc.suggestions.approve(s.id);
+    const made = (await h.svc.nodes.list({ kinds: ['task'], limit: 200 })).nodes.find((n) => n.title === 'Renew parking permit')!;
+    expect(made).toMatchObject({ dueAt: NOON, dueAllDay: true });
+    await expect(task({ dueAt: '2027-02-30' })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('a time given with the date stays timed, even at noon', async () => {
+    expect((await task({ dueAt: NOON })).node).toMatchObject({ dueAt: NOON, dueAllDay: false });
+  });
+
+  it('restoring a version or undoing a step from before the All-day flag brings an old noon date back as all-day', async () => {
+    const t = (await task({ dueAt: NOON })).node;
+    await h.svc.nodes.update(t.id, { dueAt: '2027-03-18T01:00:00.000Z' });
+    const cleared = await h.svc.nodes.update(t.id, { dueAt: null });
+    // what an older Atlas stored: no such fields
+    await sql`UPDATE revisions SET snapshot_json = snapshot_json - 'dueAllDay' - 'reminders' WHERE node_id = ${t.id}`;
+    await sql`UPDATE activity SET undo_json = jsonb_set(undo_json, '{steps,0,row}', (undo_json #> '{steps,0,row}') - 'dueAllDay' - 'reminders') WHERE id = ${cleared.activityId!}`;
+    await h.svc.activity.undo(cleared.activityId!);
+    expect((await h.svc.nodes.get(t.id)).node).toMatchObject({ dueAt: '2027-03-18T01:00:00.000Z', dueAllDay: false });
+    const first = (await h.svc.nodes.revisions(t.id)).at(-1)!;
+    expect((await h.svc.nodes.revert(t.id, first.id)).node).toMatchObject({ dueAt: NOON, dueAllDay: true });
+  });
+});
+
 describe('reminders whose time has passed are skipped when set', () => {
   it('a due date 30 minutes away skips "1 day before" and keeps "at the time"', async () => {
     const t = (await task({ dueAt: new Date(Date.now() + 30 * 60_000).toISOString() })).node;

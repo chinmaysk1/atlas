@@ -116,7 +116,9 @@ export function useBottomSheet(ref: RefObject<HTMLElement | null>, { open, onClo
       s.kb = vv ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
       el.style.setProperty('--kb', `${s.kb}px`);
       const scroll = el.querySelector<HTMLElement>('.ns-scroll');
-      const peek = (scroll ? scroll.offsetTop : 110) + 30 + (s.kb ? 0 : safeBottom());
+      // a task peeks with its whole Due row, a note with its first line
+      const dueRow = scroll?.querySelector<HTMLElement>('.due-row');
+      const peek = (scroll ? scroll.offsetTop : 110) + (dueRow ? dueRow.offsetHeight + 8 : 30) + (s.kb ? 0 : safeBottom());
       s.snaps = snapPoints(viewH, el.offsetHeight, peek);
     };
     measure();
@@ -166,7 +168,7 @@ export function useBottomSheet(ref: RefObject<HTMLElement | null>, { open, onClo
     const el = ref.current;
     if (!el || !open) return;
     const s = st.current;
-    const typing = (t: EventTarget | null) => !!t && t instanceof HTMLElement && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['checkbox', 'date'].includes((t as HTMLInputElement).type)));
+    const typing = (t: EventTarget | null) => !!t && t instanceof HTMLElement && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['checkbox', 'date', 'time'].includes((t as HTMLInputElement).type)));
     const fin = (e: FocusEvent) => {
       if (!typing(e.target) || s.editing) return;
       s.editing = true;

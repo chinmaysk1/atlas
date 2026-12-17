@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, type ImportStatus, type SessionInfo } from '@atlas/core/api';
+import { ApiError, type ImportStatus, type PushSubscriptionInfo, type SessionInfo } from '@atlas/core/api';
 import { Tokens } from './Tokens';
 import { atlas } from '../data/api';
 import { ago } from '../data/time';
@@ -7,10 +7,13 @@ import type { Accents, PaletteId } from '../world/types';
 import { Icon } from './icons';
 import { CloseX } from './ui4/CloseX';
 import { Appearance } from './ui4/Appearance';
-import { hapticsEnabled, setHapticsEnabled } from '../haptics';
+import { hapticsEnabled, setHapticsEnabled, useHapticsOn } from '../haptics';
 import { Tap } from './HapticTap';
-import { thisDevice, disablePush, enablePush, pushState, sendTest, type PushState } from '../notifications';
-
+import { notificationsHelp, otherDevices, sendTest, thisDevice, type PushState } from '../notifications';
+import { AlertRows, InfoLine, PickerPill } from './due/DueEditor';
+import { clockText, zoneText } from './due/model';
+import { turnOffPush, turnOnPush, usePush } from './due/push';
+import { toast, updateSettings, useStore } from './store';
 
 const PRIMARY = ['#0a84ff', '#5e5ce6', '#30b0c7', '#ff375f', '#8e8e93'];
 const SECONDARY = ['#34c759', '#00c7be', '#bf5af2', '#ff2d55', '#636366'];
@@ -230,23 +233,64 @@ function HapticsRow() {
 const PUSH_TEXT: Record<PushState, string> = {
   on: 'On',
   off: 'Off',
-  blocked: 'Blocked. Allow it in your phone’s Settings → Notifications → Atlas',
-  install: 'Add Atlas to your Home Screen first. In Safari: Share → Add to Home Screen, then open Atlas from there',
+  blocked: 'Blocked',
+  install: 'Add to Home Screen first',
   unsupported: 'Not available in this browser',
 };
 
-/** Notifications on this device (REMINDERS): a switch, and a real test. */
-function NotificationsRow({ open }: { open: boolean }) {
-  const [state, setState] = useState<PushState | null>(null);
+/** The other phones and browsers that get notifications, each with Remove. */
+function OtherDevices({ open, push }: { open: boolean; push: PushState | null }) {
+  const [list, setList] = useState<PushSubscriptionInfo[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!open || push === null) return;
+    let alive = true;
+    otherDevices().then(
+      (l) => alive && (setList(l), setFailed(false)),
+      () => alive && setFailed(true),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [open, push]);
+  const remove = async (d: PushSubscriptionInfo) => {
+    try {
+      await atlas.deletePushSubscription(d.id);
+      setList((l) => l && l.filter((x) => x.id !== d.id));
+      toast(`Removed ${d.label}`);
+    } catch {
+      toast(`Couldn’t remove ${d.label}. Try again`, { tone: 'error' });
+    }
+  };
+  return (
+    <>
+      <div className="pp-h">Other devices</div>
+      {failed && !list && <p className="nt-none">Needs a connection</p>}
+      {list?.length === 0 && <p className="nt-none">None</p>}
+      {list?.map((d) => (
+        <div className="nt-row" key={d.id}>
+          <span className="t">{d.label}</span>
+          <Tap className="btn" aria-label={`Remove ${d.label}`} onClick={() => void remove(d)}>
+            Remove
+          </Tap>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** Notifications (REMINDERS): this device, the others, the backup email, and what a new due date starts with. */
+function Notifications({ open }: { open: boolean }) {
+  const { settings } = useStore();
+  const haptics = useHapticsOn();
+  const state = usePush(open);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [email, setEmail] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    pushState().then(
-      (s) => alive && setState(s),
-      () => alive && setState('off'),
-    );
+    atlas.backupEmail().then((a) => alive && setEmail(a), () => undefined);
     return () => {
       alive = false;
     };
@@ -254,9 +298,9 @@ function NotificationsRow({ open }: { open: boolean }) {
   const toggle = (on: boolean) => {
     setBusy(true);
     setResult(null);
-    // straight from the tap: enablePush asks for permission before anything else
-    (on ? enablePush() : disablePush())
-      .then(setState, () => setResult({ ok: false, message: 'Could not change that. Try again' }))
+    // straight from the tap: turnOnPush asks for permission before anything else
+    (on ? turnOnPush() : turnOffPush())
+      .catch(() => setResult({ ok: false, message: 'Could not change that. Try again' }))
       .finally(() => setBusy(false));
   };
   const test = () => {
@@ -268,32 +312,75 @@ function NotificationsRow({ open }: { open: boolean }) {
   };
   const name = thisDevice();
   const usable = state === 'on' || state === 'off';
+  const tick = haptics ? SWITCH : {};
   return (
-    <section aria-label="Notifications">
+    <section aria-label="Notifications" className="nt">
       <div className="pp-h">Notifications</div>
-      <label className="pp-account pp-switch">
-        <span className="t">
-          {name}
-          <small data-testid="push-state">{state ? PUSH_TEXT[state] : 'Checking…'}</small>
-        </span>
-        <input
-          type="checkbox"
-          role="switch"
-          {...(state === 'on' ? {} : SWITCH)}
-          checked={state === 'on'}
-          disabled={busy || !usable}
-          aria-label={`Notifications on ${name.toLowerCase()}`}
-          onChange={(e) => toggle(e.target.checked)}
-        />
-      </label>
-      <div className="pp-account">
-        <button className="btn" disabled={busy || state !== 'on'} onClick={test}>
+      <InfoLine tip={state === 'install' || state === 'blocked' ? notificationsHelp(state) : undefined}>
+        {(info) => (
+          <div className="nt-row">
+            <span className="t">
+              {name}
+              <small>
+                <span data-testid="push-state">{state ? PUSH_TEXT[state] : 'Checking…'}</span>
+                {info}
+              </small>
+            </span>
+            <input type="checkbox" role="switch" className="sw" {...tick} checked={state === 'on'} disabled={busy || !usable} aria-label={`Notifications on ${name.replace('This', 'this')}`} onChange={(e) => toggle(e.target.checked)} />
+          </div>
+        )}
+      </InfoLine>
+      <div className="nt-row">
+        <Tap className="btn" disabled={busy || state !== 'on'} onClick={test}>
           Send a test
-        </button>
+        </Tap>
         <span className="t" role="status" aria-live="polite" data-testid="push-result">
           {result && <small>{result.message}</small>}
         </span>
       </div>
+      <div className="pp-sep" />
+      <OtherDevices open={open} push={state} />
+      <div className="pp-sep" />
+      <InfoLine tip={email ? 'Only when no device gets the notification.' : undefined}>
+        {(info) => (
+          <div className="nt-row">
+            <span className="t">
+              Email as backup
+              {email !== undefined && (
+                <small>
+                  <span className="cut">{email ?? 'Not set up on the server'}</span>
+                  {info}
+                </small>
+              )}
+            </span>
+            <input type="checkbox" role="switch" className="sw" {...tick} checked={!!email && !!settings?.emailBackup} disabled={!email || !settings} aria-label="Email as backup" onChange={(e) => updateSettings({ emailBackup: e.target.checked })} />
+          </div>
+        )}
+      </InfoLine>
+      {settings && (
+        <>
+          <div className="pp-sep" />
+          <div className="pp-h">Default alerts</div>
+          <div className="due" role="group" aria-label="Default alerts">
+            <AlertRows value={settings.defaultReminders} allDay={false} allDayTime={settings.allDayReminderTime} due={null} phone={matchMedia('(max-width: 699px), (pointer: coarse)').matches} onChange={(defaultReminders) => updateSettings({ defaultReminders })} />
+          </div>
+          <div className="nt-row">
+            <span className="t">All-day reminders at</span>
+            <PickerPill type="time" label="All-day reminders at" value={settings.allDayReminderTime} text={clockText(settings.allDayReminderTime)} onPick={(v) => updateSettings({ allDayReminderTime: v.slice(0, 5) })} />
+          </div>
+          <InfoLine tip="Set from this device. Reminder times use it.">
+            {(info) => (
+              <div className="nt-row">
+                <span className="t">
+                  Time zone
+                  <small>From this device{info}</small>
+                </span>
+                <span className="nt-v">{zoneText(settings.timeZone)}</span>
+              </div>
+            )}
+          </InfoLine>
+        </>
+      )}
     </section>
   );
 }
@@ -339,7 +426,7 @@ export function SettingsButton(props: {
         </div>
         <div className="pp-h">Feel</div>
         <HapticsRow />
-        <NotificationsRow open={open} />
+        <Notifications open={open} />
         <Shortcuts />
         <div className="pp-sep" />
         <div className="pp-account">

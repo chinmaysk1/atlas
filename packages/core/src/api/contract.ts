@@ -20,6 +20,8 @@ export const API_VERSION = 1;
 
 export const uuid = z.string().uuid();
 export const isoDate = z.string().datetime({ offset: true });
+/** REMINDERS: a due date as it is given: a time, or just a day ("2026-12-18"), which makes an all-day due. */
+export const dueInput = z.union([isoDate, z.string().date()]).describe('ISO time with offset, or just YYYY-MM-DD when there is no time of day (an all-day due)');
 /**
  * REMINDERS: minutes before the due time (0 = at the time, 60 = 1 hour, 1440 = 1 day), at most 2 per task
  * (Alert + Second Alert, as in iOS Calendar). The server stores them unique and ascending; an all-day due
@@ -436,8 +438,8 @@ export const createNodeInput = z.object({
   /** Defaults to `open` for tasks, null otherwise. */
   status: nodeStatus.nullish(),
   priority: z.number().int().min(0).max(3).optional(),
-  dueAt: isoDate.nullish(),
-  /** REMINDERS: a date with no time of day. Ignored without dueAt. */
+  dueAt: dueInput.nullish(),
+  /** REMINDERS: a date with no time of day. Ignored without dueAt; always true when dueAt is just a day. */
   dueAllDay: z.boolean().optional(),
   /** REMINDERS (tasks only): minutes before the due time. Left out on a new due date = the settings' default reminders. */
   reminders: reminderList.optional(),
@@ -483,8 +485,8 @@ export const updateNodeInput = z
     bodyMd: bodyMd.optional(),
     status: nodeStatus.nullable().optional(),
     priority: z.number().int().min(0).max(3).optional(),
-    dueAt: isoDate.nullable().optional(),
-    /** REMINDERS: a date with no time of day. */
+    dueAt: dueInput.nullable().optional(),
+    /** REMINDERS: a date with no time of day. Always true when dueAt is just a day. */
     dueAllDay: z.boolean().optional(),
     /** REMINDERS (tasks only): minutes before the due time ([] = none). Clearing the due date clears them. */
     reminders: reminderList.optional(),
@@ -1554,6 +1556,8 @@ export const routes = {
   /** Saves (or refreshes) this browser's subscription; the same endpoint twice is one row. */
   savePushSubscription: { method: 'POST', path: '/push/subscriptions', auth: true, csrf: true, body: pushSubscriptionInput, res: pushSubscriptionInfo },
   deletePushSubscription: { method: 'DELETE', path: '/push/subscriptions/:id', auth: true, csrf: true, params: idParam, res: okResponse },
+  /** The address the backup email goes to (read-only, from the server's environment). Null: email is not set up. */
+  getBackupEmail: { method: 'GET', path: '/push/email', auth: true, csrf: false, res: z.object({ address: z.string().nullable() }) },
   /** Sends a real test notification to this device (or all of them). */
   pushTest: { method: 'POST', path: '/push/test', auth: true, csrf: true, body: pushTestInput, res: pushTestResult },
 

@@ -152,7 +152,7 @@ export function createHistory(o: HistoryOptions = {}): History {
   return h;
 }
 
-/** True when the key event belongs to a text field (the browser's own text undo wins there). */
+/** True when the key event belongs to a text field (the browser's own text undo wins there; date and time fields have none). */
 export function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el || typeof el.closest !== 'function') return false;
@@ -161,7 +161,7 @@ export function isTyping(target: EventTarget | null): boolean {
   if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
   if (tag === 'INPUT') {
     const type = (el as HTMLInputElement).type;
-    return !['button', 'checkbox', 'radio', 'range', 'color', 'submit', 'reset', 'file', 'image'].includes(type);
+    return !['button', 'checkbox', 'radio', 'range', 'color', 'submit', 'reset', 'file', 'image', 'date', 'time'].includes(type);
   }
   return !!el.closest('[contenteditable=""], [contenteditable="true"]');
 }

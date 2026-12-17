@@ -338,6 +338,7 @@ async function doBoot(): Promise<void> {
   void outbox.start();
   let world: WorldData | null = null;
   let settings: Settings | null = null;
+  let live = true;
   try {
     [world, settings] = await Promise.all([atlas.world(), atlas.getSettings()]);
     void cacheSet('world', world);
@@ -347,6 +348,7 @@ async function doBoot(): Promise<void> {
       set((s) => ({ ...s, signedOut: true, status: 'error' }));
       return;
     }
+    live = false;
     world = await cacheGet<WorldData>('world'); // offline start: last known map
     settings = await cacheGet<Settings>('settings');
     if (!world) {
@@ -356,6 +358,7 @@ async function doBoot(): Promise<void> {
   }
   applyWorld(world);
   set((s) => ({ ...s, settings, status: 'ready', pendingCount: world!.counts.suggestions }));
+  if (live) syncTimeZone();
   void loadSuggestions();
   stopStream = atlas.subscribe(onEvent, {
     lastEventId: world.seq,
@@ -513,9 +516,11 @@ const kindWord = (k: NodeKind) => (k === 'task' ? 'task' : k === 'place' ? 'plac
 
 /* ------------------------------------------------------------------ raw writes (optimistic, not recorded) */
 
-type ItemPatch = { title?: string; bodyMd?: string; status?: 'open' | 'done' | 'archived' | null; dueAt?: string | null; sort?: number };
+type ItemPatch = { title?: string; bodyMd?: string; status?: 'open' | 'done' | 'archived' | null; sort?: number };
+/** The due date never travels alone: its All-day flag and alerts always go with it (setDue). */
+type DuePatch = { dueAt: string | null; dueAllDay: boolean; reminders: number[] };
 
-function rawPatch(id: string, patch: ItemPatch) {
+function rawPatch(id: string, patch: ItemPatch | DuePatch) {
   const cur = state.nodes[id];
   if (!cur) {
     send({ opId: opId(), op: 'update_node', id, patch });
@@ -523,7 +528,8 @@ function rawPatch(id: string, patch: ItemPatch) {
   }
   const n: Node = { ...cur, ...patch, updatedAt: now() };
   set((s) => putNode(s, n));
-  if (patch.title !== undefined && state.places[id]) set((s) => ({ ...s, places: { ...s.places, [id]: { ...s.places[id]!, name: patch.title! } } }));
+  const title = 'title' in patch ? patch.title : undefined;
+  if (title !== undefined && state.places[id]) set((s) => ({ ...s, places: { ...s.places, [id]: { ...s.places[id]!, name: title } } }));
   send({ opId: opId(), op: 'update_node', id, patch });
 }
 
@@ -679,20 +685,31 @@ export function patchItem(id: string, patch: ItemPatch) {
   if (patch.title !== undefined) before.title = cur.title;
   if (patch.bodyMd !== undefined) before.bodyMd = cur.bodyMd;
   if (patch.status !== undefined) before.status = cur.status as typeof patch.status;
-  if (patch.dueAt !== undefined) before.dueAt = cur.dueAt;
   rawPatch(id, patch);
   if (patch.status !== undefined && patch.status !== before.status) haptic(patch.status === 'done' ? 'success' : 'select');
   const label =
     patch.status !== undefined && patch.title === undefined && patch.bodyMd === undefined
       ? `mark ${q(cur.title)} ${patch.status === 'done' ? 'done' : 'open'}`
-      : patch.dueAt !== undefined && patch.title === undefined && patch.bodyMd === undefined
-        ? `${patch.dueAt ? 'set' : 'clear'} the due date of ${q(cur.title)}`
-        : patch.bodyMd === undefined
+      : patch.bodyMd === undefined
         ? `rename ${cur.title}`
         : `edit ${q(patch.title ?? cur.title)}`;
   // typing in a note autosaves every pause; a run of those is one "edit"
-  const key = patch.status === undefined && patch.dueAt === undefined ? `edit:${id}` : undefined;
+  const key = patch.status === undefined ? `edit:${id}` : undefined;
   record({ label, key, undo: () => rawPatch(id, before), redo: () => rawPatch(id, patch) });
+}
+
+/**
+ * REMINDERS: a task's due date, All-day flag and alerts, together (map/due/model.ts makes the next one). `key`: changes
+ * with the same key a moment apart are one undo step (a date picker sends every value it passes through).
+ */
+export function setDue(id: string, next: DuePatch, label: string, key?: string) {
+  const cur = state.nodes[id];
+  if (!cur) return;
+  const before: DuePatch = { dueAt: cur.dueAt, dueAllDay: !!cur.dueAllDay, reminders: cur.reminders ?? [] };
+  if (before.dueAt === next.dueAt && before.dueAllDay === next.dueAllDay && before.reminders.join() === next.reminders.join()) return;
+  rawPatch(id, next);
+  haptic('select');
+  record({ label, key: key && `due:${key}:${id}`, undo: () => rawPatch(id, before), redo: () => rawPatch(id, next) });
 }
 
 /** PHONE: a row dragged to a new spot in its place's list (one undo step). */
@@ -1017,6 +1034,13 @@ async function pushSettings() {
   }
 }
 addEventListener('online', () => settingsPatch && void pushSettings());
+
+/** REMINDERS: alert times are read in the time zone of the device in use (the server sends them). */
+function syncTimeZone() {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (tz && state.settings && state.settings.timeZone !== tz) updateSettings({ timeZone: tz });
+}
+addEventListener('visibilitychange', () => document.visibilityState === 'visible' && syncTimeZone());
 
 export function updateSettings(patch: SettingsPatch) {
   set((s) => (s.settings ? { ...s, settings: { ...s.settings, ...patch } } : s));

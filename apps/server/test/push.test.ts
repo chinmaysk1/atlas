@@ -107,6 +107,15 @@ describe('push routes', () => {
     expect(await rig.client.pushKey()).toBe(rig.push.publicKey);
   });
 
+  it('says where the backup email goes, to the signed-in user only; null when email is not set up', async () => {
+    expect(await rig.client.backupEmail()).toBeNull();
+    expect((await rig.raw('/api/push/email', { cookie: null })).status).toBe(401);
+    const config: Config = { databaseUrl: url, port: 0, dataDir: rig.dataDir, webDist: null, publicOrigin: null, cookieSecure: true, trustProxy: true, rateLimitPerMinute: 1000 };
+    const withMail = createApp({ db, config, setupCode: new SetupCode(rig.dataDir), services: createServices(db, createEventBus()), push: rig.push, email: { to: 'me@example.test', send: async () => undefined } });
+    const r = await withMail.request('/api/push/email', { headers: { host: 'atlas.test', 'x-forwarded-for': '10.0.0.9', 'x-forwarded-proto': 'https', cookie: rig.cookie } });
+    expect(await r.json()).toEqual({ address: 'me@example.test' });
+  });
+
   it('saves a subscription (label guessed from the browser), once per endpoint, and lists and removes it', async () => {
     const a = await rig.client.savePushSubscription(sub(1));
     expect(a).toMatchObject({ endpoint: sub(1).endpoint, label: 'iPhone', failCount: 0, lastOkAt: null });
@@ -213,6 +222,11 @@ describe('reminders through REST, settings, health and MCP', () => {
     expect((await call('update_node', { id: nid, reminders: [1, 2, 3], reason: 'test' })).isError).toBe(true);
     const got = await call('get_node', { id: nid });
     expect(got.data.node).toMatchObject({ dueAllDay: false, reminders: [60] });
+    // just a day = an all-day due, on both tools
+    expect((await call('update_node', { id: nid, dueAt: '2027-03-19', reason: 'test' })).isError).toBe(false);
+    expect((await call('get_node', { id: nid })).data.node).toMatchObject({ dueAt: '2027-03-19T19:00:00.000Z', dueAllDay: true, reminders: [0] });
+    const day = await call('create_node', { kind: 'task', title: 'MCP day task', parentId: spotter, dueAt: '2027-03-19', reason: 'test' });
+    expect((await rig.client.getNode((day.data.id ?? day.data.node?.id) as string)).node).toMatchObject({ dueAt: '2027-03-19T19:00:00.000Z', dueAllDay: true, reminders: [0, 1440] });
     await mcp.close();
   });
 });

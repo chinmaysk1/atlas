@@ -1,6 +1,6 @@
 // UI6 #2: the note sheet. Clicking a note/task row in a district sheet opens this second sheet flush
 // against that sheet's free side (Sheets.tsx places both every frame). The note is the focus: title,
-// type + status (checkbox, due date), the whole body (markdown, autosave, history), links (Connect…),
+// type + status, a task's due date and alerts (due/DueEditor.tsx), the whole body (markdown, autosave, history), links (Connect…),
 // attachments, and a ⋯ menu (rename, move, connect, delete). Phone: a bottom sheet (BottomSheet.ts).
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as RKE } from 'react';
 import type { Node, Revision } from '@atlas/core/api';
@@ -17,7 +17,7 @@ import { openMenu, type MenuItem } from './ui4/overlay';
 import { pickerAt } from './ui6/Picker';
 import { Attachments, useFileDrop, type AttachFocus } from './ui6/Attachments';
 import { Locations } from './ui6/Locations';
-import { dateToIso, dateValue } from './ui6/place';
+import { DueEditor, StatusPill } from './due/DueEditor';
 import { Icon6 } from './ui6/icons';
 
 const SAVE_MS = 700;
@@ -76,7 +76,6 @@ export function NoteSheet({ placeId, itemId, phone, onClose, bind, focus }: Note
 function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean; onClose: () => void; focus?: AttachFocus | null }) {
   const s = useStore();
   const isTask = node.kind === 'task';
-  const done = node.status === 'done';
   const [title, setTitle] = useState(node.title);
   const [body, setBody] = useState(node.bodyMd);
   const [editing, setEditing] = useState(false);
@@ -230,21 +229,7 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
       </header>
       <div className="ns-meta">
         {isTask ? (
-          <>
-            <Tap className={`ns-status${done ? ' done' : ''}`} aria-pressed={done} onClick={() => patchItem(node.id, { status: done ? 'open' : 'done' })} title={done ? 'Mark open' : 'Mark done'}>
-              <span className="cb">{done && <Icon.check />}</span>
-              {done ? 'Done' : 'Open'}
-            </Tap>
-            <label className="ns-due" title="Due date">
-              <span>Due</span>
-              <input type="date" value={dateValue(node.dueAt)} onChange={(e) => patchItem(node.id, { dueAt: dateToIso(e.target.value) })} aria-label="Due date" />
-            </label>
-            {node.dueAt && (
-              <Tap className="ns-clear" aria-label="Clear due date" title="Clear due date" onClick={() => patchItem(node.id, { dueAt: null })}>
-                <Icon.x />
-              </Tap>
-            )}
-          </>
+          <StatusPill node={node} onToggle={(status) => patchItem(node.id, { status })} />
         ) : (
           <span className="ns-type">{kindLabel(node)}</span>
         )}
@@ -254,6 +239,7 @@ function NoteBody({ node, phone, onClose, focus }: { node: Node; phone: boolean;
         </span>
       </div>
       <div className="ns-scroll">
+        {isTask && <DueEditor node={node} phone={phone} />}
         <div className="ns-body">
           {editing ? (
             <textarea

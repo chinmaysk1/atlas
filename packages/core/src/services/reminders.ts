@@ -3,7 +3,7 @@
 // The scheduler that sends them lives in apps/server/src/reminders.
 import { reminderSends } from '../db/schema';
 import { badRequest, type NodeRow, type TxCtx } from './core';
-import { fireAt, normalizeReminders, reminderProblem } from '../due';
+import { dayInstant, fireAt, isDayOnly, normalizeReminders, reminderProblem } from '../due';
 import { getSettings } from './settings';
 
 export interface DueFields {
@@ -13,7 +13,8 @@ export interface DueFields {
 }
 
 export interface DuePatch {
-  dueAt?: Date | null;
+  /** An ISO time, or a day with no time ("2026-12-18"), which is always all-day. */
+  dueAt?: string | null;
   dueAllDay?: boolean;
   reminders?: number[];
 }
@@ -21,24 +22,27 @@ export interface DuePatch {
 /**
  * The due date, All-day flag and reminders a write leads to.
  * - No due date: no All-day flag and no reminders.
+ * - A day with no time ("2026-12-18"): an all-day due, kept as noon of that day in the settings' time zone.
  * - A task's due date going from none to set, with no reminders given: the settings' default reminders
  *   (so the web app, MCP and approved Canvas suggestions all behave the same).
  * - Reminders given: checked (0..365 days, at most 2, whole days for an all-day due) and stored ascending.
  * - Otherwise the stored reminders stay (rounded to whole days when the due became all-day).
  */
 export async function resolveDue(t: TxCtx, kind: string, before: DueFields | null, patch: DuePatch): Promise<DueFields> {
-  const dueAt = patch.dueAt !== undefined ? patch.dueAt : (before?.dueAt ?? null);
+  const day = typeof patch.dueAt === 'string' && isDayOnly(patch.dueAt) ? patch.dueAt : null;
+  const given = day ? dayInstant(day, (await getSettings(t.tx)).timeZone) : patch.dueAt ? new Date(patch.dueAt) : patch.dueAt;
+  const dueAt = given !== undefined ? (given as Date | null) : (before?.dueAt ?? null);
   if (!dueAt) {
     if (patch.reminders?.length && patch.dueAt !== null) throw badRequest('invalid', 'Reminders need a due date');
     return { dueAt: null, dueAllDay: false, reminders: [] };
   }
-  const dueAllDay = patch.dueAllDay ?? before?.dueAllDay ?? false;
+  const dueAllDay = day ? true : (patch.dueAllDay ?? before?.dueAllDay ?? false);
   if (patch.reminders !== undefined) {
-    const given = [...new Set(patch.reminders)].sort((a, b) => a - b);
-    const problem = reminderProblem(given, dueAllDay);
+    const list = [...new Set(patch.reminders)].sort((a, b) => a - b);
+    const problem = reminderProblem(list, dueAllDay);
     if (problem) throw badRequest('invalid', problem);
-    if (given.length && kind !== 'task') throw badRequest('not_a_task', 'Only tasks have reminders');
-    return { dueAt, dueAllDay, reminders: given };
+    if (list.length && kind !== 'task') throw badRequest('not_a_task', 'Only tasks have reminders');
+    return { dueAt, dueAllDay, reminders: list };
   }
   if (kind !== 'task') return { dueAt, dueAllDay, reminders: [] };
   if (!before?.dueAt) return { dueAt, dueAllDay, reminders: normalizeReminders((await getSettings(t.tx)).defaultReminders, dueAllDay) };

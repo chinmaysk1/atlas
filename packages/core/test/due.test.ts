@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DAY_MIN, addDays, dueInstant, fireAt, isValidTimeZone, localDay, normalizeReminders, reminderProblem, sheetScore, tzOffsetMs, urgency, zonedTimeToUtc } from '../src/due';
+import { DAY_MIN, addDays, dayInstant, dueInstant, fireAt, isDayOnly, isValidTimeZone, localDay, normalizeReminders, reminderProblem, sheetScore, tzOffsetMs, urgency, wasAllDay, zonedTimeToUtc } from '../src/due';
 
 const LA = 'America/Los_Angeles';
 const iso = (d: Date) => d.toISOString();
@@ -33,6 +33,22 @@ describe('time zone math', () => {
     expect(localDay('2026-12-17T08:00:00Z', LA)).toEqual({ y: 2026, m: 12, d: 17 });
     expect(addDays({ y: 2026, m: 12, d: 31 }, 1)).toEqual({ y: 2027, m: 1, d: 1 });
     expect(addDays({ y: 2026, m: 3, d: 1 }, -1)).toEqual({ y: 2026, m: 2, d: 28 });
+  });
+});
+
+describe('a day with no time', () => {
+  it('is kept as noon of that day in the zone, and knows a day from a time', () => {
+    expect(iso(dayInstant('2026-12-18', LA))).toBe('2026-12-18T20:00:00.000Z');
+    expect(iso(dayInstant('2026-07-04', LA))).toBe('2026-07-04T19:00:00.000Z');
+    expect(isDayOnly('2026-12-18')).toBe(true);
+    expect(isDayOnly('2026-12-18T20:00:00Z')).toBe(false);
+  });
+
+  it('a due from before the All-day flag counts as all-day only at noon in Los Angeles', () => {
+    expect(wasAllDay('2026-12-18T20:00:00.000Z')).toBe(true);
+    expect(wasAllDay('2026-07-04T19:00:00.000Z')).toBe(true);
+    expect(wasAllDay('2026-12-18T07:59:00.000Z')).toBe(false); // 11:59 PM, a Canvas deadline
+    expect(wasAllDay(null)).toBe(false);
   });
 });
 

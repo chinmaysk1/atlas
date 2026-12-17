@@ -50,37 +50,6 @@
   color: var(--mute);
   font-size: 11.5px;
 }
-.pp-switch input[type='checkbox'] {
-  appearance: none;
-  -webkit-appearance: none;
-  flex: none;
-  position: relative;
-  width: 44px;
-  height: 26px;
-  margin: 0;
-  border-radius: 13px;
-  background: var(--hair, rgba(120, 120, 128, 0.32));
-  transition: background 0.18s;
-  cursor: pointer;
-}
-.pp-switch input[type='checkbox']::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  transition: transform 0.18s;
-}
-.pp-switch input[type='checkbox']:checked {
-  background: var(--accent);
-}
-.pp-switch input[type='checkbox']:checked::after {
-  transform: translateX(18px);
-}
 /* keyboard shortcuts mean nothing on a phone */
 .map.phone .ui6-keys,
 .map.phone .pp-h.keys-h {
@@ -188,10 +157,10 @@
 
 /* ---- PHONE PASS: finger-sized tap targets. Small icon controls keep their look but get a 44 px hit area;
    text buttons, menu rows and list rows are at least 44 px tall. ---- */
-.map.phone :is(.sh-ib, .ns-ib, .ui4-x, .ib, .ns-clear, .cb, .sh-edit-x, .sh-edit-ok, .info) {
+.map.phone :is(.sh-ib, .ns-ib, .ui4-x, .ib, .cb, .sh-edit-x, .sh-edit-ok, .info) {
   position: relative;
 }
-.map.phone :is(.sh-ib, .ns-ib, .ui4-x, .ib, .ns-clear, .cb, .lbl-more, .sh-edit-x, .sh-edit-ok, .info)::after {
+.map.phone :is(.sh-ib, .ns-ib, .ui4-x, .ib, .cb, .lbl-more, .sh-edit-x, .sh-edit-ok, .info)::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -288,7 +257,7 @@
 .ask-btn > .hx {
   inset: -4px;
 }
-.map.phone :is(.sh-ib, .ns-ib, .ui4-x, .ib, .ns-clear, .cb, .sh-edit-x, .sh-edit-ok, .info) > .hx {
+.map.phone :is(.sh-ib, .ns-ib, .ui4-x, .ib, .cb, .sh-edit-x, .sh-edit-ok, .info) > .hx {
   inset: auto;
   left: 50%;
   top: 50%;

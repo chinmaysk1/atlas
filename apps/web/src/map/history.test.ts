@@ -171,6 +171,7 @@ describe('history keys', () => {
     const el = (tagName: string, extra: Record<string, unknown> = {}) => ({ tagName, isContentEditable: false, closest: () => null, ...extra }) as unknown as EventTarget;
     expect(isTyping(el('INPUT', { type: 'text' }))).toBe(true);
     expect(isTyping(el('INPUT', { type: 'checkbox' }))).toBe(false);
+    expect(isTyping(el('INPUT', { type: 'date' }))).toBe(false); // Ctrl+Z right after picking a date undoes it
     expect(isTyping(el('TEXTAREA'))).toBe(true);
     expect(isTyping(el('DIV', { isContentEditable: true }))).toBe(true);
     expect(isTyping(el('BUTTON'))).toBe(false);

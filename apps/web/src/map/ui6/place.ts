@@ -1,22 +1,7 @@
-// UI6: pure helpers for the note sheet (placement beside its district sheet, due-date fields). No DOM.
+// UI6: pure helpers for the note sheet (placement beside its district sheet). No DOM.
 export type Side = 'right' | 'left' | 'below' | 'above';
 export const SIDES: Side[] = ['right', 'left', 'below', 'above'];
 export type Rect = [number, number, number, number];
-
-/** "2026-11-28" (local) for a date input, from an ISO time. */
-export function dateValue(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-/** A date input's value -> ISO at local noon (so the day never shifts across time zones). */
-export function dateToIso(v: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
-  return new Date(`${v}T12:00:00`).toISOString();
-}
-
 
 export interface Cand {
   ax: number;

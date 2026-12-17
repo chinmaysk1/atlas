@@ -442,6 +442,8 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     listPushSubscriptions: async (): Promise<PushSubscriptionInfo[]> => (await call('listPushSubscriptions')).subscriptions,
     savePushSubscription: (body: PushSubscriptionInput): Promise<PushSubscriptionInfo> => call('savePushSubscription', { body }),
     deletePushSubscription: (id: string) => call('deletePushSubscription', { params: { id } }),
+    /** Where the backup email goes, or null when the server has no email set up. */
+    backupEmail: async (): Promise<string | null> => (await call('getBackupEmail')).address,
     /** A real test notification to this device (its endpoint) or to every device. */
     pushTest: (endpoint?: string): Promise<PushTestResult> => call('pushTest', { body: endpoint ? { endpoint } : {} }),
 

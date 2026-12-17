@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { AtlasError, pushSubscriptions, type PushSubscriptionInfo } from '@atlas/core';
 import type { Db } from '../db';
-import type { PushSender } from '../reminders/types';
+import type { EmailSender, PushSender } from '../reminders/types';
 import type { Env } from '../types';
 import { register, reply, type Guards } from './register';
 
@@ -35,8 +35,10 @@ function checkEndpoint(endpoint: string) {
   }
 }
 
-export function pushRoutes(api: Hono<Env>, guards: Guards, db: Db, push: PushSender) {
+export function pushRoutes(api: Hono<Env>, guards: Guards, db: Db, push: PushSender, email: EmailSender | null) {
   register(api, guards, 'getPushKey', async () => ({ publicKey: push.publicKey }));
+
+  register(api, guards, 'getBackupEmail', async () => ({ address: email?.to ?? null }));
 
   register(api, guards, 'listPushSubscriptions', async () => {
     const rows = await db.select().from(pushSubscriptions);

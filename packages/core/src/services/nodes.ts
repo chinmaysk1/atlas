@@ -47,6 +47,7 @@ import {
   type TxCtx,
 } from './core';
 import { purgeNodeTx } from './purge';
+import { wasAllDay } from '../due';
 import { resolveDue, skipPassedTx } from './reminders';
 import { crumbsFor, isWithin, loadNodes, refsFor, subtree, whereText } from './tree';
 import { emitLink, emitNode, recordActivity, revise, type UndoStep } from './writes';
@@ -179,7 +180,7 @@ export async function createNodeTx(t: TxCtx, raw: unknown): Promise<MutationResu
   if (await getRow(t.tx, id)) throw conflict('exists', 'An item with that id already exists');
 
   const status = input.status !== undefined ? input.status : input.kind === 'task' ? 'open' : null;
-  const due = await resolveDue(t, input.kind, null, { dueAt: input.dueAt === undefined ? undefined : asDate(input.dueAt), dueAllDay: input.dueAllDay, reminders: input.reminders });
+  const due = await resolveDue(t, input.kind, null, { dueAt: input.dueAt, dueAllDay: input.dueAllDay, reminders: input.reminders });
   const [row] = await t.tx
     .insert(nodes)
     .values({
@@ -378,7 +379,7 @@ async function applyPatch(
   if (patch.priority !== undefined && patch.priority !== row.priority) set.priority = patch.priority;
   if (patch.dueAt !== undefined || patch.dueAllDay !== undefined || patch.reminders !== undefined) {
     // REMINDERS: the due date, All-day flag and reminders move together (defaults on a new due, none without a due)
-    const due = await resolveDue(t, row.kind, { dueAt: row.dueAt, dueAllDay: row.dueAllDay, reminders: row.reminders }, { dueAt: patch.dueAt === undefined ? undefined : asDate(patch.dueAt), dueAllDay: patch.dueAllDay, reminders: patch.reminders });
+    const due = await resolveDue(t, row.kind, { dueAt: row.dueAt, dueAllDay: row.dueAllDay, reminders: row.reminders }, { dueAt: patch.dueAt, dueAllDay: patch.dueAllDay, reminders: patch.reminders });
     if ((due.dueAt?.getTime() ?? null) !== (row.dueAt?.getTime() ?? null)) set.dueAt = due.dueAt;
     if (due.dueAllDay !== row.dueAllDay) set.dueAllDay = due.dueAllDay;
     if (due.reminders.join() !== row.reminders.join()) set.reminders = due.reminders;
@@ -448,8 +449,9 @@ export async function revertNodeTx(t: TxCtx, id: string, revisionId: string): Pr
       status: snap.status,
       priority: snap.priority,
       dueAt: snap.dueAt,
-      // REMINDERS: revisions from before them have no such fields: leave the current ones alone
-      ...(snap.dueAllDay !== undefined ? { dueAllDay: snap.dueAllDay } : {}),
+      // REMINDERS: revisions from before them have no such fields: the date-only field's noon was all-day (as in
+      // migration 0008), and the current reminders stay
+      dueAllDay: snap.dueAllDay ?? wasAllDay(snap.dueAt),
       ...(snap.reminders !== undefined ? { reminders: snap.reminders } : {}),
       revisitAt: snap.revisitAt,
       slot: snap.slot,

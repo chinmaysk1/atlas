@@ -19,7 +19,7 @@ export interface ZoomTarget {
 
 /** Panels whose plain-wheel scrolling belongs to them (they never zoom the map on a plain wheel). */
 export const PANEL_SELECTOR =
-  '.tray, .settings, .nsheet, .ui6-picker, .ui4-menu, .sdrop, .search, .qadd, .peek, .sheet, .zoom, .back, .toasts, .move-hint, .nogl';
+  '.tray, .settings, .nsheet, .due-pop, .ui6-picker, .ui4-menu, .sdrop, .search, .qadd, .peek, .sheet, .zoom, .back, .toasts, .move-hint, .nogl';
 
 /** True if `el` (or a parent up to `root`) can still scroll in the wheel's direction. */
 export function canScroll(el: Element | null, root: Element, dx: number, dy: number): boolean {

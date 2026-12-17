@@ -18,6 +18,7 @@ import {
   type LinkRow,
   type NodeRow,
 } from './core';
+import { wasAllDay } from '../due';
 import { skipPassedTx } from './reminders';
 import { undoRulesStateTx } from './rules';
 import { crumbsFor, subtree, whereText } from './tree';
@@ -79,6 +80,9 @@ export function activityService(ctx: Ctx) {
             bump(cur.updatedAt.toISOString(), `“${cur.title}”`);
             touched.set(cur.id, cur);
             const row = fromJson<NodeRow>(step.row as unknown as Record<string, unknown>, NODE_DATES);
+            // REMINDERS: a step saved before them has no All-day flag or reminders
+            row.dueAllDay ??= wasAllDay(row.dueAt);
+            row.reminders ??= row.dueAt ? cur.reminders : [];
             await t.tx.update(nodes).set({ ...row, updatedAt: t.now }).where(eq(nodes.id, row.id));
             await skipPassedTx(t, row); // REMINDERS: undoing a delete or a due change must not fire a time that passed
             affected.add(row.id);

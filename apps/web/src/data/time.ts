@@ -17,12 +17,3 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
   if (days < 7) return DAYS[d.getDay()]!;
   return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
 }
-
-/** A due date for a task row ("Fri", "Nov 3"). */
-export function due(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const days = Math.round((d.getTime() - Date.now()) / 86_400_000);
-  return days >= 0 && days < 7 ? DAYS[d.getDay()]! : `${MONTHS[d.getMonth()]} ${d.getDate()}`;
-}

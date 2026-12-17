@@ -198,37 +198,6 @@
   width: 9px;
   height: 9px;
 }
-.ns-due {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.ns-due input {
-  font: inherit;
-  color: var(--fg);
-  background: var(--field);
-  border: 0;
-  border-radius: 6px;
-  padding: 2px 6px;
-  color-scheme: light dark;
-}
-.ns-clear {
-  all: unset;
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border-radius: 5px;
-  cursor: pointer;
-}
-.ns-clear:hover {
-  background: var(--field);
-  color: var(--fg);
-}
-.ns-clear svg {
-  width: 10px;
-  height: 10px;
-}
 .ns-when {
   margin-left: auto;
 }

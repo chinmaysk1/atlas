@@ -1,7 +1,7 @@
 // The place scene's pins (hover preview, item-to-item link curves) and the screen box in-map panels
 // keep inside. (UI6: the place card that used to live here is gone; notes open in the note sheet.)
 import { useEffect, useRef, useState } from 'react';
-import { due } from '../data/time';
+import { rowDue } from './due/model';
 import { getState, pinLinks, snippet, useStore } from './store';
 
 /** Screen box in-map panels must stay inside: clear of search, back chip, tray, zoom and settings. */
@@ -25,6 +25,11 @@ const dotXY = (el: HTMLElement) => {
 };
 
 // ---------- hover preview ----------
+/** "Open · due tomorrow 5 PM". */
+function duePeek(node: Parameters<typeof rowDue>[0] | undefined): string {
+  const d = node && rowDue(node);
+  return d ? `Open · due ${d.text.replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase())}` : 'Open';
+}
 export function PinPreview({ enabled }: { enabled: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pin, setPin] = useState<string | null>(null);
@@ -63,7 +68,7 @@ export function PinPreview({ enabled }: { enabled: boolean }) {
   const node = s.nodes[pin];
   const p = s.pins[pin];
   if (!p) return null;
-  const line = p.type === 'note' ? snippet(node?.bodyMd ?? p.snippet) || 'No details yet' : p.done ? 'Done' : node?.dueAt ? `Open · due ${due(node.dueAt)}` : 'Open';
+  const line = p.type === 'note' ? snippet(node?.bodyMd ?? p.snippet) || 'No details yet' : p.done ? 'Done' : duePeek(node);
   return (
     <div ref={ref} className="pin-peek glass-strong" style={{ opacity: 0 }} aria-hidden="true">
       {line}
