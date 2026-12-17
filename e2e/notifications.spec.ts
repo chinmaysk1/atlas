@@ -90,8 +90,10 @@ test.describe('turning notifications on', () => {
     await mockPush(page, { permission: 'denied' });
     await openMap(page);
     await openSettings(page);
-    await expect(stateText(page)).toContainText('Blocked', T);
-    await expect(stateText(page)).toContainText('Notifications');
+    await expect(stateText(page)).toHaveText('Blocked', T);
+    const row = page.getByRole('region', { name: 'Notifications' });
+    await row.locator('.nt-row', { hasText: 'Blocked' }).getByRole('button', { name: 'More about this' }).click();
+    await expect(row.locator('.due-tip')).toContainText('Allow notifications for Atlas');
     await expect(sw(page)).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Send a test' })).toBeDisabled();
   });
@@ -115,8 +117,10 @@ test.describe('an iPhone in Safari, not on the Home Screen', () => {
     await mockPush(page, { standalone: false });
     await openMap(page);
     await openSettings(page);
-    await expect(page.locator('.pp-switch', { hasText: 'This iPhone' })).toBeVisible();
-    await expect(stateText(page)).toContainText('Add Atlas to your Home Screen first', T);
+    await expect(page.locator('.nt-row', { hasText: 'This iPhone' })).toBeVisible();
+    await expect(stateText(page)).toHaveText('Add to Home Screen first', T);
+    await page.locator('.nt-row', { hasText: 'This iPhone' }).getByRole('button', { name: 'More about this' }).click();
+    await expect(page.locator('.nt .due-tip')).toContainText('Share → Add to Home Screen');
     await expect(sw(page)).toBeDisabled();
   });
 

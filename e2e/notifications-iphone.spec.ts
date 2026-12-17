@@ -19,7 +19,7 @@ test('a tap turns notifications on from the Home Screen app, then sends a test',
   await page.getByRole('button', { name: 'Settings' }).tap();
   const state = page.getByTestId('push-state');
   await expect(state).toHaveText('Off', T);
-  await expect(page.locator('.pp-switch', { hasText: 'This iPhone' })).toBeVisible();
+  await expect(page.locator('.nt-row', { hasText: 'This iPhone' })).toBeVisible();
   const sw = page.getByRole('switch', { name: 'Notifications on this iphone' });
   await sw.tap({ force: true });
   await expect(state).toHaveText('On', T);
@@ -38,6 +38,6 @@ test('in Safari outside the Home Screen the switch is off and says what to do', 
   await mockPush(page, { standalone: false });
   await openMap(page);
   await page.getByRole('button', { name: 'Settings' }).tap();
-  await expect(page.getByTestId('push-state')).toContainText('Add Atlas to your Home Screen first', T);
+  await expect(page.getByTestId('push-state')).toHaveText('Add to Home Screen first', T);
   await expect(page.getByRole('switch', { name: 'Notifications on this iphone' })).toBeDisabled();
 });

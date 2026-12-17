@@ -5,6 +5,7 @@
 //                                             (undoable), so any screen can show it (the note sheet, a To do row)
 //   <AlertRows … />                           just the two alert rows (Settings → Default alerts)
 //   <PickerPill … />                          one gray date or time button
+//   <RowDue node={task} />                    a list row's "Today 5 PM" with its bell
 import { useEffect, useState, type ReactNode } from 'react';
 import { DEFAULT_ALL_DAY_TIME, DEFAULT_REMINDERS, fireAt } from '@atlas/core/due';
 import type { Node } from '@atlas/core/api';
@@ -14,13 +15,13 @@ import { Icon } from '../icons';
 import { Tap } from '../HapticTap';
 import { setDue, toast, useStore } from '../store';
 import { AlertMenu, CustomAlert } from './Popups';
-import { NO_DUE, alertText, clockText, dateValue, dayText, dueOf, goodDate, goodTime, lastTime, momentText, rememberTime, timeValue, toAllDay, toTimed, withAlert, withDate, withTime, type Due } from './model';
+import { NO_DUE, alertText, clockText, dateValue, dayText, dueOf, goodDate, goodTime, lastTime, momentText, rememberTime, rowDue, timeValue, toAllDay, toTimed, withAlert, withDate, withTime, type Due } from './model';
 import { turnOnPush, usePush } from './push';
 
 /** `switch` isn't in React's attribute list. */
 const SWITCH = { switch: '' } as Record<string, string>;
 
-export const BellIcon = () => (
+const BellIcon = () => (
   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}>
     <path d="M4 11.4V7.3a4 4 0 0 1 8 0v4.1l1.2 1.3H2.8zM6.5 14.2a1.6 1.6 0 0 0 3 0" />
   </svg>
@@ -200,6 +201,23 @@ export function PushHint() {
       </InfoLine>
     );
   return null;
+}
+
+/** An open task's due in a list row: "Today 5 PM" and a bell when it has alerts, red once it is late. */
+export function RowDue({ node }: { node: Node }) {
+  const due = node.kind === 'task' && node.status !== 'done' ? rowDue(node) : null;
+  if (!due) return null;
+  const alerts = node.reminders?.length ?? 0;
+  return (
+    <span className={`sh-due${due.late ? ' late' : ''}`} title={due.late ? 'Overdue' : undefined}>
+      {due.text}
+      {alerts > 0 && (
+        <span role="img" aria-label={alerts === 1 ? '1 alert' : `${alerts} alerts`}>
+          <BellIcon />
+        </span>
+      )}
+    </span>
+  );
 }
 
 /** Open / Done, as a small button. */

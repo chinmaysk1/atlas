@@ -230,20 +230,20 @@ label.due-row {
   font-size: 12px;
   line-height: 1.5;
 }
-.due-link,
-.due-info {
+.map .due-link,
+.map .due-info {
   all: unset;
   position: relative;
   cursor: pointer;
 }
-.due-link {
+.map .due-link {
   color: var(--accent, #0a84ff);
   font-weight: 600;
 }
 .due-link:disabled {
   opacity: 0.5;
 }
-.due-info {
+.map .due-info {
   display: inline-grid;
   place-items: center;
   width: 20px;
@@ -326,7 +326,8 @@ label.due-row {
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22), 0 0 0 0.5px var(--hair);
 }
 .due-menu {
-  width: 232px;
+  width: max-content;
+  min-width: 232px;
   border-radius: 11px;
   scrollbar-width: none;
   animation: ui4-in 0.14s cubic-bezier(0.3, 0.7, 0.2, 1);
@@ -372,8 +373,10 @@ label.due-row {
 .due-menu .t {
   flex: 1;
   min-width: 0;
+  white-space: nowrap;
 }
 .due-menu small {
+  margin-left: 10px;
   font-size: 11.5px;
 }
 .due-menu button:disabled {
@@ -389,7 +392,8 @@ label.due-row {
   }
 }
 .map.phone .due-menu {
-  width: 260px;
+  min-width: 260px;
+  max-width: calc(100vw - 16px);
   border-radius: 13px;
 }
 .map.phone .due-menu button {
@@ -573,8 +577,9 @@ label.due-row {
   width: 11px;
   height: 11px;
 }
+/* the phone's sheets are narrow: the due goes under the title (the rows are 44 px tall anyway) */
 .sheets.phone .sh-due {
-  line-height: 17px;
+  line-height: 15px;
   font-size: 11px;
 }
 

@@ -26,12 +26,19 @@ export function fakePushes(): { endpoint: string; payload: { title: string; body
 /**
  * Installs, before the page loads, a Notification permission that answers `permission` when asked, a PushManager
  * that remembers one subscription, and a log of the order things happened in (`window.__push.log`).
- * `standalone` makes the page believe it was opened from the Home Screen.
+ * `standalone` makes the page believe it was opened from the Home Screen; `email` is the backup address the server
+ * would give (nothing is ever mailed). Playwright's WebKit has no push at all: it gets empty stand-ins first.
  */
-export async function mockPush(page: Page, opts: { permission?: 'granted' | 'denied' | 'default'; ask?: 'granted' | 'denied'; standalone?: boolean; id?: string } = {}) {
+export async function mockPush(page: Page, opts: { permission?: 'granted' | 'denied' | 'default'; ask?: 'granted' | 'denied'; standalone?: boolean; id?: string; email?: string } = {}) {
   await page.addInitScript(
-    ({ permission, ask, standalone, id }) => {
+    ({ permission, ask, standalone, id, email }) => {
       const w = window as A;
+      w.Notification ??= class {};
+      if (!w.PushManager) {
+        w.PushManager = class {};
+        const pm = new w.PushManager();
+        Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { get: () => pm, configurable: true });
+      }
       w.__push = { permission, log: [] as string[], sub: null as A, requests: 0 };
       Object.defineProperty(Notification, 'permission', { get: () => w.__push.permission, configurable: true });
       Notification.requestPermission = async () => {
@@ -43,6 +50,7 @@ export async function mockPush(page: Page, opts: { permission?: 'granted' | 'den
       const origFetch = window.fetch.bind(window);
       window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (email && url.includes('/api/push/email')) return Promise.resolve(Response.json({ address: email }));
         if (url.includes('/api/push/key')) w.__push.log.push('key');
         if (url.includes('/api/push/subscriptions') && init?.method === 'POST') w.__push.log.push('save');
         return origFetch(input, init);
@@ -75,7 +83,7 @@ export async function mockPush(page: Page, opts: { permission?: 'granted' | 'den
       };
       if (standalone) Object.defineProperty(navigator, 'standalone', { get: () => true, configurable: true });
     },
-    { permission: opts.permission ?? 'default', ask: opts.ask ?? 'granted', standalone: !!opts.standalone, id: opts.id ?? 'device-1' },
+    { permission: opts.permission ?? 'default', ask: opts.ask ?? 'granted', standalone: !!opts.standalone, id: opts.id ?? 'device-1', email: opts.email },
   );
 }
 
