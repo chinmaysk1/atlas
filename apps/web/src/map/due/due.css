@@ -2,11 +2,11 @@
    text, and Settings → Notifications. One flat list on the surface it sits on: hairlines, no cards, no chips. */
 .map {
   --late: #d70015;
-  --pop-bg: rgba(246, 246, 248, 0.97);
+  --pop-bg: #f6f6f8;
 }
 .map.dark {
   --late: #ff6961;
-  --pop-bg: rgba(44, 44, 46, 0.97);
+  --pop-bg: #2c2c2e;
 }
 
 /* ---------- rows ---------- */
@@ -27,14 +27,8 @@ button.due-row {
   font-size: 13.5px;
   color: var(--fg);
 }
-.due-row + .due-row::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 0.5px;
-  background: var(--hair);
+.due > .due-row + .due-row {
+  border-top: 0.5px solid var(--hair);
 }
 .due-row > .l {
   flex: none;
@@ -320,8 +314,6 @@ label.due-row {
   overflow: auto;
   overscroll-behavior: contain;
   background: var(--pop-bg);
-  backdrop-filter: blur(30px) saturate(180%);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
   color: var(--fg);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22), 0 0 0 0.5px var(--hair);
 }
@@ -345,20 +337,11 @@ label.due-row {
   font-size: 13px;
   cursor: pointer;
 }
-.due-menu button + button::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 0.5px;
-  background: var(--hair);
+.due-menu button + button {
+  border-top: 0.5px solid var(--hair);
 }
-.due-menu button.gap {
+.due-menu button + button.gap {
   border-top: 5px solid var(--field);
-}
-.due-menu button.gap::before {
-  display: none;
 }
 .due-menu .ck {
   flex: none;
@@ -402,7 +385,7 @@ label.due-row {
   gap: 6px;
   font-size: 16px;
 }
-.map.phone .due-menu button.gap {
+.map.phone .due-menu button + button.gap {
   border-top-width: 7px;
 }
 .map.phone .due-menu .ck svg {

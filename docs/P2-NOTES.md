@@ -17,6 +17,7 @@ Backward compatible only (add, never rename). Newest last.
 - P3: new route `GET /api/assets/:id.glb` (session auth; serves a ready custom model from the data dir). Not in the route registry (binary).
 - P3: MCP `move_node` gained `userAsked`; moving an area/district/place is a suggestion unless the token is `full` and `userAsked` is true.
 - P3: `@atlas/core/placement` now also exports the sea-level math (`sea.ts`, shared with the web engine) and the kit table and categories (`kit.ts`). New server-only module `services/placing.ts`.
+- REMINDERS S4: `dueAt` in `createNodeInput` and `updateNodeInput` (so also in suggestions, `/sync` and MCP) takes a time or just a day (`"2026-12-18"`, an all-day due); it is still always returned as an ISO time with `dueAllDay`. New route `GET /push/email` (client `backupEmail()`): the backup email's address, or null.
 
 ## P2-api
 Branch `p2-api`. Contract first (`packages/core/src/api/`), then schema, services, REST, SSE, sync, seed, tests.

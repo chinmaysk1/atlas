@@ -26,7 +26,7 @@ So every control that should tick now carries its own hidden switch, under the f
 | Place sheet | task checkbox, ⋯ (and Move on desktop), + Add, Show/Hide done, row edit ✓ / ✕, row pencil / trash (desktop) |
 | Add box (sheet) | Note / Task, Cancel, Save |
 | Quick add (tap on the map) | Note / Task, Cancel, Save / Make place / Make area |
-| Note sheet | Back, ⋯, task checkbox (Open/Done), clear due date, Done (while editing), Connect…, History Show/Hide, the bottom sheet's grabber (tap: bigger/smaller) |
+| Note sheet | Back, ⋯, task checkbox (Open/Done), the All-day switch, Alert and Second Alert and their menu items, Custom's Cancel / Done, Remove due date, "Turn on" notifications, Done (while editing), Connect…, History Show/Hide, the bottom sheet's grabber (tap: bigger/smaller) |
 | Menus | every ⋯ menu item, delete confirm Cancel / Delete, rename Save |
 | Every ✕ | all `CloseX` buttons (close note on desktop, cancel move, close search, clear search, close AI mode, hint dismiss…) |
 | Suggestions tray | tray button, Suggestions / Activity tabs, Approve, Dismiss |
@@ -34,9 +34,9 @@ So every control that should tick now carries its own hidden switch, under the f
 | Search | AI mode sparkle toggle, add-a-thought Cancel / Add |
 | AI mode | Send, Stop |
 | Map | Zoom +, Zoom −, compass |
-| Settings | gear button, Theme (Light/Dark/System), Island style swatches, accent dots, the Haptics switch (turning it on) |
+| Settings | gear button, Theme (Light/Dark/System), Island style swatches, accent dots, the Haptics switch (turning it on), the Notifications switches and buttons |
 
-Not given a switch (on purpose): the row itself (a tap opens it; its hold is the long press), the note body (`.ns-read` holds rendered markdown with links), search result rows.
+Not given a switch (on purpose): the date and time buttons (the tap has to land on the system's own field) and the Custom wheels (a scroll can't tick), the row itself (a tap opens it; its hold is the long press), the note body (`.ns-read` holds rendered markdown with links), search result rows.
 
 Things to watch on the device (can't be checked in Chromium emulation): a control that unmounts itself on tap (Cancel, Done, Back, menu items) still ticks (the switch is toggled before React re-renders, and iOS ticks on the toggle); a label inside a `<button>` gets the tap (it does in Chromium: the hit target is the label).
 
