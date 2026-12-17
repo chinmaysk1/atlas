@@ -30,6 +30,8 @@ export async function getWorld(x: Exec, seq: number): Promise<WorldData> {
       createdAt: nodes.createdAt,
       sort: nodes.sort,
       locations: nodes.locations,
+      dueAt: nodes.dueAt,
+      dueAllDay: nodes.dueAllDay,
     })
     .from(nodes)
     .where(isNull(nodes.deletedAt));
@@ -55,6 +57,7 @@ export async function getWorld(x: Exec, seq: number): Promise<WorldData> {
   const counts = new Map<string, { notes: number; openTasks: number; doneTasks: number }>();
   const subtree = new Map<string, { notes: number; openTasks: number }>();
   const recent = new Map<string, WorldSnippet[]>();
+  const nextDue = new Map<string, { at: string; allDay: boolean; ms: number }>();
   const taskPins = new Map<string, WorldPin[]>();
   const notePins = new Map<string, WorldPin[]>();
   for (const n of nodeRows) {
@@ -83,6 +86,11 @@ export async function getWorld(x: Exec, seq: number): Promise<WorldData> {
     else {
       c.openTasks++;
       totalOpen++;
+      if (it.dueAt) {
+        const ms = it.dueAt.getTime();
+        const cur = nextDue.get(home);
+        if (!cur || ms < cur.ms) nextDue.set(home, { at: it.dueAt.toISOString(), allDay: it.dueAllDay, ms });
+      }
     }
     for (const pid of chainOf(home)) {
       const s = subtree.get(pid)!;
@@ -142,6 +150,7 @@ export async function getWorld(x: Exec, seq: number): Promise<WorldData> {
       counts: counts.get(n.id)!,
       subtree: subtree.get(n.id)!,
       recent: recent.get(n.id)!,
+      nextDue: nextDue.has(n.id) ? { at: nextDue.get(n.id)!.at, allDay: nextDue.get(n.id)!.allDay } : null,
       placeholder: !p.assetId && !p.kit && !p.scene && waiting.has(n.id),
       assetUrl: p.assetId ? `/api/assets/${p.assetId}.glb` : null,
       locations: n.locations ?? [],

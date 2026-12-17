@@ -16,6 +16,7 @@ import {
 } from 'react';
 import type { Node } from '@atlas/core/api';
 import { due } from '../data/time';
+import { sheetFill } from './sheetFill';
 import type { World } from '../world/World';
 import type { ZoomLevel } from '../world/types';
 import { Icon } from './icons';
@@ -31,7 +32,6 @@ import {
   createItem,
   ensureLoaded,
   getState,
-  itemsOf,
   orderedItems,
   patchItem,
   placeName,
@@ -189,9 +189,12 @@ export function Sheets({
       const nt = noteRef.current;
       const ne = noteEl.current;
       // the place with the open note goes first: it needs room for both sheets; then a sheet in use; then
-      // the fuller sheet (more open tasks + notes; a tie goes to more tasks); then nearest the middle
+      // the higher score (items + how soon its nearest open task is due; no dues = the fuller sheet); a tie
+      // goes to more open tasks; then nearest the middle
       const st = getState();
-      const fill = new Map(cand.map((c) => [c.id, sheetFill(st, c.id)]));
+      const now = Date.now(); // read once per tick
+      const tz = st.settings?.timeZone;
+      const fill = new Map(cand.map((c) => [c.id, sheetFill(st, c.id, now, tz)]));
       cand.sort((a, b) => {
         if (a.id === nt?.placeId) return -1;
         if (b.id === nt?.placeId) return 1;
@@ -199,7 +202,7 @@ export function Sheets({
           fb = fill.get(b.id)!;
         return (
           Number(busy(b.el)) - Number(busy(a.el)) ||
-          fb.total - fa.total ||
+          fb.score - fa.score ||
           fb.tasks - fa.tasks ||
           Math.hypot(a.ax - cx, a.ay - cy) - Math.hypot(b.ax - cx, b.ay - cy)
         );
@@ -380,21 +383,6 @@ export function Sheets({
       {drag?.live && <LinkDragLayer drag={drag} world={world} phone={phone} />}
     </div>
   );
-}
-
-/** What a sheet lists (done tasks are hidden): its loaded items, else the world's counts for the place. */
-function sheetFill(s: ReturnType<typeof getState>, id: string): { total: number; tasks: number } {
-  if (s.loaded[id]) {
-    let tasks = 0,
-      notes = 0;
-    for (const n of itemsOf(s, id)) {
-      if (n.kind !== 'task') notes++;
-      else if (n.status !== 'done') tasks++;
-    }
-    return { total: tasks + notes, tasks };
-  }
-  const c = s.places[id]?.counts;
-  return c ? { total: c.openTasks + c.notes, tasks: c.openTasks } : { total: 0, tasks: 0 };
 }
 
 // ---------- one sheet ----------

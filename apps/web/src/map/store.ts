@@ -820,6 +820,7 @@ export async function createPlace(input: { kind: 'area' | 'place'; title: string
       counts: { notes: 0, openTasks: 0, doneTasks: 0 },
       subtree: { notes: 0, openTasks: 0 },
       recent: [],
+      nextDue: null,
       placeholder: !p.kit && !p.scene,
       assetUrl: null,
     };

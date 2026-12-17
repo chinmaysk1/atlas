@@ -715,6 +715,8 @@ export const worldPlace = z.object({
   subtree: z.object({ notes: z.number().int(), openTasks: z.number().int() }),
   /** Latest notes and tasks in the subtree, newest first, at most 3 (for hover snippets). */
   recent: z.array(worldSnippet),
+  /** Nearest due date among this place's own open tasks (sheet priority); null when none. */
+  nextDue: z.object({ at: z.string(), allDay: z.boolean() }).nullable().optional(),
   /** P3: no model yet; a placeholder marker shows until an agent builds one. */
   placeholder: z.boolean().optional(),
   /** P3: the custom model (glb) an agent built, once there is one. */

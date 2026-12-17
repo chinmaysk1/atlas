@@ -357,6 +357,22 @@ describe('REST + typed client', () => {
     expect(w.seq).toBeGreaterThan(0);
   });
 
+  it('the world gives each place the nearest due among its own open tasks', async () => {
+    const c = rig.client;
+    const day = (n: number) => new Date(Date.UTC(2031, 0, n, 17)).toISOString();
+    expect((await c.world()).places.find((p) => p.id === id('market'))!.nextDue ?? null).toBeNull();
+    const late = await c.createNode({ kind: 'task', title: 'later', parentId: id('market'), dueAt: day(9) });
+    const soon = await c.createNode({ kind: 'task', title: 'sooner', parentId: id('market'), dueAt: day(5) });
+    const note = await c.createNode({ kind: 'note', title: 'a note', parentId: id('market') });
+    const place = async () => (await c.world()).places.find((p) => p.id === id('market'))!;
+    expect((await place()).nextDue?.at).toBe(day(5));
+    await c.patchNode(soon.node.id, { status: 'done' });
+    expect((await place()).nextDue?.at).toBe(day(9));
+    await c.deleteNode(late.node.id);
+    expect((await place()).nextDue ?? null).toBeNull();
+    expect(note.node.id).toBeTruthy();
+  });
+
   it('runs the whole loop: add, find, edit, move, delete, restore, undo', async () => {
     const c = rig.client;
     const added = await c.createNode({ kind: 'note', title: 'Phone thought', bodyMd: 'remember the tamale stand', parentId: id('market') });
