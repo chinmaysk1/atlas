@@ -139,14 +139,24 @@ test.describe('an iPhone in Safari, not on the Home Screen', () => {
 });
 
 test.describe('opening a task from a notification', () => {
+  const made: string[] = [];
+  // later specs count on the rows in that place's sheet
+  test.afterEach(({ page }) =>
+    page.evaluate(async (ids) => {
+      const me = await (await fetch('/api/me')).json();
+      for (const id of ids) await fetch(`/api/nodes/${id}`, { method: 'DELETE', headers: { 'x-csrf-token': me.csrfToken } });
+    }, made.splice(0)),
+  );
   async function makeTask(page: Page, title: string) {
-    return page.evaluate(async (t) => {
+    const id = await page.evaluate(async (t) => {
       const me = await (await fetch('/api/me')).json();
       const world = await (await fetch('/api/world')).json();
       const place = world.places.find((p: { kind: string }) => p.kind === 'place');
       const r = await fetch('/api/nodes', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': me.csrfToken }, body: JSON.stringify({ kind: 'task', title: t, parentId: place.id }) });
       return (await r.json()).node.id as string;
     }, title);
+    made.push(id);
+    return id;
   }
 
   test('/?item=<id> opens its note sheet and takes the id out of the address', async ({ page }) => {
