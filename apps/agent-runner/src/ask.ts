@@ -474,8 +474,11 @@ function json(res: ServerResponse, code: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
-/** The internal endpoint: POST /ask (NDJSON stream back), GET /health. Closing the request stops the CLI. */
-export function startAskServer(o: { cfg: RunnerConfig; status: StatusStore; log?: (line: string) => void; port?: number }): { server: Server; ready: Promise<number>; close: () => Promise<void> } {
+/** Jobs the server may wake with POST /kick (a Propose message on a rules proposal). */
+export const KICKABLE = ['tune-revise'] as const;
+
+/** The internal endpoint: POST /ask (NDJSON stream back), POST /kick {job} (wake the scheduler), GET /health. Closing the request stops the CLI. */
+export function startAskServer(o: { cfg: RunnerConfig; status: StatusStore; log?: (line: string) => void; port?: number; onKick?: (job: (typeof KICKABLE)[number]) => void }): { server: Server; ready: Promise<number>; close: () => Promise<void> } {
   const { cfg, status } = o;
   const secret = cfg.ask.secret;
   if (!secret) throw new Error('RUNNER_ASK_SECRET is not set');
@@ -485,6 +488,24 @@ export function startAskServer(o: { cfg: RunnerConfig; status: StatusStore; log?
 
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/health') return json(res, 200, { ok: true, running: active.size });
+    if (req.method === 'POST' && req.url === '/kick') {
+      if (!bearerOk(req, secret)) return json(res, 401, { error: 'unauthorized' });
+      let raw = '';
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 4096) return json(res, 413, { error: 'too_large' });
+      }
+      let job: unknown;
+      try {
+        job = (JSON.parse(raw) as { job?: unknown }).job;
+      } catch {
+        /* invalid */
+      }
+      if (!(KICKABLE as readonly unknown[]).includes(job)) return json(res, 400, { error: 'invalid' });
+      log('kicked', { job });
+      o.onKick?.(job as (typeof KICKABLE)[number]);
+      return json(res, 202, { ok: true });
+    }
     if (req.method !== 'POST' || req.url !== '/ask') return json(res, 404, { error: 'not_found' });
     if (!bearerOk(req, secret)) return json(res, 401, { error: 'unauthorized' });
     let body = '';

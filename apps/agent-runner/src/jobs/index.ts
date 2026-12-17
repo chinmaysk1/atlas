@@ -5,6 +5,7 @@ import { canvasJob } from './canvas';
 import { describeJob } from './describe';
 import { extractJob } from './extract';
 import { linksJob } from './links';
+import { tuneJob, tuneReviseJob } from './tune';
 
 export const JOBS: Record<JobName, JobFn> = {
   assets: assetsJob,
@@ -12,4 +13,6 @@ export const JOBS: Record<JobName, JobFn> = {
   extract: extractJob,
   links: linksJob,
   describe: describeJob,
+  tune: tuneJob,
+  'tune-revise': tuneReviseJob,
 };

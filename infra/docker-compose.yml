@@ -108,6 +108,11 @@ services:
       # UI6: the describe job (pictures/videos/scanned PDFs -> short descriptions) is OFF until the overseer sets
       # RUNNER_ENABLE_DESCRIBE=true in .env (it is also off if RUNNER_DISABLE lists it).
       RUNNER_ENABLE_DESCRIBE: ${RUNNER_ENABLE_DESCRIBE:-false}
+      # Suggestion tuning: the weekly rules review (tune) is OFF until RUNNER_ENABLE_TUNE=true in .env (turn it on only
+      # after the first rules are approved). It runs Thursdays 04:15 (RUNNER_TUNE_AT, runner time zone), Claude Code only.
+      # Answering a Propose message on a rules proposal (tune-revise) needs no switch: it only runs when one waits.
+      RUNNER_ENABLE_TUNE: ${RUNNER_ENABLE_TUNE:-false}
+      RUNNER_TUNE_AT: ${RUNNER_TUNE_AT:-thu 04:15}
       # Model tier per job (aliases track the latest models); RUNNER_CLAUDE_MODEL overrides all
       RUNNER_MODEL_LIGHT: ${RUNNER_MODEL_LIGHT:-haiku}
       RUNNER_MODEL_MEDIUM: ${RUNNER_MODEL_MEDIUM:-sonnet}

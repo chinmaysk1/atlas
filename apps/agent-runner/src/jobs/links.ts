@@ -2,7 +2,8 @@
 // Only proposals: the token is propose-scope, so even a direct `link` becomes a suggestion.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { prompt, type JobContext, type JobOutcome } from '../runner';
+import { countingDrops, learnedRules } from '../learned';
+import { prompt, type JobContext, type JobFn, type JobOutcome } from '../runner';
 import { pickSummaryTier } from '../tiers';
 
 export const PROPOSE_TOOLS = [
@@ -67,7 +68,9 @@ async function summariesStep(ctx: JobContext, dir: string): Promise<{ wrote: num
 
 const PLACE_ACTIONS = new Set(['create', 'update', 'move', 'merge', 'restore', 'approve']);
 
-export async function linksJob(ctx: JobContext): Promise<JobOutcome> {
+export const linksJob: JobFn = countingDrops(linksJobInner);
+
+async function linksJobInner(ctx: JobContext): Promise<JobOutcome> {
   const { atlas, config, status } = ctx;
   const prev = status.read().jobs.links?.lastOkAt;
   const since = prev ?? new Date(ctx.now().getTime() - 24 * 3_600_000).toISOString();
@@ -89,8 +92,9 @@ export async function linksJob(ctx: JobContext): Promise<JobOutcome> {
   const pending = (await atlas.call('list_suggestions', { state: 'pending' })).pendingCount as number;
 
   const before = pending;
+  const learned = await learnedRules(ctx, 'links');
   const r = await ctx.invoke({
-    prompt: prompt('links', { count: items.length, since, items: items.map((i) => `- ${i.id}: ${i.summary}${i.where ? ` (in ${i.where})` : ''}`).join('\n'), pending, maxProposals: 10 }),
+    prompt: prompt('links', { count: items.length, since, items: items.map((i) => `- ${i.id}: ${i.summary}${i.where ? ` (in ${i.where})` : ''}`).join('\n'), pending, maxProposals: 10 }) + learned,
     cwd: dir,
     allowedTools: PROPOSE_TOOLS,
     codexSandbox: 'read-only',

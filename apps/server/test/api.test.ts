@@ -275,7 +275,8 @@ describe('import API', () => {
     const area = await svc.nodes.create({ kind: 'area', title: 'Projects', place: { x: 0, z: 0 } }, 'you');
     const district = await svc.nodes.create({ kind: 'district', title: 'Software', parentId: area.node.id }, 'you');
     const spot = await svc.nodes.create({ kind: 'place', title: 'Spotter', parentId: district.node.id, bodyMd: 'old' }, 'you');
-    const row = { ...excerpt(10, 'Spotter status chat'), project: 'spotter' };
+    // the chat is newer than the project's last edit (an older chat memory would be refused as stale)
+    const row = { ...excerpt(10, 'Spotter status chat'), project: 'spotter', at: new Date(Date.now() + 3_600_000).toISOString() };
     await bearerPost('/api/import', importer.secret, { excerpts: [row] });
     const claim = routes.importClaim.res.parse(await (await bearerPost('/api/import/claim', runner.secret, {})).json());
     const c = { excerptId: row.id, kind: 'project', title: 'spotter', bodyMd: 'Status: v0.3 sent. Next: test three-wide.', reason: 'Chat', home: { area: 'Projects', district: 'Racing' } };

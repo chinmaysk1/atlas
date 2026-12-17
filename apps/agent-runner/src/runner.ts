@@ -2,7 +2,7 @@
 // daily cap and the per-CLI back-off), and records the outcome in the status file.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PKG_DIR, type CliName, type JobName, type RunnerConfig } from './config';
+import { CAP_EXEMPT, PKG_DIR, orderOf, type CliName, type JobName, type RunnerConfig } from './config';
 import { pickTier, type Tier } from './tiers';
 import { runCli, type CliResult } from './cli';
 import { backingOff, capLeft, clearBackoff, detectLimit, pickCli, recordLimit, useCap } from './limits';
@@ -23,6 +23,8 @@ export interface InvokeOptions {
   addDirs?: string[];
   /** Model tier for this run (default: medium). */
   tier?: Tier;
+  /** Claude --effort (low|medium|high|xhigh|max). */
+  effort?: string;
 }
 
 export interface InvokeResult extends CliResult {
@@ -44,6 +46,8 @@ export interface JobContext {
   prevResult: JobResult | null;
   /** The tier for this run given the workload size (see tiers.ts). */
   tierFor(size?: number): Tier;
+  /** `run <job> --dry-run`: show what would be filed and file nothing (only the tuner looks at this). */
+  dryRun: boolean;
 }
 
 export interface JobOutcome {
@@ -56,10 +60,11 @@ export type JobFn = (ctx: JobContext) => Promise<JobOutcome>;
 export interface RunnerDeps {
   config: RunnerConfig;
   status: StatusStore;
-  jobs: Record<JobName, JobFn>;
+  jobs: Partial<Record<JobName, JobFn>>;
   now?: () => Date;
   log?: (line: string) => void;
   connect?: (cfg: RunnerConfig) => Promise<Atlas>;
+  dryRun?: boolean;
 }
 
 export function logLine(job: string, msg: string, extra: Record<string, unknown> = {}): string {
@@ -110,10 +115,12 @@ export async function runJob(name: JobName, deps: RunnerDeps): Promise<{ result:
     return { result, message };
   };
 
-  const order = config.order[name];
+  const order = orderOf(config, name);
+  // a job the user is waiting for (a Propose message) is not held back by, or counted in, the daily cap
+  const capped = !CAP_EXEMPT.has(name);
   const whyLimited = () => {
     const s = status.read();
-    if (capLeft(s, now(), config.capResetHour) <= 0) return `daily cap reached (${s.cap.limit} CLI runs)`;
+    if (capped && capLeft(s, now(), config.capResetHour) <= 0) return `daily cap reached (${s.cap.limit} CLI runs)`;
     const waits = order.map((c) => `${c} until ${s.backoff[c]?.until ?? '?'}`);
     return `every CLI is backing off (${waits.join(', ')})`;
   };
@@ -128,21 +135,22 @@ export async function runJob(name: JobName, deps: RunnerDeps): Promise<{ result:
       log,
       status,
       prevResult,
+      dryRun: deps.dryRun ?? false,
       tierFor: (size = 0) => pickTier(name, size, prevResult),
       ensureCli() {
         const s = status.read();
-        if (capLeft(s, now(), config.capResetHour) <= 0 || !pickCli(order, s, now())) throw new LimitedError(whyLimited());
+        if ((capped && capLeft(s, now(), config.capResetHour) <= 0) || !pickCli(order, s, now())) throw new LimitedError(whyLimited());
       },
       async invoke(opts) {
         const tried = new Set<CliName>();
         for (;;) {
           const s = status.read();
-          if (capLeft(s, now(), config.capResetHour) <= 0) throw new LimitedError(whyLimited());
+          if (capped && capLeft(s, now(), config.capResetHour) <= 0) throw new LimitedError(whyLimited());
           const cli = pickCli(order, s, now(), tried);
           if (!cli) throw new LimitedError(whyLimited());
           tried.add(cli);
           status.update((st) => {
-            useCap(st, now(), config.capResetHour);
+            if (capped) useCap(st, now(), config.capResetHour);
             if (st.running) st.running.cli = cli;
           });
           cliRuns++;
@@ -159,7 +167,7 @@ export async function runJob(name: JobName, deps: RunnerDeps): Promise<{ result:
             status.update((st) => {
               until = recordLimit(st, cli, hit, now(), config.backoffBaseMs, config.backoffMaxMs).toISOString();
               // a CLI that is not logged in spent no quota: give the cap run back
-              if (hit.kind === 'auth') st.cap.used = Math.max(0, st.cap.used - 1);
+              if (hit.kind === 'auth' && capped) st.cap.used = Math.max(0, st.cap.used - 1);
             });
             log(`${cli} hit a ${hit.kind === 'auth' ? 'login problem' : 'usage limit'}; backing off until ${until}`, opts.isolated ? {} : { line: hit.line });
             continue; // the next allowed CLI, if any
@@ -170,7 +178,9 @@ export async function runJob(name: JobName, deps: RunnerDeps): Promise<{ result:
         }
       },
     };
-    const res = await deps.jobs[name](ctx);
+    const job = deps.jobs[name];
+    if (!job) throw new Error(`no job named ${name}`);
+    const res = await job(ctx);
     return finish(res.result, res.message);
   } catch (e) {
     if (e instanceof LimitedError) return finish('limited', e.message);
@@ -184,5 +194,5 @@ export async function runJob(name: JobName, deps: RunnerDeps): Promise<{ result:
 
 /** True if at least one of the job's CLIs could run now (used by the scheduler to skip, not to block). */
 export function cliAvailable(cfg: RunnerConfig, s: ReturnType<StatusStore['read']>, job: JobName, now: Date): boolean {
-  return capLeft(s, now, cfg.capResetHour) > 0 && cfg.order[job].some((c) => !backingOff(s, c, now));
+  return (CAP_EXEMPT.has(job) || capLeft(s, now, cfg.capResetHour) > 0) && orderOf(cfg, job).some((c) => !backingOff(s, c, now));
 }

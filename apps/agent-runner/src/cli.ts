@@ -19,6 +19,8 @@ export interface CliRun {
   addDirs?: string[];
   /** Claude model alias for this run (from the job's tier). */
   model?: string;
+  /** Claude --effort for this run (the tuner only; other jobs leave the CLI's own default). */
+  effort?: string;
 }
 
 export interface CliResult {
@@ -45,6 +47,7 @@ export function claudeArgs(cfg: RunnerConfig, run: CliRun, mcpConfigPath: string
     run.allowedTools.join(','),
     ...(run.addDirs ?? []).flatMap((d) => ['--add-dir', d]),
     ...((cfg.models.claude ?? run.model) ? ['--model', (cfg.models.claude ?? run.model)!] : []),
+    ...(run.effort ? ['--effort', run.effort] : []),
   ];
 }
 

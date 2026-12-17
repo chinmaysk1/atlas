@@ -3,10 +3,17 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_TIER_MODELS, type TierModels } from './tiers';
 
-export const JOB_NAMES = ['assets', 'canvas', 'extract', 'links', 'describe'] as const;
+// tune: the weekly suggestion-rules review (OFF until RUNNER_ENABLE_TUNE=true); tune-revise: answers a Propose message
+// on a rules proposal (user-initiated: no daily cap; only runs when a message is waiting).
+export const JOB_NAMES = ['assets', 'canvas', 'extract', 'links', 'describe', 'tune', 'tune-revise'] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 export const CLI_NAMES = ['claude', 'codex'] as const;
 export type CliName = (typeof CLI_NAMES)[number];
+/** Jobs that never count against the daily cap (the user is waiting for them, like AI mode). */
+export const CAP_EXEMPT: ReadonlySet<JobName> = new Set<JobName>(['tune-revise']);
+
+/** The CLIs a job may use, in order (Claude only when nothing is set). */
+export const orderOf = (cfg: { order: Partial<Record<JobName, CliName[]>> }, job: JobName): CliName[] => cfg.order[job] ?? ['claude'];
 
 /** The agent-runner package folder. */
 export const PKG_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,6 +22,8 @@ export interface RunnerConfig {
   /** Atlas MCP endpoint on the compose network (never the public URL). */
   mcpUrl: string;
   mcpToken: string;
+  /** Atlas REST base (the runner's queue check for Propose messages). Default: the MCP url with /mcp swapped for /api. */
+  apiUrl: string;
   /** The token's name (its actor name), used to recognise our own asset claims. */
   tokenName: string;
   stateDir: string;
@@ -28,7 +37,7 @@ export interface RunnerConfig {
   /** Command (argv prefix) per CLI. */
   bins: Record<CliName, string[]>;
   /** Which CLIs a job may use, in order of preference (the next one is used while the first backs off). */
-  order: Record<JobName, CliName[]>;
+  order: Partial<Record<JobName, CliName[]>>;
   /** Per-CLI model override (RUNNER_CLAUDE_MODEL wins over the tiers). */
   models: Partial<Record<CliName, string>>;
   /** Claude model alias per tier (see tiers.ts). */
@@ -38,7 +47,7 @@ export interface RunnerConfig {
   disabled: Set<JobName>;
   /** Jobs per assets run (each takes at most 2 CLI attempts). */
   assetsPerRun: number;
-  schedule: { assetsEveryMin: number; extractEveryMin: number; canvasEveryHours: number; linksAt: string; describeEveryMin: number };
+  schedule: { assetsEveryMin: number; extractEveryMin: number; canvasEveryHours: number; linksAt: string; describeEveryMin: number; /** weekly rules review, "thu 04:15" (runner time zone) */ tuneAt: string };
   /** describe: files per run, pages read per scanned PDF per run, and the media tools it shells out to. */
   describe: { perRun: number; maxPages: number; ffmpeg: string[]; ffprobe: string[]; pdftoppm: string[] };
   canvas: { baseUrl: string | null; cookiesFile: string | null; days: number; announcementDays: number };
@@ -83,6 +92,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
   return {
     mcpUrl: env.ATLAS_MCP_URL ?? 'http://server:3000/mcp',
     mcpToken: env.ATLAS_MCP_TOKEN ?? '',
+    apiUrl: (env.ATLAS_API_URL ?? (env.ATLAS_MCP_URL ?? 'http://server:3000/mcp').replace(/\/mcp\/?$/, '/api')).replace(/\/+$/, ''),
     tokenName: env.ATLAS_TOKEN_NAME ?? 'runner',
     stateDir,
     workDir: env.RUNNER_WORK_DIR ?? join(PKG_DIR, '.work'),
@@ -98,6 +108,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
       extract: clis(env.RUNNER_CLI_EXTRACT, ['claude']),
       links: clis(env.RUNNER_CLI_LINKS, ['claude']),
       describe: clis(env.RUNNER_CLI_DESCRIBE, ['claude']),
+      // the tuner runs on Claude only (the user's subscription)
+      tune: ['claude'],
+      'tune-revise': ['claude'],
     },
     models: {
       ...(env.RUNNER_CLAUDE_MODEL ? { claude: env.RUNNER_CLAUDE_MODEL } : {}),
@@ -117,6 +130,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
         .map((s) => s.trim())
         .filter((s): s is JobName => (JOB_NAMES as readonly string[]).includes(s)),
       ...(env.RUNNER_ENABLE_DESCRIBE === 'true' ? [] : (['describe'] as JobName[])),
+      // the weekly rules review is OFF until RUNNER_ENABLE_TUNE=true (after the user approved the first rules)
+      ...(env.RUNNER_ENABLE_TUNE === 'true' ? [] : (['tune'] as JobName[])),
     ]),
     assetsPerRun: num(env.RUNNER_ASSETS_PER_RUN, 2),
     schedule: {
@@ -125,6 +140,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
       canvasEveryHours: num(env.RUNNER_CANVAS_EVERY_HOURS, 6),
       linksAt: env.RUNNER_LINKS_AT ?? '03:30',
       describeEveryMin: num(env.RUNNER_DESCRIBE_EVERY_MIN, 15),
+      tuneAt: env.RUNNER_TUNE_AT ?? 'thu 04:15',
     },
     describe: {
       perRun: num(env.RUNNER_DESCRIBE_PER_RUN, 20),

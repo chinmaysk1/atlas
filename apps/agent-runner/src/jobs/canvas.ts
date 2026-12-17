@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Canvas, CanvasAuthError, cookieHeader, type CanvasItem } from '../canvas';
+import { countingDrops, learnedRules } from '../learned';
 import { prompt, type JobContext, type JobOutcome } from '../runner';
 import { PROPOSE_TOOLS } from './links';
 
@@ -83,7 +84,7 @@ const sameHome = (a: Home | undefined, b: Home) =>
 const placedRight = (s: SourceMatch['suggestions'][number], w: Where) => (w.parentId ? s.parentId === w.parentId && !s.home : sameHome(s.home, w.home!));
 
 export function canvasJob(deps: CanvasJobDeps = {}) {
-  return async (ctx: JobContext): Promise<JobOutcome> => {
+  return countingDrops(async (ctx: JobContext): Promise<JobOutcome> => {
     const { config, atlas, status } = ctx;
     let client: { upcoming: Canvas['upcoming'] };
     if (deps.canvas) client = deps.canvas(ctx);
@@ -124,6 +125,7 @@ export function canvasJob(deps: CanvasJobDeps = {}) {
     const planned = fresh.map((i) => ({ ...i, where: whereFor(i) }));
     const whereText = (w: Where) => (w.parentId ? `parentId: "${w.parentId}"` : `home: ${JSON.stringify(w.home)}`);
 
+    const learned = await learnedRules(ctx, 'canvas');
     const dir = join(config.workDir, 'canvas', ctx.now().toISOString().replace(/[:.]/g, '-'));
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'canvas-new.json'), JSON.stringify({ calPolyId: calPoly?.id ?? null, items: planned.map(({ where, ...i }) => ({ ...i, ...where })) }, null, 2) + '\n');
@@ -137,7 +139,7 @@ export function canvasJob(deps: CanvasJobDeps = {}) {
         items: planned
           .map((i) => `- ref ${i.ref} | ${i.type} | ${i.title} | course: ${i.course ?? '?'} | due: ${i.due ?? 'none'} | url: ${i.url ?? '-'}\n  where: ${whereText(i.where)}${i.excerpt ? `\n  ${i.excerpt.replace(/\n/g, ' ').slice(0, 300)}` : ''}`)
           .join('\n'),
-      }),
+      }) + learned,
       cwd: dir,
       allowedTools: PROPOSE_TOOLS,
       codexSandbox: 'read-only',
@@ -171,5 +173,5 @@ export function canvasJob(deps: CanvasJobDeps = {}) {
       s.canvasSeen = [...new Set([...s.canvasSeen, ...planned.map((i) => i.ref)])].slice(-2000);
     });
     return { result: 'ok', message: `${proposed} of ${planned.length} new Canvas items proposed${fixed}` };
-  };
+  });
 }

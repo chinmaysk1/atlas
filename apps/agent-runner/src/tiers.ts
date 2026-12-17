@@ -6,6 +6,8 @@
 //   links   medium; light for <= 3 changed items; high for >= 25
 //   canvas  light; medium for > 8 new items to place
 //   describe light (Haiku reads a picture fine); medium for > 10 files in one run
+//   tune    medium (Sonnet) at effort high; one tier up (Opus) after an errored run
+//   tune-revise medium (Sonnet) at effort medium, always (the user is waiting)
 //   summaries (a step of the links job) light; medium for > 10 nodes
 //   escalation: if the job's previous run ended `error` (not limited/idle), one tier up (max high).
 import type { JobName } from './config';
@@ -29,6 +31,9 @@ export function baseTier(job: JobName, size = 0): Tier {
       return size > 8 ? 'medium' : 'light';
     case 'describe':
       return size > 10 ? 'medium' : 'light';
+    case 'tune':
+    case 'tune-revise':
+      return 'medium';
   }
 }
 
@@ -43,6 +48,6 @@ export function pickSummaryTier(size: number, previous: JobResult | null | undef
 export function pickTier(job: JobName, size: number, previous: JobResult | null | undefined): Tier {
   const t = baseTier(job, size);
   if (previous !== 'error') return t;
-  const max = job === 'extract' ? TIERS.indexOf('medium') : TIERS.length - 1;
+  const max = job === 'extract' || job === 'tune-revise' ? TIERS.indexOf('medium') : TIERS.length - 1;
   return TIERS[Math.min(TIERS.indexOf(t) + 1, max)]!;
 }

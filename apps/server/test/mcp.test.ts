@@ -134,6 +134,8 @@ const EXPECTED_TOOLS = [
   'bulk_apply', 'propose', 'resolve_suggestion', 'withdraw_suggestion',
   'list_asset_jobs', 'claim_asset_job', 'submit_asset', 'fail_asset_job', 'release_asset_job', 'retry_asset_job', 'find_sources',
   'read_attachment', 'list_summary_candidates', 'set_summary', 'list_describe_jobs', 'submit_description', 'fail_describe',
+  // suggestion tuning
+  'get_rules', 'get_tuning_inputs', 'get_drop_counts', 'claim_revision', 'revise_suggestion', 'release_revision', 'fail_revision',
 ];
 
 describe('auth', () => {

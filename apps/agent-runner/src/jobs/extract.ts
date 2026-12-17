@@ -5,7 +5,8 @@ import {
   IMPORT_BATCH_LIMIT, compactTree, importCandidates, importExcerpt, planImportHomes, routes,
   type ImportCandidate, type ImportClaimResult, type ImportExcerpt, type ImportSessionFolder, type TreeNode,
 } from '@atlas/core/api';
-import { prompt, type JobContext, type JobOutcome } from '../runner';
+import { countingDrops, learnedRules } from '../learned';
+import { prompt, type JobContext, type JobFn, type JobOutcome } from '../runner';
 
 type Target = ImportClaimResult['targets'][number];
 type SourceMatch = { ref: string; nodes: { title: string }[]; suggestions: { title: string; state: string }[] };
@@ -56,6 +57,7 @@ async function request(ctx: JobContext, route: typeof routes.importClaim | typeo
 
 async function extractCandidates(ctx: JobContext, excerpts: ImportExcerpt[], targets: Target[], sessions: ImportSessionFolder[] = []) {
   ctx.ensureCli();
+  const learned = await learnedRules(ctx, 'extract');
   // LOCATIONS: each session's project folder (null: the home or a tool folder, so the chat is classified by content)
   const folders = new Map(sessions.map((s) => [`${s.tool}:${s.sessionId}`, s.folder]));
   const grouped = new Map<string, { project: string; folder?: string | null; ref: string; excerpts: ImportExcerpt[] }>();
@@ -77,7 +79,7 @@ async function extractCandidates(ctx: JobContext, excerpts: ImportExcerpt[], tar
     const tree = compactTree(targets).split('\n').filter(Boolean);
     writeFileSync(join(dir, 'excerpts.json'), JSON.stringify({ groups, tree, targets, previous }, null, 2) + '\n');
     const result = await ctx.invoke({
-      prompt: prompt('extract', { sessions: refs.length, count: excerpts.length }),
+      prompt: prompt('extract', { sessions: refs.length, count: excerpts.length }) + learned,
       cwd: dir,
       allowedTools: ['Read', 'Write'],
       isolated: true,
@@ -116,9 +118,9 @@ async function postInboxSuggestions(ctx: JobContext, excerpts: ImportExcerpt[], 
       // the project is already a place: a status update, once per chat session
       if (!bodyMd.trim() || seen.has(`update:${existingId}`)
         || previous.find((m) => m.ref === ref)?.suggestions.some((s) => s.title === `Edit “${tree.find((n) => n.id === existingId)?.title}”`)) continue;
-      await ctx.atlas.call('propose', { op: { op: 'update_node', id: existingId, patch: { bodyMd: bodyMd.trim() } }, reason, source: ref });
+      const made = await ctx.atlas.call<{ proposed?: boolean }>('propose', { op: { op: 'update_node', id: existingId, patch: { bodyMd: bodyMd.trim() } }, reason, source: ref });
       seen.add(`update:${existingId}`);
-      proposed++;
+      if (made?.proposed !== false) proposed++; // false: the server refused it (dismissed before, or stale)
       continue;
     }
     const name = normalize(title);
@@ -132,13 +134,13 @@ async function postInboxSuggestions(ctx: JobContext, excerpts: ImportExcerpt[], 
       ...(kind === 'place' || !parentId ? {} : { under: parentId }),
     });
     if (results.some((item) => normalize(item.title) === name)) continue;
-    await ctx.atlas.call('propose', {
+    const made = await ctx.atlas.call<{ proposed?: boolean }>('propose', {
       op: { op: 'create_node', node: { kind, title, ...(parentId ? { parentId } : { home }), bodyMd, sources: [{
         tool: excerpt.tool, sessionId: excerpt.sessionId, at: excerpt.at, excerpt: excerpt.text.slice(0, 300),
       }] } }, reason, source: ref,
     });
     seen.add(key);
-    proposed++;
+    if (made?.proposed !== false) proposed++;
   }
   return proposed;
 }
@@ -183,7 +185,9 @@ async function extractInbox(ctx: JobContext): Promise<JobOutcome> {
   return { result: 'idle', message: 'no imports waiting' };
 }
 
-export async function extractJob(ctx: JobContext): Promise<JobOutcome> {
+export const extractJob: JobFn = countingDrops(extractJobInner);
+
+async function extractJobInner(ctx: JobContext): Promise<JobOutcome> {
   const { importClaim, importAck, importRelease } = routes;
   const { claimId, excerpts, targets, sessions: folders } = importClaim.res.parse(await request(ctx, importClaim, {}));
   if (!claimId) return extractInbox(ctx);

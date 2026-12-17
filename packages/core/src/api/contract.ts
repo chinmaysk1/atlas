@@ -549,6 +549,12 @@ export const ruleChange = z.object({
   counts: z.object({ approved: z.number().int(), dismissed: z.number().int() }).optional(),
 });
 export type RuleChange = z.infer<typeof ruleChange>;
+/** What the weekly tuner writes (proposal.json): the whole new list and the changes; the runner checks it, the server checks it again. */
+export const tunerOutput = z.object({
+  rules: z.array(suggestionRule).max(60),
+  changes: z.array(ruleChange.omit({ counts: true })).max(60),
+});
+export type TunerOutput = z.infer<typeof tunerOutput>;
 /** The set_rules operation: the whole new list, and the changes against the active version. Approving makes it the next version. */
 export const setRulesOp = z.object({
   op: z.literal('set_rules'),
