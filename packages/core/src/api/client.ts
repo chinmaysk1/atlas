@@ -53,6 +53,7 @@ import {
   type UndoResult,
   type UpdateNodeInput,
   type WorldData,
+  type TodoList,
   type Revision,
   type NodeKind,
 } from './contract';
@@ -411,6 +412,8 @@ export function createClient(fetchImpl: FetchLike, base = '', options: ClientOpt
     activity: async (o: { since?: string; limit?: number } = {}): Promise<Activity[]> => (await call('activity', { query: o })).activity,
     undo: (id: string): Promise<UndoResult> => call('undo', { params: { id } }),
 
+    /** REMINDERS S5: the To do list: open tasks (nearest due first) and tasks done in the last 24 h. */
+    listTodo: (): Promise<TodoList> => call('listTodo', { query: { view: 'todo' } }),
     listSuggestions: (state?: 'pending' | 'approved' | 'dismissed'): Promise<SuggestionList> => call('listSuggestions', { query: { state } }),
     approveSuggestion: (id: string) => call('approveSuggestion', { params: { id } }),
     dismissSuggestion: (id: string) => call('dismissSuggestion', { params: { id } }),

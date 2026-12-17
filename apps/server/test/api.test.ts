@@ -373,6 +373,28 @@ describe('REST + typed client', () => {
     expect(note.node.id).toBeTruthy();
   });
 
+  it('the To do list: open tasks nearest due first, done ones from the last 24 h, no notes or deleted tasks', async () => {
+    const c = rig.client;
+    const day = (n: number) => new Date(Date.UTC(2031, 0, n, 17)).toISOString();
+    const later = await c.createNode({ kind: 'task', title: 'todo later', parentId: id('market'), dueAt: day(9) });
+    const sooner = await c.createNode({ kind: 'task', title: 'todo sooner', parentId: id('spotter'), dueAt: day(5) });
+    const undated = await c.createNode({ kind: 'task', title: 'todo undated', parentId: id('market') });
+    const done = await c.createNode({ kind: 'task', title: 'todo done', parentId: id('market') });
+    await c.patchNode(done.node.id, { status: 'done' });
+    const gone = await c.createNode({ kind: 'task', title: 'todo deleted', parentId: id('market') });
+    await c.deleteNode(gone.node.id);
+    await c.createNode({ kind: 'note', title: 'todo note', parentId: id('market') });
+    const r = await c.listTodo();
+    const mine = r.tasks.filter((t) => t.title.startsWith('todo '));
+    expect(mine.map((t) => t.title)).toEqual(['todo sooner', 'todo later', 'todo undated', 'todo done']);
+    expect(mine[0]).toMatchObject({ id: sooner.node.id, kind: 'task', parentId: id('spotter'), dueAt: day(5), dueAllDay: false, reminders: [0, 1440] });
+    expect(mine.map((t) => t.id)).toEqual([sooner.node.id, later.node.id, undated.node.id, done.node.id]);
+    expect(r.tasks.every((t) => t.kind === 'task' && !t.deletedAt && (t.status === 'open' || t.updatedAt >= r.doneSince))).toBe(true);
+    expect(Date.now() - Date.parse(r.doneSince)).toBeGreaterThan(86_300_000);
+    expect((await rig.raw('/api/tasks?view=todo', { cookie: null })).status).toBe(401);
+    expect((await rig.raw('/api/tasks?view=week', { cookie: rig.cookie })).status).toBe(400);
+  });
+
   it('runs the whole loop: add, find, edit, move, delete, restore, undo', async () => {
     const c = rig.client;
     const added = await c.createNode({ kind: 'note', title: 'Phone thought', bodyMd: 'remember the tamale stand', parentId: id('market') });

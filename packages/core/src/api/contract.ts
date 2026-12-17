@@ -829,6 +829,9 @@ export const nodeDetail = z.object({
 export type NodeDetail = z.infer<typeof nodeDetail>;
 
 export const nodeList = z.object({ nodes: z.array(node), nextCursor: z.string().nullable() });
+/** REMINDERS S5: GET /tasks?view=todo. `doneSince`: tasks marked done after this are in the list too ("Show N done"). */
+export const todoList = z.object({ tasks: z.array(node), doneSince: z.string() });
+export type TodoList = z.infer<typeof todoList>;
 export type NodeList = z.infer<typeof nodeList>;
 
 /* ------------------------------------------------------------------ search + placement */
@@ -1482,6 +1485,15 @@ export const routes = {
   undo: { method: 'POST', path: '/activity/:id/undo', auth: true, csrf: true, params: idParam, res: undoResult },
 
   /* suggestions */
+  /* REMINDERS S5: the To do list (every open task, and those marked done in the last 24 h) */
+  listTodo: {
+    method: 'GET',
+    path: '/tasks',
+    auth: true,
+    csrf: false,
+    query: z.object({ view: z.literal('todo').optional() }),
+    res: todoList,
+  },
   listSuggestions: {
     method: 'GET',
     path: '/suggestions',

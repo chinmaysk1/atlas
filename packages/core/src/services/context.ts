@@ -1,8 +1,8 @@
 // Read models for agents: `get_context` (what an agent needs to pick a project up) and `list_tasks`.
 // Small and source-backed: every item carries its id and breadcrumb so the agent can cite it.
-import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { nodes } from '../db/schema';
-import type { Crumb, NodeKind, NodeRef, Source } from '../api/contract';
+import type { Crumb, Node, NodeKind, NodeRef, Source } from '../api/contract';
 import { AtlasError, nodeOut, notFound, snippetOf, type Ctx, type Exec, type NodeRow } from './core';
 import { searchNodes } from './search';
 import { crumbsFor, loadNodes, subtree, whereText } from './tree';
@@ -183,6 +183,25 @@ export async function listTasks(x: Exec, q: TaskQuery = {}): Promise<ContextItem
   return rows.map((r) => item(r, crumbs.get(r.id) ?? []));
 }
 
+/** REMINDERS S5: at most this many tasks in the To do list. */
+export const TODO_LIMIT = 500;
+
+/**
+ * The To do list (web app): every open task, and tasks marked done in the last 24 h (its "Show N done"), nearest due
+ * first, then the place's own order. Whole nodes, so the app can check them off and undo through its usual store.
+ * Done time is the task's last edit (a done task is rarely edited again).
+ */
+export async function todoTasks(x: Exec, now = new Date(), limit = TODO_LIMIT): Promise<{ tasks: Node[]; doneSince: string }> {
+  const since = new Date(now.getTime() - DAY);
+  const rows = await x
+    .select()
+    .from(nodes)
+    .where(and(eq(nodes.kind, 'task'), isNull(nodes.deletedAt), or(eq(nodes.status, 'open'), and(eq(nodes.status, 'done'), gte(nodes.updatedAt, since)))))
+    .orderBy(sql`CASE WHEN ${nodes.status} = 'open' THEN 0 ELSE 1 END`, sql`${nodes.dueAt} ASC NULLS LAST`, desc(nodes.sort), asc(nodes.id))
+    .limit(limit);
+  return { tasks: rows.map(nodeOut), doneSince: since.toISOString() };
+}
+
 export interface SummaryCandidate {
   id: string;
   kind: NodeKind;
@@ -242,6 +261,7 @@ export function contextService(ctx: Ctx) {
   return {
     get: (q: { id?: string; project?: string }) => getContext(ctx.db, q),
     tasks: (q: TaskQuery = {}) => listTasks(ctx.db, q),
+    todo: (now?: Date) => todoTasks(ctx.db, now),
     summaryCandidates: (limit = 20) => summaryCandidates(ctx.db, limit),
     nearestLocations: (crumbs: Crumb[]) => nearestLocations(ctx.db, crumbs),
   };

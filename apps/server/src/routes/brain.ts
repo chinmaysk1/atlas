@@ -40,6 +40,9 @@ export function brainRoutes(api: Hono<Env>, guards: Guards, svc: Services, dataD
   r('activity', async (_c, { query }) => ({ activity: await svc.activity.list(query) }));
   r('undo', async (_c, { params }) => svc.activity.undo(params.id));
 
+  // REMINDERS S5: the To do list
+  r('listTodo', async () => svc.context.todo());
+
   r('listSuggestions', async (_c, { query }) => svc.suggestions.list(query.state));
   r('approveSuggestion', async (_c, { params }) => svc.suggestions.approve(params.id));
   r('dismissSuggestion', async (_c, { params }) => svc.suggestions.dismiss(params.id));

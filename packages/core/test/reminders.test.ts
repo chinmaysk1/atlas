@@ -103,6 +103,19 @@ describe('due date, All-day and reminders on a task', () => {
     expect(tasks.find((x) => x.id === t.id)).toMatchObject({ reminders: [0, DAY_MIN], dueAllDay: false });
   });
 
+  it('the To do list keeps tasks marked done for a day, then drops them', async () => {
+    const open = (await task({ dueAt: inHours(30) })).node;
+    const done = (await task({ title: 'Done today' })).node;
+    await h.svc.nodes.update(done.id, { status: 'done' });
+    const now = new Date();
+    const ids = async (at: Date) => (await h.svc.context.todo(at)).tasks.map((t) => t.id);
+    expect(await ids(now)).toEqual(expect.arrayContaining([open.id, done.id]));
+    expect((await ids(now)).indexOf(open.id)).toBeLessThan((await ids(now)).indexOf(done.id)); // open ones first
+    const tomorrow = new Date(now.getTime() + 25 * 3600_000);
+    expect(await ids(tomorrow)).toContain(open.id);
+    expect(await ids(tomorrow)).not.toContain(done.id);
+  });
+
   it('an approved Canvas-style suggestion arms the defaults too', async () => {
     const s = await h.svc.suggestions.propose({ op: { op: 'create_node', node: { kind: 'task', title: 'Quiz 5', parentId: spotter, dueAt: inHours(200) } }, reason: 'On Canvas', sourceRef: 'canvas:assignment:1' }, 'runner');
     const approved = await h.svc.suggestions.approve(s.id);
