@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createServices, migrate, seedDatabase, seedId, type Services } from '@atlas/core';
+import { addDays, localDay, zonedTimeToUtc } from '@atlas/core/due';
 import { createDb } from '../src/db';
 import { CATCH_UP_MS, LEASE_MS, MAX_ATTEMPTS, createReminderScheduler, type ReminderScheduler } from '../src/reminders/scheduler';
 import { dueText } from '../src/reminders/format';
@@ -143,17 +144,23 @@ describe('reminder scheduler: sends once', () => {
   });
 
   it('an all-day due fires at the all-day time on the day, and N days before', async () => {
-    // due Fri Dec 18 2026 (saved as local noon), reminders: 1 day before and on the day, at 9:00 AM
-    const t = await taskDue(new Date('2026-12-18T20:00:00.000Z'), { dueAllDay: true, reminders: [0, 1440] });
+    // ten days from now (a fixed date would one day be in the past), saved as local noon; reminders: 1 day before and
+    // on the day, at 9:00 AM
+    const LA = 'America/Los_Angeles', day = localDay(Date.now() + 10 * DAY, LA);
+    const at = (days: number, h: number, m = 0) => {
+      const d = addDays(day, days);
+      return zonedTimeToUtc(d.y, d.m, d.d, h, m, LA);
+    };
+    const t = await taskDue(at(0, 12), { dueAllDay: true, reminders: [0, 1440] });
     await subscribe();
-    clock = new Date('2026-12-17T16:59:00Z'); // 8:59 AM on Dec 17
+    clock = at(-1, 8, 59);
     expect((await sched.tick()).sent).toBe(0);
-    clock = new Date('2026-12-17T17:00:00Z'); // 9:00 AM
+    clock = at(-1, 9);
     expect((await sched.tick()).sent).toBe(1);
     expect(push.payloads[0]!.body).toMatch(/^Due tomorrow/);
-    clock = new Date('2026-12-18T16:59:00Z');
+    clock = at(0, 8, 59);
     expect((await sched.tick()).sent).toBe(0);
-    clock = new Date('2026-12-18T17:00:00Z');
+    clock = at(0, 9);
     expect((await sched.tick()).sent).toBe(1);
     expect(push.payloads[1]!.body).toMatch(/^Due today/);
     expect(await states(t.id)).toEqual(['0:sent', '1440:sent']);

@@ -152,6 +152,14 @@ describe('a due date with no time of day is all-day, however it is written', () 
     const first = (await h.svc.nodes.revisions(t.id)).at(-1)!;
     expect((await h.svc.nodes.revert(t.id, first.id)).node).toMatchObject({ dueAt: NOON, dueAllDay: true });
   });
+
+  it('undoing such a step keeps whole days only: an alert 1 hour before becomes one on the day', async () => {
+    const t = (await task({ dueAt: NOON })).node;
+    const moved = await h.svc.nodes.update(t.id, { dueAt: '2027-03-18T01:00:00.000Z', reminders: [60, 2880] });
+    await sql`UPDATE activity SET undo_json = jsonb_set(undo_json, '{steps,0,row}', (undo_json #> '{steps,0,row}') - 'dueAllDay' - 'reminders') WHERE id = ${moved.activityId!}`;
+    await h.svc.activity.undo(moved.activityId!);
+    expect((await h.svc.nodes.get(t.id)).node).toMatchObject({ dueAt: NOON, dueAllDay: true, reminders: [0, 2880] });
+  });
 });
 
 describe('reminders whose time has passed are skipped when set', () => {
