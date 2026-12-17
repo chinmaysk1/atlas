@@ -55,7 +55,7 @@ describe('client', () => {
 
   it('lists every route exactly once under /api with a response schema', () => {
     const names = Object.keys(routes);
-    expect(names.length).toBe(69); // Includes the six SUGGESTION TUNING routes (get and put rules, revert, message, retry, runner queue); the five web-push routes and the backup email's address (REMINDERS) and the five P6 import routes and the five LOCATIONS routes (3 location, suggestion locations, import sessions), and the four AI mode routes.
+    expect(names.length).toBe(70); // Includes the To do list (REMINDERS S5), the six SUGGESTION TUNING routes (get and put rules, revert, message, retry, runner queue); the five web-push routes and the backup email's address (REMINDERS) and the five P6 import routes and the five LOCATIONS routes (3 location, suggestion locations, import sessions), and the four AI mode routes.
     const keys = Object.values(routes).map((r) => `${r.method} ${r.path}`);
     expect(new Set(keys).size).toBe(keys.length);
   });

@@ -30,6 +30,7 @@ So every control that should tick now carries its own hidden switch, under the f
 | Menus | every ⋯ menu item, delete confirm Cancel / Delete, rename Save |
 | Every ✕ | all `CloseX` buttons (close note on desktop, cancel move, close search, clear search, close AI mode, hint dismiss…) |
 | Suggestions tray | tray button, Suggestions / Activity tabs, Approve, Dismiss |
+| To do list | To do button, By date / By place, a row's checkbox, title and calendar button, Show/Hide done, ✕; the due box's Done and Open/Done |
 | Undo bar | Undo, Redo |
 | Search | AI mode sparkle toggle, add-a-thought Cancel / Add |
 | AI mode | Send, Stop |

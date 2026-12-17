@@ -1,6 +1,6 @@
-# Reminders: web push, the reminder scheduler (S2 + S3) and the reminders UI (S4)
+# Reminders: web push, the reminder scheduler (S2 + S3), the reminders UI (S4) and the To do list (S5)
 
-Branch `feat/reminders` (worktree `~/atlas-reminders`). Local only; nothing deployed. Plan: `~/.lavish/atlas-reminders/PLAN-DRAFT.md` (§1, S2, S3).
+Branch `feat/reminders` (worktree `~/atlas-reminders`). Local only; nothing deployed. Plan: `~/.lavish/atlas-reminders/PLAN-DRAFT.md` (§1, §3, S2–S5).
 
 ## What is built
 - **Data (migration `0008_reminders.sql`)**
@@ -59,6 +59,38 @@ Approved design: `~/.lavish/atlas-reminders/atlas-reminders-review.html` (v2), s
 ### Can't be tested here
 Playwright's WebKit has no date or time field (it falls back to text) and no push. On the real iPhone check: a tap on the date and time buttons opens the iPhone's pickers, and "Turn on" shows the permission prompt.
 
+## The To do list (S5)
+Approved design: mockup v2 sections 5 and 6 (placement B). Code: `apps/web/src/map/todo/` (`model.ts` = the rules as pure functions, tested in `model.test.ts`; `TodoPanel.tsx`; `todo.css`).
+- **Where:** a checklist button just left of the inbox (desktop 38 px at top 16 / right 60; phone 42 px in the inbox's row, right 66). Its red badge = open tasks that are late or due today; none at 0. The inbox badge stays suggestions only.
+- **The panel:** the inbox's glass panel, 340 px under the button (phone: as wide as the screen allows, ending above the bottom buttons; the in-map sheets wait while it is open, as for the inbox). Opening one of To do, inbox or Settings closes the others (a tap anywhere else closes it; not its own pop-ups, a toast's Undo or the Undo button). Esc closes it.
+- **By date** (it opens here; the choice holds while the app is open): Overdue (red), Today, Tomorrow, Next 7 days, Later, No date. Within a day all-day first, then by time; undated by place, then the place's own order. Days are this device's calendar, like the sheet rows.
+- **By place:** one group per place, headed "Farmers market · Personal › Downtown · 4", in the order the map gives sheets room (`sheetScore`: the place's items and its nearest due among these tasks). Inside: late, then by due, then undated in the place's order.
+- **A row:** checkbox · title over "place · Today 5 PM · bell 2" (place only By date; red once late) · a round calendar button (calendar-plus on undated rows: "Add a due date").
+  - Checkbox: done at once (success haptic), the row stays a moment struck through, then leaves. The toast "Marked “X” done" has Undo; the Undo button and Ctrl+Z work too. "Show N done" at the bottom lists the ones checked off in the last 24 h (newest first) and can open them again.
+  - Title: opens the task's note sheet on the map (`openResult`, like a search result). On a phone the list closes first.
+  - Calendar button: the same `DueEditor` with Open / Done above it and a Done button: a box at the button on a computer, a sheet from the bottom on a phone (placed with the alert menus' keyboard-aware helpers, `placeAt` / `room` in `due/Popups.tsx`). A tap outside, Done or Esc closes only the box.
+  - Keys (computer): ↑ ↓ between rows, Space checks off, Enter opens.
+- **"Notifications are off on this iPhone · Turn on"** shows at the top when an open task has alerts and this device gets none (the same `PushHint` as the due block).
+- **Data:** `GET /api/tasks?view=todo` (`todoTasks` in `packages/core/src/services/context.ts`; client `listTodo()`): every open task and those done in the last 24 h (by their last edit), up to 500, nearest due first, as whole nodes. The store puts them in `nodes` at start and after a reconnect (`loadTodo`), so checking off, due edits and undo go through the usual optimistic path in places whose items aren't loaded. Later changes need no refetch: a node event for any task keeps it in the cache (the plan said refetch on every event, debounced; this is the same result without 500 rows per change). A task gone from the answer (deleted or moved while offline) leaves the cache unless its place is loaded.
+- **The buttons and their badges under other panels** (CK on the v2 mockup: a box went over the buttons but their numbers still showed): a panel either covers both buttons with their badges or keeps clear of them. Phone Settings now ends under the button row (it used to reach into it on an iPhone with a notch). On a phone, search results lie over the buttons, which reach past the results' edge with their badges: the two buttons step away while results show (as they already did for AI mode). The e2e `badgesUnder` checks the To do list, inbox, Settings, search results and the due box on desktop, phone, iPhone and WebKit.
+- **Not done:** `hudRects` needs no entry for the button: the in-map sheets' screen box (`safeRect`) already starts below the button row on both layouts.
+
+| Action | Control |
+|---|---|
+| Open To do | Checklist button left of the inbox (its badge: late + due today) |
+| Switch view | By date / By place |
+| Mark done | Checkbox on the row (Space) |
+| Undo | Undo in the toast, the Undo button, Ctrl+Z |
+| See finished tasks | "Show N done" at the bottom |
+| Open a task on the map | Its title (Enter) |
+| Edit due date and alerts | Calendar button at the right |
+| Add a due date | Calendar-plus button on undated rows |
+| Turn on notifications | "Turn on" at the top of the list |
+| Close | ✕, Esc, the checklist button again, or a tap outside |
+
+### S4 review (2026-12-17)
+Checked against the plan's S4 list and mockup sections 1, 2 and 4: rows, All-day, both alert menus with re-sorting, Custom, Remove due date, the bell and red due in sheet rows, Settings → Notifications with Default alerts, the Turn on line, undo labels and haptics all match; nothing changed. Fixed with it: an edge chip of a link drag grew away from the pointer (the hover `scale` also scaled its `transform` offset; it now sits on the `translate` property), and the Firefox place-move e2e pressed a fraction of a pixel off Spotter's thin race track (Firefox sends whole-pixel mouse positions); it now presses inside the model on whole pixels. Neither was an S4 bug: both also failed before it.
+
 ## Environment variables (names only; values live in the server's `infra/.env`, never in the repo)
 - `ALERT_SMTP_HOST`, `ALERT_SMTP_PORT` (587), `ALERT_SMTP_USER`, `ALERT_SMTP_PASSWORD`, `ALERT_FROM`, `ALERT_TO`: backup email. All of host, user, password and `ALERT_TO` are needed, else email stays off.
 - `VAPID_SUBJECT`: optional mailto: or https URL for the push `sub` claim (default: the site address). Use a mailto if Apple rejects the https one.
@@ -66,6 +98,7 @@ Playwright's WebKit has no date or time field (it falls back to text) and no pus
 - `ATLAS_PUSH_DRIVER=fake`: tests and e2e only; pushes go to `<data dir>/fake-push.jsonl`.
 
 ## Tests
+- S5: `apps/web/src/map/todo/model.test.ts`; core `reminders.test.ts` (done tasks drop out after a day) and server `api.test.ts` (the route); e2e checks live once in `e2e/todo.ts` and run from `todo-iphone.spec.ts` (desktop, phone, iphone) and `todo-webkit-iphone.spec.ts` (WebKit, plus the keyboard and haptic checks).
 - S4: `apps/web/src/map/due/model.test.ts`; e2e checks live once in `e2e/due.ts` and run from `due-iphone.spec.ts` (desktop, phone, iphone) and `due-webkit-iphone.spec.ts` (WebKit config, plus the keyboard and haptic checks). `e2e/keyboard.ts` is the shared iPhone keyboard model.
 - core: `due.test.ts`, `reminders.test.ts`; server: `reminders.test.ts` (scheduler with a fake clock, fake push and fake mail), `push.test.ts`; web: `sw.test.ts`; e2e: `notifications.spec.ts`, `notifications-iphone.spec.ts`.
 - e2e runs on throwaway ports, e.g. `ATLAS_E2E_PORT=4573 ATLAS_E2E_PG_PORT=54530 ATLAS_E2E_ASK_PORT=4583 ATLAS_E2E_DATA=<temp dir>`.

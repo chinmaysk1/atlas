@@ -13,6 +13,21 @@
   right: 66px;
 }
 
+/* phone: the back chip shares the row with the two buttons: a long place name ends short of them */
+.map.phone .back {
+  max-width: calc(100vw - 16px - 66px - 42px - 12px);
+  box-sizing: border-box;
+}
+.map.phone .back svg {
+  flex: none;
+}
+.map.phone .back span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---------- the panel: a dropdown under the button (phone: as wide as the screen allows, above the bottom buttons) */
 .todo .panel {
   position: absolute;
