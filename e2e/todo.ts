@@ -8,6 +8,23 @@ import { mockPush } from './notifications';
 import { openMap, T } from './place-drag';
 
 const touch = () => !!test.info().project.use.hasTouch;
+
+/** An agent's suggestion (through MCP, like the runner), so the inbox has a badge whatever earlier specs did. Returns its id. */
+async function propose(page: Page, title: string): Promise<string> {
+  return page.evaluate(async (title) => {
+    const me = await (await fetch('/api/me')).json();
+    const tok = await (await fetch('/api/tokens', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': me.csrfToken }, body: JSON.stringify({ name: `e2e todo ${Date.now()}`, scope: 'propose' }) })).json();
+    const world = await (await fetch('/api/world')).json();
+    const parentId = world.places.find((p: { name: string }) => p.name === 'Spotter').id;
+    await fetch('/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${tok.secret}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'propose', arguments: { op: { op: 'create_node', node: { kind: 'note', title, parentId } }, reason: 'e2e' } } }),
+    });
+    const list = await (await fetch('/api/suggestions?state=pending')).json();
+    return list.suggestions.find((s: { title: string; id: string }) => s.title.includes(title)).id as string;
+  }, title);
+}
 export const todo = (page: Page) => {
   const panel = page.getByRole('dialog', { name: 'To do' });
   return {
@@ -235,9 +252,10 @@ export function todoTests() {
   test('an open panel covers the To do and inbox buttons with their badges (or keeps clear of them); one panel at a time', async ({ page }) => {
     await openMap(page);
     await addTask(page, 'td for the badge', { dueAt: day(-1).value }, 'Spotter');
+    const sug = await propose(page, `td badge ${test.info().project.name} ${Date.now()}`);
     const t = todo(page);
     await expect(t.badge).toBeVisible(T);
-    await expect(page.locator('.tray .badge')).toBeVisible(); // the seeded suggestions
+    await expect(page.locator('.tray .badge')).toBeVisible(T);
     await openTodo(page);
     await badgesUnder(page, '.todo .panel');
     // the inbox: opening it closes the list
@@ -268,6 +286,7 @@ export function todoTests() {
     await openTodo(page);
     await press(t.row('td for the badge').getByRole('button', { name: 'Due date and alerts of “td for the badge”' }));
     await badgesUnder(page, '.td-box');
+    await api(page, 'POST', `/suggestions/${sug}/dismiss`);
   });
 
   test('keys: ↑ ↓ move between rows, Space checks one off, Enter opens it, Esc closes the list', async ({ page }) => {

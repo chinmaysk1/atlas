@@ -76,8 +76,12 @@ export function TodoButton({ phone, onOpen }: { phone: boolean; onOpen: (placeId
   const check = (t: Node) => {
     const done = t.status !== 'done';
     checkTask(t.id, done);
+    setLeaving((m) => {
+      const n = { ...m };
+      delete n[t.id]; // checked again before it left: it stays, fully shown
+      return done ? { ...n, [t.id]: true } : n;
+    });
     if (!done) return;
-    setLeaving((m) => ({ ...m, [t.id]: true }));
     setTimeout(
       () =>
         setLeaving((m) => {
