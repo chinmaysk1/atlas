@@ -68,6 +68,8 @@ interface State {
   attachCounts: Record<string, number>;
   /** UI6: uploads in flight (and failed ones until dismissed). */
   uploads: Upload[];
+  /** REMINDERS S5: the To do list's tasks are in `nodes` (fetched once at start, again on task events). */
+  todoReady: boolean;
 }
 
 const empty: State = {
@@ -93,6 +95,7 @@ const empty: State = {
   attachments: {},
   attachCounts: {},
   uploads: [],
+  todoReady: false,
 };
 
 let state: State = empty;
@@ -280,10 +283,13 @@ function onEvent(e: SseEvent) {
   if (e.type === 'resync') {
     void refreshWorld();
     for (const id of Object.keys(state.loaded)) void ensureLoaded(id, true);
+    void loadTodo();
     return;
   }
   if (e.type === 'node') {
-    if (!outbox?.pending(e.node.id)) set((s) => putNode(s, e.node, e.op === 'created' || e.op === 'restored'));
+    // REMINDERS S5: every task is kept (the To do list shows them all, loaded place or not)
+    const keep = e.node.kind === 'task' && state.todoReady && !state.nodes[e.node.id];
+    if (!outbox?.pending(e.node.id)) set((s) => putNode(keep ? { ...s, nodes: { ...s.nodes, [e.node.id]: e.node } } : s, e.node, e.op === 'created' || e.op === 'restored'));
     for (const id of e.affected) {
       if (id !== e.node.id && state.nodes[id]) void atlas.getNode(id, 0).then((d) => !outbox?.pending(id) && set((s) => putNode(s, d.node)), () => undefined);
     }
@@ -360,6 +366,7 @@ async function doBoot(): Promise<void> {
   set((s) => ({ ...s, settings, status: 'ready', pendingCount: world!.counts.suggestions }));
   if (live) syncTimeZone();
   void loadSuggestions();
+  void loadTodo();
   stopStream = atlas.subscribe(onEvent, {
     lastEventId: world.seq,
     onOpen: ({ reconnected }) => {
@@ -369,6 +376,7 @@ async function doBoot(): Promise<void> {
         void refreshWorld();
         for (const id of Object.keys(state.loaded)) void ensureLoaded(id, true);
         void loadSuggestions();
+        void loadTodo();
       }
     },
   });
@@ -392,6 +400,36 @@ export async function loadSuggestions() {
     set((s) => ({ ...s, suggestions: r.suggestions, pendingCount: r.pendingCount }));
   } catch {
     /* offline */
+  }
+}
+
+/* ------------------------------------------------------------------ REMINDERS S5: the To do list */
+
+let todoSeq = 0;
+
+/**
+ * Fetches every open task (and those done in the last day) into `nodes` (at start and after a reconnect; later
+ * changes arrive as node events, which keep every task), so the To do list can check them off,
+ * set their due dates and undo, also in places whose items aren't loaded. A task of such a place that is gone from
+ * the answer (deleted or moved while this device wasn't listening) leaves the cache.
+ */
+export async function loadTodo() {
+  const seq = ++todoSeq;
+  try {
+    const r = await atlas.listTodo();
+    if (seq !== todoSeq) return; // a newer fetch is on its way
+    const got = new Set(r.tasks.map((t) => t.id));
+    set((s) => {
+      const nodes = { ...s.nodes };
+      for (const [id, n] of Object.entries(nodes))
+        if (n.kind === 'task' && !got.has(id) && !(n.parentId && s.loaded[n.parentId]) && !s.targets.has(id)) delete nodes[id];
+      let next: State = { ...s, nodes, todoReady: true };
+      for (const t of r.tasks) if (!s.targets.has(t.id)) next = putNode({ ...next, nodes: { ...next.nodes, [t.id]: t } }, t);
+      return next;
+    });
+  } catch {
+    /* offline: the list shows what the cache has */
+    if (seq === todoSeq) set((s) => (s.todoReady ? s : { ...s, todoReady: true }));
   }
 }
 
@@ -678,7 +716,7 @@ export function createItemWithLinks(input: { placeId: string; kind: NodeKind; ti
   });
 }
 
-export function patchItem(id: string, patch: ItemPatch) {
+export function patchItem(id: string, patch: ItemPatch): Entry | undefined {
   const cur = state.nodes[id];
   if (!cur) return;
   const before: typeof patch = {};
@@ -695,7 +733,15 @@ export function patchItem(id: string, patch: ItemPatch) {
         : `edit ${q(patch.title ?? cur.title)}`;
   // typing in a note autosaves every pause; a run of those is one "edit"
   const key = patch.status === undefined ? `edit:${id}` : undefined;
-  record({ label, key, undo: () => rawPatch(id, before), redo: () => rawPatch(id, patch) });
+  return record({ label, key, undo: () => rawPatch(id, before), redo: () => rawPatch(id, patch) });
+}
+
+/** REMINDERS S5: a To do row's checkbox. Marking done says so, with Undo (the row leaves the list). */
+export function checkTask(id: string, done: boolean) {
+  const cur = state.nodes[id];
+  if (!cur) return;
+  const e = patchItem(id, { status: done ? 'done' : 'open' });
+  if (done && e) undoToast(`Marked ${q(cur.title)} done`, e);
 }
 
 /**

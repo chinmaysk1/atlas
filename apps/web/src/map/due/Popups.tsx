@@ -19,7 +19,7 @@ function inset(side: 'top' | 'bottom'): number {
 }
 
 /** The part of the screen that can be seen: below the status bar, above the keyboard or the home bar. */
-function room() {
+export function room() {
   const vv = window.visualViewport;
   const top = vv?.offsetTop ?? 0, height = vv?.height ?? innerHeight, left = vv?.offsetLeft ?? 0, width = vv?.width ?? innerWidth;
   const under = Math.max(0, innerHeight - top - height);
@@ -28,7 +28,7 @@ function room() {
 }
 
 /** Runs `place` now and whenever the visible part of the screen changes (keyboard, rotation). */
-function usePlaced(place: () => void, deps: unknown[]) {
+export function usePlaced(place: () => void, deps: unknown[]) {
   useLayoutEffect(() => {
     place();
     const vv = window.visualViewport;
@@ -45,7 +45,7 @@ function usePlaced(place: () => void, deps: unknown[]) {
 }
 
 /** Under its row when it fits, above it when that fits, else as low as the screen allows; right edges line up. */
-function placeAt(el: HTMLElement, anchor: HTMLElement) {
+export function placeAt(el: HTMLElement, anchor: HTMLElement) {
   const v = room(), r = anchor.getBoundingClientRect(), bottom = v.hi - Math.max(8, v.safe);
   el.style.maxHeight = `${Math.round(bottom - v.lo)}px`;
   const w = el.offsetWidth, h = el.offsetHeight;

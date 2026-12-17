@@ -203,8 +203,8 @@ export function PushHint() {
   return null;
 }
 
-/** An open task's due in a list row: "Today 5 PM" and a bell when it has alerts, red once it is late. */
-export function RowDue({ node }: { node: Node }) {
+/** An open task's due in a list row: "Today 5 PM" and a bell when it has alerts (with how many: `count`), red once it is late. */
+export function RowDue({ node, count = false }: { node: Node; count?: boolean }) {
   const due = node.kind === 'task' && node.status !== 'done' ? rowDue(node) : null;
   if (!due) return null;
   const alerts = node.reminders?.length ?? 0;
@@ -214,6 +214,7 @@ export function RowDue({ node }: { node: Node }) {
       {alerts > 0 && (
         <span role="img" aria-label={alerts === 1 ? '1 alert' : `${alerts} alerts`}>
           <BellIcon />
+          {count && <b className="n">{alerts}</b>}
         </span>
       )}
     </span>

@@ -553,8 +553,12 @@ label.due-row {
   color: var(--late);
 }
 .sh-due > span {
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.sh-due .n {
+  font-weight: 400;
 }
 .sh-due svg {
   width: 11px;

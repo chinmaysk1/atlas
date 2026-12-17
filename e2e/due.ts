@@ -34,6 +34,10 @@ export function day(n: number) {
 export const press = (loc: Locator) => (test.info().project.use.hasTouch ? loc.tap() : loc.click());
 
 const made: string[] = [];
+/** Deletes the tasks addTask made (later specs count on their sheets as the fixtures left them). */
+export async function deleteMade(page: Page) {
+  for (const id of made.splice(0)) await api(page, 'DELETE', `/nodes/${id}`).catch(() => undefined);
+}
 export async function addTask(page: Page, title: string, more: Record<string, unknown> = {}, place = 'Spotter'): Promise<string> {
   const world = await api(page, 'GET', '/world');
   const parentId = world.places.find((p: A) => p.name === place).id;
@@ -109,7 +113,7 @@ export function dueTests() {
   test.describe.configure({ timeout: 240_000 });
   test.afterEach(async ({ page }) => {
     // leave the map as it was: later specs count on their sheets
-    for (const id of made.splice(0)) await api(page, 'DELETE', `/nodes/${id}`).catch(() => undefined);
+    await deleteMade(page);
     await api(page, 'PUT', '/settings', { defaultReminders: [0, 1440], allDayReminderTime: '09:00', emailBackup: true }).catch(() => undefined);
   });
 

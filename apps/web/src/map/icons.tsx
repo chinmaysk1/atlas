@@ -67,6 +67,27 @@ export const Icon = {
       <path d="M3 11.4h3.9l1 1.9h4.2l1-1.9H17" />
     </svg>
   ),
+  /** REMINDERS S5: the To do button. */
+  list: () => (
+    <svg viewBox="0 0 20 20" {...P} strokeWidth={1.5}>
+      <path d="M3.4 5.6l1.4 1.4 2.5-2.7M3.4 10.6l1.4 1.4 2.5-2.7M10 5.7h6.6M10 10.7h6.6M10 15.7h6.6" />
+      <circle cx="5.3" cy="15.6" r="1.8" />
+    </svg>
+  ),
+  /** A To do row's due date button (with a date). */
+  cal: () => (
+    <svg viewBox="0 0 16 16" {...P} strokeWidth={1.5}>
+      <rect x="2.3" y="3.2" width="11.4" height="10.5" rx="2" />
+      <path d="M2.3 6.6h11.4M5.4 1.8v2.6M10.6 1.8v2.6" />
+    </svg>
+  ),
+  /** ...and without one: add a due date. */
+  calPlus: () => (
+    <svg viewBox="0 0 16 16" {...P} strokeWidth={1.5}>
+      <rect x="2.3" y="3.2" width="11.4" height="10.5" rx="2" />
+      <path d="M2.3 6.6h11.4M5.4 1.8v2.6M10.6 1.8v2.6M8 8.4v3.6M6.2 10.2h3.6" />
+    </svg>
+  ),
   gear: () => (
     <svg viewBox="0 0 20 20" {...P} strokeWidth={1.45}>
       <path d="M8.6 2.6h2.8l.4 2a5.6 5.6 0 0 1 1.5.9l1.9-.7 1.4 2.4-1.5 1.3a5.6 5.6 0 0 1 0 1.8l1.5 1.3-1.4 2.4-1.9-.7a5.6 5.6 0 0 1-1.5.9l-.4 2H8.6l-.4-2a5.6 5.6 0 0 1-1.5-.9l-1.9.7-1.4-2.4 1.5-1.3a5.6 5.6 0 0 1 0-1.8L3.4 7.2l1.4-2.4 1.9.7a5.6 5.6 0 0 1 1.5-.9z" />

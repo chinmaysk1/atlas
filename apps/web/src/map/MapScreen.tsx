@@ -17,6 +17,7 @@ import { Sheets } from './Sheets';
 import { QuickAdd, type Quick } from './QuickAdd';
 import { Toasts } from './Toasts';
 import { TrayButton } from './Tray';
+import { TodoButton } from './todo/TodoPanel';
 import { CloseX } from './ui4/CloseX';
 import { Ui4Overlays } from './ui4/Overlays';
 import { applyIsland, useLook } from './ui4/look';
@@ -539,6 +540,7 @@ export function MapScreen({ username, onSignOut }: { username: string; onSignOut
         </div>
       )}
       {peek && !peekMenu && <AreaPeek id={peek} phone={phone} pointer={pointer} onGo={() => (setPeek(null), go(peek))} />}
+      <TodoButton phone={phone} onOpen={(placeId, id) => openResult({ id, kind: 'task', placeId })} />
       <TrayButton onHighlight={highlight} onFocus={(f) => focusItem(worldRef.current, f.placeId, f.itemId)} />
       <Toasts />
       <Ui4Overlays />
