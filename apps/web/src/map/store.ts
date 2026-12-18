@@ -13,6 +13,7 @@ import {
   type Node,
   type NodeKind,
   type NodeRef,
+  type RulesState,
   type Settings,
   type SettingsPatch,
   type SseEvent,
@@ -70,6 +71,8 @@ interface State {
   uploads: Upload[];
   /** REMINDERS S5: the To do list's tasks are in `nodes` (fetched once at start, again on task events). */
   todoReady: boolean;
+  /** SUGGESTION TUNING: the active rules and their history (fetched when a rules proposal or Settings → Suggestion rules shows). */
+  rules: RulesState | null;
 }
 
 const empty: State = {
@@ -96,6 +99,7 @@ const empty: State = {
   attachCounts: {},
   uploads: [],
   todoReady: false,
+  rules: null,
 };
 
 let state: State = empty;
@@ -284,6 +288,7 @@ function onEvent(e: SseEvent) {
     void refreshWorld();
     for (const id of Object.keys(state.loaded)) void ensureLoaded(id, true);
     void loadTodo();
+    if (state.rules) void loadRules();
     return;
   }
   if (e.type === 'node') {
@@ -313,6 +318,10 @@ function onEvent(e: SseEvent) {
       return { ...s, suggestions, pendingCount: suggestions.length };
     });
     if (e.op === 'approved') scheduleRefresh();
+    // a rules proposal decided or withdrawn: the history shows it (a dismissed one stays as evidence)
+    if (e.suggestion.op.op === 'set_rules' && e.op !== 'updated' && e.op !== 'created' && state.rules) void loadRules();
+  } else if (e.type === 'rules') {
+    if (state.rules) void loadRules();
   } else if (e.type === 'activity') {
     set((s) => ({ ...s, activity: [e.activity, ...s.activity.filter((a) => a.id !== e.activity.id)].slice(0, 60) }));
   } else if (e.type === 'settings') {
@@ -377,6 +386,7 @@ async function doBoot(): Promise<void> {
         for (const id of Object.keys(state.loaded)) void ensureLoaded(id, true);
         void loadSuggestions();
         void loadTodo();
+        if (state.rules) void loadRules();
       }
     },
   });
@@ -1058,6 +1068,106 @@ export async function dismissSuggestion(id: string) {
     const suggestions = s.suggestions.filter((x) => x.id !== id);
     return { ...s, suggestions, pendingCount: suggestions.length };
   });
+}
+
+/* ------------------------------------------------------------------ SUGGESTION TUNING: the rules (docs/TUNING-NOTES.md) */
+
+let rulesSeq = 0;
+/** The active rules, their history and the proposal waiting (Settings → Suggestion rules; the diff on a proposal). */
+export async function loadRules() {
+  const seq = ++rulesSeq;
+  try {
+    const r = await atlas.getRules();
+    if (seq === rulesSeq) set((s) => ({ ...s, rules: r }));
+  } catch {
+    /* offline: what the cache has */
+  }
+}
+
+/** Runs a rules write; a refusal shows the server's own plain reason ("The agent is revising this proposal…"). */
+async function rulesCall<T>(what: string, fn: () => Promise<T>): Promise<T | null> {
+  try {
+    return await fn();
+  } catch (err) {
+    const e = err instanceof ApiError ? err : null;
+    const why = e?.isNetwork ? `You’re offline. ${what} needs a connection.` : e && e.status < 500 && e.message && e.message !== e.code ? e.message : `Couldn’t ${what.toLowerCase()}.`;
+    toast(why, { tone: 'error' });
+    return null;
+  }
+}
+
+const putSuggestion = (n: Suggestion) => set((s) => ({ ...s, suggestions: s.suggestions.map((x) => (x.id === n.id ? n : x)) }));
+const dropSuggestion = (id: string) =>
+  set((s) => {
+    const suggestions = s.suggestions.filter((x) => x.id !== id);
+    return { ...s, suggestions, pendingCount: suggestions.length };
+  });
+
+/** A rules change made here (approve, hand edit, revert): Undo in the toast, the Undo button and Ctrl+Z undo it on the server (no redo). */
+function rulesUndo(text: string, label: string, activityId: string | null) {
+  if (!activityId) return void toast(text);
+  undoToast(text, record({ label, undo: () => atlas.undo(activityId).then(() => loadRules()), redo: null }));
+}
+
+/** Approve a rules proposal: it becomes the active version. */
+export async function approveRules(id: string, version: number | undefined) {
+  const r = await rulesCall('Approve', () => atlas.approveSuggestion(id));
+  if (!r) return false;
+  haptic('success');
+  dropSuggestion(id);
+  void loadRules();
+  const v = version ? `v${version}` : 'the new rules';
+  rulesUndo(`Suggestion rules ${v} are on`, `approve suggestion rules ${v}`, r.activityId);
+  return true;
+}
+
+/** Dismiss a rules proposal: kept as a dismissed version (the weekly review won't propose the same change without new decisions). */
+export async function dismissRules(id: string) {
+  const r = await rulesCall('Dismiss', () => atlas.dismissSuggestion(id));
+  if (!r) return false;
+  haptic('select');
+  dropSuggestion(id);
+  void loadRules();
+  toast('Dismissed. Kept as evidence for next week');
+  return true;
+}
+
+/** Propose: tell the agent what to change in the proposal. It shows "revising…" until the agent answers (live). */
+export async function proposeToRules(id: string, body: string) {
+  const r = await rulesCall('Send', () => atlas.sendSuggestionMessage(id, body));
+  if (!r) return false;
+  haptic('select');
+  putSuggestion(r);
+  return true;
+}
+
+/** "Couldn't revise · Try again": the same message goes back to the agent. */
+export async function retryRulesRevision(id: string) {
+  const r = await rulesCall('Try again', () => atlas.retrySuggestionRevision(id));
+  if (r) putSuggestion(r);
+}
+
+/** A hand edit of one rule's text: the whole list as the next version (the rule is then yours: the weekly review leaves it alone). */
+export async function editRuleText(ruleId: string, text: string) {
+  const cur = state.rules;
+  if (!cur) return false;
+  const rules = cur.rules.map((r) => ({ id: r.id, text: r.id === ruleId ? text : r.text, applies: r.applies }));
+  const r = await rulesCall('Save', () => atlas.putRules({ baseVersion: cur.version, rules }));
+  if (!r) return false;
+  haptic('success');
+  await loadRules();
+  rulesUndo(`Saved as v${r.version}`, `edit suggestion rules (v${r.version})`, r.activityId);
+  return true;
+}
+
+/** Revert: an older version's rules become the next version (the history stays in order). */
+export async function revertRules(version: number) {
+  const r = await rulesCall('Revert', () => atlas.revertRules(version));
+  if (!r) return false;
+  haptic('success');
+  await loadRules();
+  rulesUndo(`Back to v${version}’s rules (now v${r.version})`, `revert suggestion rules to v${version}`, r.activityId);
+  return true;
 }
 
 /* ------------------------------------------------------------------ settings (saved on the server) */

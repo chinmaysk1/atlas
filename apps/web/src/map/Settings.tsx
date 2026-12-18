@@ -14,6 +14,7 @@ import { AlertRows, InfoLine, PickerPill } from './due/DueEditor';
 import { clockText, zoneText } from './due/model';
 import { turnOffPush, turnOnPush, usePush } from './due/push';
 import { toast, updateSettings, useStore } from './store';
+import { RulesEntry, RulesPage } from './rules/RulesSettings';
 
 const PRIMARY = ['#0a84ff', '#5e5ce6', '#30b0c7', '#ff375f', '#8e8e93'];
 const SECONDARY = ['#34c759', '#00c7be', '#bf5af2', '#ff2d55', '#636366'];
@@ -394,13 +395,21 @@ export function SettingsButton(props: {
   onSignOut: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // SUGGESTION TUNING: Settings → Suggestion rules is a page inside the panel (‹ goes back; so does Esc)
+  const [page, setPage] = useState<'main' | 'rules'>('main');
+  const pageRef = useRef(page);
+  pageRef.current = page;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const f = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (pageRef.current === 'rules') setPage('main');
+      else setOpen(false);
+    };
     document.addEventListener('pointerdown', f);
     addEventListener('keydown', k);
     return () => {
@@ -411,7 +420,20 @@ export function SettingsButton(props: {
   const { accents } = props.style;
   return (
     <div className={`settings${open ? ' open' : ''}`} ref={ref}>
-      <div className="glass-strong panel" role="dialog" aria-label="Settings" aria-hidden={!open}>
+      <div className={`glass-strong panel${page === 'rules' ? ' rs-panel' : ''}`} role="dialog" aria-label={page === 'rules' ? 'Suggestion rules' : 'Settings'} aria-hidden={!open}>
+        {page === 'rules' ? (
+          <>
+            <div className="ui4-ptop pp-top rs-top">
+              <Tap className="ib rs-back" aria-label="Back to Settings" title="Back to Settings (Esc)" onClick={() => setPage('main')}>
+                <Icon.back />
+              </Tap>
+              <span className="ui4-ptitle">Suggestion rules</span>
+              <CloseX onClick={() => setOpen(false)} />
+            </div>
+            <RulesPage />
+          </>
+        ) : (
+          <>
         <div className="ui4-ptop pp-top">
           <span className="ui4-ptitle">Settings</span>
           <CloseX onClick={() => setOpen(false)} />
@@ -427,6 +449,8 @@ export function SettingsButton(props: {
         <div className="pp-h">Feel</div>
         <HapticsRow />
         <Notifications open={open} />
+        <div className="pp-sep" />
+        <RulesEntry onOpen={() => setPage('rules')} />
         <Shortcuts />
         <div className="pp-sep" />
         <div className="pp-account">
@@ -439,8 +463,19 @@ export function SettingsButton(props: {
         <Devices open={open} />
         <ImportRow open={open} />
         <Tokens open={open} />
+          </>
+        )}
       </div>
-      <Tap className="glass sq" aria-label="Settings" title="Settings" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Tap
+        className="glass sq"
+        aria-label="Settings"
+        title="Settings"
+        aria-expanded={open}
+        onClick={() => {
+          if (!open) setPage('main');
+          setOpen((o) => !o);
+        }}
+      >
         <Icon.gear />
       </Tap>
     </div>

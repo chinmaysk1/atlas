@@ -1,0 +1,398 @@
+/* SUGGESTION TUNING (S7): a rules proposal (inbox and Settings) and Settings → Suggestion rules. Flat: hairlines,
+   no cards; added words green, removed ones struck through in red (approved mockup v2, section 8). */
+
+/* ---------- the inbox: a long proposal scrolls inside the panel, which ends above the bottom buttons ---------- */
+.tray .panel {
+  max-height: min(680px, calc(100dvh - 140px));
+}
+.tray .rv-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.map.phone .tray .panel {
+  max-height: calc(100dvh - max(16px, env(safe-area-inset-top)) - 106px - max(16px, env(safe-area-inset-bottom)) - 56px);
+}
+
+/* ---------- a proposal ---------- */
+.rp ins,
+.rs ins {
+  text-decoration: none;
+  background: rgba(52, 199, 89, 0.22);
+  color: #1c6b31;
+  border-radius: 3px;
+  padding: 0 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.rp del,
+.rs del {
+  color: var(--danger, #d70015);
+  text-decoration-thickness: 1px;
+}
+.map[data-theme='dark'] :is(.rp, .rs) ins {
+  color: #7ee29a;
+}
+.rp-chg {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.rp-chg li {
+  padding: 7px 0;
+  border-top: 0.5px solid var(--hair);
+}
+.rp-h {
+  font-size: 12px;
+  color: var(--fg);
+}
+.rp-h b {
+  font-weight: 600;
+}
+.rp-was {
+  color: var(--mute);
+}
+.rp-rev {
+  color: #1c6b31;
+}
+.map[data-theme='dark'] .rp-rev {
+  color: #7ee29a;
+}
+.rp-t {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.rp-why {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--mute);
+}
+.rp-all {
+  margin: 4px 0 0;
+  padding: 8px 0 0 18px;
+  border-top: 0.5px solid var(--hair);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.rp-all li + li {
+  margin-top: 6px;
+}
+.rp-all span {
+  display: block;
+  color: var(--mute);
+  font-size: 11px;
+}
+.rp-thr {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--hair);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.rp-thr p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rp-thr p + p {
+  margin-top: 6px;
+}
+.rp-thr b {
+  font-weight: 600;
+}
+.rp-dl,
+.rp-dn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--mute);
+}
+.rp-dl del {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--mute);
+}
+.rp-state.failed {
+  color: var(--danger, #d70015);
+}
+@keyframes rp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.rp-spin {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--hair);
+  border-top-color: var(--accent);
+  animation: rp-spin 0.8s linear infinite;
+}
+.rp-b {
+  flex-wrap: wrap;
+}
+:is(.rp, .rs) .btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.rp-b .btn.on {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.rp-box {
+  margin-top: 8px;
+}
+.rp-box textarea,
+.rs-edit textarea {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  max-height: 140px;
+  resize: vertical;
+  border: 0;
+  outline: none;
+  background: var(--field);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg);
+  user-select: text;
+}
+.rp-box textarea:focus-visible,
+.rs-edit textarea:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.rp-send,
+.rs-btns {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+.rp-send .smeta {
+  flex: 1;
+  margin: 0;
+}
+
+/* ---------- Settings → Suggestion rules ---------- */
+.rs-entry.nt-row {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 2px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.rs-entry:hover {
+  background: rgba(118, 118, 128, 0.08);
+}
+.rs-entry .t {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.rs-chev {
+  display: grid;
+  color: var(--mute);
+}
+.rs-chev svg {
+  width: 12px;
+  height: 12px;
+}
+.settings .panel.rs-panel {
+  width: 360px;
+}
+.rs-top {
+  gap: 4px;
+  padding-left: 6px;
+}
+.rs-back.ib {
+  all: unset;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  cursor: pointer;
+  color: var(--accent);
+}
+.rs-back svg {
+  width: 15px;
+  height: 15px;
+}
+.rs-about {
+  margin: 2px 14px 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--mute);
+}
+.rs > .due-tip {
+  padding: 0 14px;
+}
+.rs > .rp {
+  margin: 0 6px;
+}
+.rs .nt-none {
+  margin: 0;
+  padding: 2px 14px 4px;
+  color: var(--mute);
+  font-size: 12.5px;
+}
+.rs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 6px;
+}
+.rs-rule {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 8px;
+}
+.rs-rule + .rs-rule {
+  border-top: 0.5px solid var(--hair);
+}
+.rs-tx {
+  flex: 1;
+  min-width: 0;
+}
+.rs-tx p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.rs-tx .due-tip {
+  margin: 4px 0 0;
+}
+.rs-lb {
+  display: flex;
+  align-items: center;
+  margin-top: 2px;
+  color: var(--mute);
+  font-size: 11px;
+}
+.rs-yours {
+  font-weight: 600;
+  color: var(--fg);
+}
+.rs-pen.ib {
+  all: unset;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--mute);
+  cursor: pointer;
+}
+.rs-pen:hover,
+.rs-back:hover {
+  background: rgba(118, 118, 128, 0.14);
+}
+.rs-pen svg {
+  width: 13px;
+  height: 13px;
+}
+.rs-edit {
+  flex: 1;
+  min-width: 0;
+}
+.rs-note {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--mute);
+}
+.rs-hist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rs-hist .nt-row .t {
+  display: flex;
+  flex-direction: column;
+}
+.rs-hist .nt-v {
+  font-size: 12px;
+}
+.rs-act {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+/* ---------- phone: finger-sized, the type the rest of the phone panels use; 16 px+ boxes so iOS never zooms ---------- */
+.map.phone .settings .panel.rs-panel {
+  width: calc(100vw - 32px);
+}
+.map.phone .rp-h,
+.map.phone .rp-t,
+.map.phone .rp-thr,
+.map.phone .rs-tx p {
+  font-size: 14px;
+}
+.map.phone .rp-why,
+.map.phone .rp-dl,
+.map.phone .rp-dn,
+.map.phone .rp-state,
+.map.phone .rs-about,
+.map.phone .rs .nt-none {
+  font-size: 13px;
+}
+.map.phone .rs-lb,
+.map.phone .rp-all span,
+.map.phone .rs-note {
+  font-size: 12px;
+}
+.map.phone .rp-all {
+  font-size: 14px;
+}
+.map.phone .rp-box textarea,
+.map.phone .rs-edit textarea {
+  font-size: 16px;
+  line-height: 22px;
+  min-height: 66px;
+  padding: 10px 12px;
+}
+.map.phone .rs-entry {
+  min-height: 44px;
+  font-size: 15px;
+}
+.map.phone .rs-entry small {
+  font-size: 12.5px;
+}
+.map.phone .rs-back.ib,
+.map.phone .rs-pen.ib {
+  width: 32px;
+  height: 32px;
+}
+.map.phone .rs-pen svg {
+  width: 16px;
+  height: 16px;
+}
+.map.phone .rs-back svg {
+  width: 18px;
+  height: 18px;
+}

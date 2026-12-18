@@ -11,6 +11,8 @@ import { approveSuggestion, dismissSuggestion, loadActivity, loadSuggestions, re
 import { guessLocationKind, locationName } from '@atlas/core/api';
 import { Icon4 } from './ui4/icons';
 import { KindIcon, LocationForm } from './ui6/Locations';
+import { RulesProposal } from './rules/RulesProposal';
+import { isRules } from './rules/model';
 
 const who = (a: string) => (a === 'you' ? 'You' : a);
 /** A plain verb for what an agent's suggestion would do (the server also fills the title). */
@@ -185,7 +187,11 @@ export function TrayButton({ onHighlight, onFocus }: { onHighlight: (placeId: st
         <div className="rv-list">
           {!shown ? null : tab === 0 ? (
             st.suggestions.length ? (
-              st.suggestions.map((s) => (
+              st.suggestions.map((s) =>
+                // SUGGESTION TUNING: a rules proposal has its own row (changes, Approve · Propose · Dismiss, the thread)
+                isRules(s) ? (
+                  <RulesProposal key={s.id} s={s} />
+                ) : (
                 <SuggestionRow
                   key={s.id}
                   s={s}
@@ -196,7 +202,8 @@ export function TrayButton({ onHighlight, onFocus }: { onHighlight: (placeId: st
                     onFocus?.(f);
                   }}
                 />
-              ))
+                ),
+              )
             ) : (
               <p className="why tray-empty">Nothing to review.</p>
             )
