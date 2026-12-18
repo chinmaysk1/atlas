@@ -3,7 +3,7 @@
 // with why and the decisions behind it; Show full list; the Propose thread ("You: …" / "Agent: …", with what
 // each answer changed); "Agent is revising…" while the agent has it (Approve, Propose and Dismiss wait);
 // Approve · Propose · Dismiss; Propose opens "Tell the agent what to change" with Send.
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent as RKE } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent as RKE, type RefObject } from 'react';
 import type { SuggestionMessage } from '@atlas/core/api';
 import { ago } from '../../data/time';
 import { Tap } from '../HapticTap';
@@ -28,6 +28,45 @@ import {
   type Seg,
 } from './model';
 import './rules.css';
+
+/**
+ * While a box is being typed in, it stays in the part of the screen the keyboard leaves free: its scrolling panel
+ * scrolls it (and its buttons) between the top of the visible area and the keyboard, also when iOS pans.
+ */
+export function useKeepInView(ref: RefObject<HTMLElement | null>, on: boolean) {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!on) return;
+    const f = () => {
+      const el = ref.current;
+      if (el && el.contains(document.activeElement)) reveal(el);
+    };
+    const t = setTimeout(f, 50);
+    vv?.addEventListener('resize', f);
+    vv?.addEventListener('scroll', f);
+    return () => {
+      clearTimeout(t);
+      vv?.removeEventListener('resize', f);
+      vv?.removeEventListener('scroll', f);
+    };
+  }, [ref, on]);
+}
+function reveal(el: HTMLElement) {
+  const vv = window.visualViewport;
+  const top = vv ? vv.offsetTop : 0;
+  const bottom = vv ? vv.offsetTop + vv.height : innerHeight;
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (!/(auto|scroll)/.test(getComputedStyle(p).overflowY) || p.scrollHeight <= p.clientHeight) continue;
+    const pr = p.getBoundingClientRect();
+    const lo = Math.max(pr.top, top) + 6;
+    const hi = Math.min(pr.bottom, bottom) - 6;
+    const r = el.getBoundingClientRect();
+    // its top line first when it doesn't fit whole
+    if (r.top < lo || r.height > hi - lo) p.scrollTop -= lo - r.top;
+    else if (r.bottom > hi) p.scrollTop += r.bottom - hi;
+    return;
+  }
+}
 
 /** What's typed in the Propose box survives the row being re-drawn or replaced (one proposal waits at a time). */
 let draftText = '';
@@ -81,6 +120,7 @@ export function RulesProposal({ s }: { s: RulesSuggestion }) {
   const [draft, setDraftState] = useState(draftText);
   const [busy, setBusy] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const setDraft = (v: string) => {
     draftText = v;
     setDraftState(v);
@@ -91,6 +131,7 @@ export function RulesProposal({ s }: { s: RulesSuggestion }) {
   useEffect(() => {
     if (box) area.current?.focus({ preventScroll: false });
   }, [box]);
+  useKeepInView(boxRef, box);
 
   const op = s.op;
   const rev = s.revision;
@@ -137,7 +178,7 @@ export function RulesProposal({ s }: { s: RulesSuggestion }) {
       <div className="sx">
         <div className="st">{s.title}</div>
         <div className="smeta">
-          Weekly review · {ago(s.createdAt)}
+          Weekly tuner · {ago(s.createdAt)}
           {times > 0 && ` · revised ${times}×`}
         </div>
         <ul className="rp-chg" aria-label="Changes">
@@ -225,7 +266,7 @@ export function RulesProposal({ s }: { s: RulesSuggestion }) {
           </Tap>
         </div>
         {box && !revising && (
-          <div className="rp-box">
+          <div className="rp-box" ref={boxRef}>
             <textarea
               ref={area}
               rows={2}

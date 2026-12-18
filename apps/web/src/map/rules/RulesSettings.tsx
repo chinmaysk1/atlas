@@ -8,7 +8,7 @@ import { Tap } from '../HapticTap';
 import { Icon4 } from '../ui4/icons';
 import { InfoLine } from '../due/DueEditor';
 import { editRuleText, loadRules, revertRules, useStore } from '../store';
-import { RulesProposal } from './RulesProposal';
+import { RulesProposal, useKeepInView } from './RulesProposal';
 import {
   appliesLabel,
   isRules,
@@ -60,12 +60,14 @@ function RuleRow({ n, r }: { n: number; r: SuggestionRule }) {
   const [text, setText] = useState(r.text);
   const [busy, setBusy] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (edit) {
       setText(r.text);
       area.current?.focus();
     }
   }, [edit, r.text]);
+  useKeepInView(boxRef, edit);
   const save = async () => {
     const t = text.trim();
     if (!t || t === r.text) return setEdit(false);
@@ -87,7 +89,7 @@ function RuleRow({ n, r }: { n: number; r: SuggestionRule }) {
   return (
     <li className={`rs-rule${edit ? ' editing' : ''}`}>
       {edit ? (
-        <div className="rs-edit">
+        <div className="rs-edit" ref={boxRef}>
           <textarea
             ref={area}
             rows={3}
