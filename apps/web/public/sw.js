@@ -2,7 +2,7 @@
 // map opens fast and offline. It NEVER touches /api: not a read, not a write, not the live event stream.
 // Offline writes are not handled here; the app keeps its own outbox (IndexedDB) and syncs on reconnect.
 const SHELL = 'atlas-shell-v1';
-const FILES = 'atlas-files-v1';
+const FILES = 'atlas-files-v2' /* v2: v1 could hold the HTML page under a replaced bundle's name */;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -56,7 +56,8 @@ self.addEventListener('fetch', (event) => {
         const hit = await cache.match(req);
         if (hit) return hit;
         const res = await fetch(req);
-        if (res.ok && res.status === 200) void cache.put(req, res.clone());
+        const html = (res.headers.get('content-type') ?? '').startsWith('text/html');
+        if (res.status === 200 && !html) void cache.put(req, res.clone());
         return res;
       }),
     );

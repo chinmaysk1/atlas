@@ -29,6 +29,8 @@ export function staticHandler(root: string): Handler {
     try {
       if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
     } catch {
+      // a missing build file (an old tab asking for a bundle a deploy replaced) is a 404, never the page
+      if (/^[\/](assets|pdfjs)[\/]/.test(path.slice(base.length))) return c.text('Not found', 404, { 'Cache-Control': 'no-store' });
       file = join(base, 'index.html'); // SPA route
     }
     try {
