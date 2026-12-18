@@ -1992,8 +1992,8 @@ export class World {
     return true;
   };
 
-  /** How long a finger holds still on a place before it lifts (iOS home screen feel). */
-  static readonly HOLD_MS = 380;
+  /** How long a finger holds still on a place before it lifts: long, so panning the map never moves one by accident. */
+  static readonly HOLD_MS = 1000;
 
   private pressPlace(id: string, e: PointerEvent) {
     const p = this.placed.get(id);
@@ -2058,7 +2058,7 @@ export class World {
     if (!m.live) {
       const d = Math.hypot(e.clientX - m.x0, e.clientY - m.y0);
       if (m.touch) {
-        if (d > 10) this.endDrag(); // it was a pan
+        if (d > 7) this.endDrag(); // it was a pan
         return;
       }
       if (d <= 5) return;

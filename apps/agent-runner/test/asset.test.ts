@@ -10,7 +10,7 @@ import { buildModel } from '../src/asset/build';
 import { readGlb } from '../src/asset/glb';
 import { PKG_DIR } from '../src/config';
 import { SIGNATURE } from '../src/asset/check';
-import { buildInChild, readSelfReview } from '../src/jobs/assets';
+import { aboutPlace, buildInChild, readSelfReview } from '../src/jobs/assets';
 
 mkdirSync(join(PKG_DIR, '.work'), { recursive: true }); // models must live inside the package to resolve @atlas/world
 const root = mkdtempSync(join(PKG_DIR, '.work', 'test-'));
@@ -164,14 +164,21 @@ export default function build() {
     const d = join(root, 'review');
     mkdirSync(d, { recursive: true });
     expect(readSelfReview(d).problem).toMatch(/missing/);
+    const purpose = { means: 'a ramen kitchen', evidence: 'the name', heroFits: true };
     const items = Array.from({ length: 12 }, (_, i) => ({ n: i + 1, ok: true }));
-    writeFileSync(join(d, 'selfcheck.json'), JSON.stringify({ items: items.slice(0, 10) }));
+    writeFileSync(join(d, 'selfcheck.json'), JSON.stringify({ purpose, items: items.slice(0, 10) }));
     expect(readSelfReview(d).problem).toMatch(/item 11/);
-    writeFileSync(join(d, 'selfcheck.json'), JSON.stringify({ items: items.map((x) => (x.n === 1 ? { ...x, ok: false, note: 'a stranger would not guess' } : x)) }));
+    writeFileSync(join(d, 'selfcheck.json'), JSON.stringify({ purpose, items: items.map((x) => (x.n === 1 ? { ...x, ok: false, note: 'a stranger would not guess' } : x)) }));
     expect(readSelfReview(d).problem).toMatch(/1 \(a stranger would not guess\)/);
-    writeFileSync(join(d, 'selfcheck.json'), JSON.stringify({ items: items.map((x) => (x.n === 4 ? { ...x, ok: false, note: 'two accents' } : x)) }));
+    writeFileSync(join(d, 'selfcheck.json'), JSON.stringify({ purpose, items: items.map((x) => (x.n === 4 ? { ...x, ok: false, note: 'two accents' } : x)) }));
     expect(readSelfReview(d).problem).toMatch(/4 \(two accents\)/);
-    writeFileSync(join(d, 'selfcheck.json'), JSON.stringify({ items }));
+    writeFileSync(join(d, 'selfcheck.json'), JSON.stringify({ items, purpose }));
     expect(readSelfReview(d).ok).toBe(true);
+    // the model must show what the place is for (an audio app called Sample Deck became a deck of cards)
+    writeFileSync(join(d, 'selfcheck.json'), JSON.stringify({ items }));
+    expect(readSelfReview(d).problem).toMatch(/no "purpose"/);
+    writeFileSync(join(d, 'selfcheck.json'), JSON.stringify({ items, purpose: { ...purpose, heroFits: false } }));
+    expect(readSelfReview(d).problem).toMatch(/hero does not show/);
+    expect(aboutPlace({ locations: [{ value: 'C:/x', label: 'source' }], links: [{ reason: 'the app', other: { title: 'Sample Deck', where: 'Music › Production' } }] })).toEqual(['- lives at: source: C:/x', '- linked to: Sample Deck (in Music › Production): the app']);
   });
 });

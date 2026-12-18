@@ -81,6 +81,23 @@ export function buildInChild(dir: string, timeoutMs = 120_000): Promise<BuildRep
   });
 }
 
+/** What Atlas knows about a place besides its name ("Sample Deck", an audio app, once became a deck of cards). */
+export function aboutPlace(d: {
+  node?: { bodyMd?: string; summary?: string | null };
+  locations?: { value: string; label?: string | null }[];
+  links?: { reason?: string | null; other?: { title: string; where?: string } }[];
+}): string[] {
+  const line = (s: string, n: number) => s.replace(/\s+/g, ' ').trim().slice(0, n);
+  const out: string[] = [];
+  const body = line(d.node?.bodyMd ?? '', 600);
+  if (body) out.push(`- description: ${body}`);
+  if (d.node?.summary) out.push(`- summary: ${line(d.node.summary, 600)}`);
+  for (const l of (d.locations ?? []).slice(0, 5)) out.push(`- lives at: ${line(`${l.label ? `${l.label}: ` : ''}${l.value}`, 200)}`);
+  for (const l of (d.links ?? []).slice(0, 8))
+    if (l.other) out.push(`- linked to: ${line(`${l.other.title}${l.other.where ? ` (in ${l.other.where})` : ''}${l.reason ? `: ${l.reason}` : ''}`, 250)}`);
+  return out;
+}
+
 /** STYLE.md §8 has twelve items (1 = a stranger would guess the place, 2 = the signature element). */
 export const SELF_REVIEW_ITEMS = 12;
 
@@ -95,8 +112,12 @@ export function readSelfReview(dir: string): { ok: boolean; problem: string } {
   try {
     const j = JSON.parse(readFileSync(f, 'utf8')) as {
       items?: { n: number; ok: boolean; note?: string }[];
+      purpose?: { means?: string; evidence?: string; heroFits?: boolean };
     };
     const items = j.items ?? [];
+    const p = j.purpose;
+    if (!p?.means?.trim() || !p.evidence?.trim()) return { ok: false, problem: 'selfcheck.json has no "purpose": say what this place is FOR ("means") and which line about the place shows it ("evidence"), and whether the hero shows that ("heroFits": true or false)' };
+    if (p.heroFits !== true) return { ok: false, problem: `the hero does not show what the place is for (${p.means}): replace the hero, do not start from the literal words of the name` };
     const answered = new Set(items.map((i) => i.n));
     for (let n = 1; n <= SELF_REVIEW_ITEMS; n++) if (!answered.has(n)) return { ok: false, problem: `selfcheck.json does not answer item ${n}` };
     const no = items.filter((i) => !i.ok);
@@ -143,8 +164,10 @@ async function attempt(ctx: JobContext, job: AssetJob, n: number, feedback: stri
         .slice(0, 12)
         .map((c: { kind: string; title: string }) => `- ${c.kind}: ${c.title}`)
         .join('\n');
-    } catch {
-      /* context is optional */
+      notes = [notes, ...aboutPlace(d)].filter(Boolean).join('\n');
+    } catch (e) {
+      // without it the model would be a guess from the name alone: try again on a later run
+      throw new Error(`could not read the place: ${String(e)}`);
     }
   }
   writeFileSync(

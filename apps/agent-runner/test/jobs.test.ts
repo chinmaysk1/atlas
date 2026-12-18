@@ -28,7 +28,7 @@ afterAll(async () => {
 const run = (job: keyof typeof JOBS, jobs: Partial<Record<keyof typeof JOBS, JobFn>> = {}) =>
   runJob(job, { config: rig.cfg, status: rig.status, jobs: { ...JOBS, ...jobs }, log: () => {} });
 
-const allYes = { items: Array.from({ length: 12 }, (_, i) => ({ n: i + 1, ok: true, note: 'checked in preview.png' })), summary: 'calm ramen kitchen' };
+const allYes = { purpose: { means: 'a ramen kitchen', evidence: 'its notes', heroFits: true }, items: Array.from({ length: 12 }, (_, i) => ({ n: i + 1, ok: true, note: 'checked in preview.png' })), summary: 'calm ramen kitchen' };
 const RAMEN = join(PKG_DIR, 'fixtures/ramen-kitchen/model.ts');
 
 async function ramenPlaceholder() {
