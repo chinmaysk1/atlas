@@ -112,7 +112,7 @@ Meters, Y up, origin at the footprint center on the ground, front faces +Z, −Z
 
 ## 8. Self-check before submitting a model
 Look at `preview.png` (district view left, close-up right; in the viewer: `?asset=<name>`, Day and Night) and check each line honestly. All twelve must be yes before you finish:
-1. **A stranger would guess the place's name from the preview.** Cover the title: would someone say "casino", "coffee shop", "gym"? If not, the hero is not literal or big enough.
+1. **A stranger would guess the place's name from the preview.** Cover the title: would someone say "casino", "coffee shop", "gym"? If not, the hero is not literal or big enough. It must be the RIGHT thing too: what the place is for, not a pun on its name.
 2. **The signature element is explicit:** one literal hero object, in real colors from the signature set, roughly a fifth or more of the visible bulk, visible from the default camera, and nothing else in the model is a bold color.
 3. Next to the reference images, does it read as Apple/Mapbox-style 3D, not a toy or a box?
 4. Is the silhouette clear and recognizable at district distance (45° tilt)?
