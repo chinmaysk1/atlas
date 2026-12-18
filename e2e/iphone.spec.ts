@@ -378,7 +378,9 @@ test.describe('iphone move by press and hold', () => {
 
   async function holdAndDrag(page: Page, cdp: CDPSession, from: { x: number; y: number }, to: { x: number; y: number }, shot?: string) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...from, id: 1 }] });
-    await page.waitForTimeout(520); // past the hold: it lifts
+    await page.waitForTimeout(700); // a resting finger (the old hold time and more): nothing lifts
+    await expect(page.locator(".map[data-dragging='1']")).toHaveCount(0);
+    await page.waitForTimeout(600); // past the hold: it lifts
     await expect(page.locator('.map[data-dragging="1"]')).toBeAttached();
     for (let i = 1; i <= 24; i++) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + ((to.x - from.x) * i) / 24, y: from.y + ((to.y - from.y) * i) / 24, id: 1 }] });
@@ -450,7 +452,7 @@ test.describe('iphone move by press and hold', () => {
       await cdp.send('Input.dispatchTouchEvent', { type: i === 0 ? 'touchStart' : 'touchMove', touchPoints: pts });
       await page.waitForTimeout(40);
     }
-    await page.waitForTimeout(500); // well past the hold time: still no lift
+    await page.waitForTimeout(1200); // well past the hold time: still no lift
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await page.waitForTimeout(400);
     expect(await dist(page)).toBeLessThan(a * 0.85);
