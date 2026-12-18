@@ -1,6 +1,7 @@
 // SUGGESTION TUNING (S7) web side: what the rules rows show, as pure functions (tested in model.test.ts).
 // A rules proposal is a suggestion whose op is `set_rules` (the whole new list + its changes); the tray row and
 // Settings → Suggestion rules show each change against the active rules, the Propose thread and its state.
+import { MAX_MESSAGES_PER_PROPOSAL } from '@atlas/core/rules';
 import type {
   RuleChange,
   RulesVersion,
@@ -177,7 +178,7 @@ export function revisionLine(
 
 /** Propose messages left on this proposal. */
 export const messagesLeft = (r: SuggestionRevision | null | undefined) =>
-  r ? Math.max(0, r.max - r.used) : 0;
+  r ? Math.max(0, r.max - r.used) : MAX_MESSAGES_PER_PROPOSAL;
 
 /* ------------------------------------------------------------------ version history */
 
