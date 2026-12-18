@@ -21,6 +21,8 @@ COPY packages/world/package.json packages/world/
 RUN pnpm install --frozen-lockfile --prod --filter @atlas/agent-runner...
 COPY tsconfig.base.json ./
 COPY packages/core/src/api packages/core/src/api
+# @atlas/core/rules (suggestion rules); it needs nothing else from core
+COPY packages/core/src/rules.ts packages/core/src/rules.ts
 COPY packages/world/kit packages/world/kit
 COPY packages/world/materials.json packages/world/STYLE.md packages/world/CONTRACT.md packages/world/tsconfig.json packages/world/
 COPY apps/agent-runner apps/agent-runner
